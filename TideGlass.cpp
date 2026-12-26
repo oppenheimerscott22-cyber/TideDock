@@ -1,0 +1,133 @@
+// GPU backdrop for the dock's own surface. No shell extension, XAML or third party themes.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <unknwn.h>
+#include <dwmapi.h>
+#include <initguid.h>
+#include <d2d1effects.h>
+#include <windows.graphics.effects.interop.h>
+#include <windows.ui.composition.interop.h>
+#include <DispatcherQueue.h>
+#include <winrt/base.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.Graphics.Effects.h>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.Composition.Desktop.h>
+#include <memory>
+#include <algorithm>
+using namespace winrt;
+using namespace winrt::Windows::UI::Composition;
+using namespace winrt::Windows::Graphics::Effects;
+namespace abiFx=ABI::Windows::Graphics::Effects;
+namespace wf=winrt::Windows::Foundation;
+namespace ws=winrt::Windows::System;
+using FxInterface=abiFx::IGraphicsEffectD2D1Interop;
+
+// D2D Gaussian blur (hard border) and saturation as Windows Composition effects.
+struct Filter : implements<Filter, IGraphicsEffect, IGraphicsEffectSource, FxInterface> {
+    bool gaussian;
+    float value;
+    IGraphicsEffectSource input;
+    hstring name;
+    Filter(bool blur,float v,IGraphicsEffectSource const& src):gaussian(blur),value(v),input(src) {}
+    hstring Name() const {return name;}
+    void Name(hstring const& n){name=n;}
+    HRESULT __stdcall GetEffectId(GUID* out) noexcept override {
+        *out=gaussian?CLSID_D2D1GaussianBlur:CLSID_D2D1Saturation;return S_OK;
+    }
+    HRESULT __stdcall GetNamedPropertyMapping(LPCWSTR,UINT*,abiFx::GRAPHICS_EFFECT_PROPERTY_MAPPING*) noexcept override {return E_NOTIMPL;}
+    HRESULT __stdcall GetPropertyCount(UINT* n) noexcept override {*n=gaussian?3:1;return S_OK;}
+    HRESULT __stdcall GetProperty(UINT i,ABI::Windows::Foundation::IPropertyValue** result) noexcept override {
+        *result=nullptr;
+        try {
+            if(i>2 || (!gaussian && i))return E_BOUNDS;
+            auto v=i==0?wf::PropertyValue::CreateSingle(value):wf::PropertyValue::CreateUInt32(
+                i==1?static_cast<UINT>(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED):static_cast<UINT>(D2D1_BORDER_MODE_HARD));
+            *result=reinterpret_cast<ABI::Windows::Foundation::IPropertyValue*>(detach_abi(v.as<wf::IPropertyValue>()));
+            return S_OK;
+        }catch(...){return to_hresult();}
+    }
+    HRESULT __stdcall GetSourceCount(UINT* n) noexcept override {*n=1;return S_OK;}
+    HRESULT __stdcall GetSource(UINT i,abiFx::IGraphicsEffectSource** v) noexcept override {
+        if(i)return E_BOUNDS;
+        copy_to_abi(input,*reinterpret_cast<void**>(v));return S_OK;
+    }
+};
+struct Glass {
+    ws::DispatcherQueueController queue{nullptr};
+    Compositor compositor{nullptr};
+    Desktop::DesktopWindowTarget target{nullptr};
+    ContainerVisual base{nullptr};
+    SpriteVisual main{nullptr},edge{nullptr};
+    CompositionRoundedRectangleGeometry whole{nullptr},inside{nullptr};
+    SpriteVisual pane(float blur,float saturation,CompositionRoundedRectangleGeometry& shape){
+        auto c=compositor;
+        auto input=c.CreateHostBackdropBrush();
+        auto fx=make_self<Filter>(true,blur,CompositionEffectSourceParameter(L"Scene"));
+        auto sat=make_self<Filter>(false,saturation,fx.as<IGraphicsEffectSource>());
+        auto b=c.CreateEffectFactory(sat.as<IGraphicsEffect>()).CreateBrush();
+        b.SetSourceParameter(L"Scene",input);
+        auto pane=c.CreateSpriteVisual();
+        pane.Brush(b);
+        shape=c.CreateRoundedRectangleGeometry();
+        pane.Clip(c.CreateGeometricClip(shape));
+        base.Children().InsertAtTop(pane);
+        return pane;
+    }
+    void resize(int width,int height,float scale,float corner=0) {
+        float w=float(width),h=float(height);
+        base.Size({w,h});
+        auto place=[w,h,corner](auto& pane,auto& geom,float margin){
+            float r=std::max(0.f,std::min(std::min(w,h)*.5f,corner>0?corner:h*.5f)-margin);
+            pane.Size({w,h});geom.Offset({margin,margin});
+            geom.Size({w-margin*2,h-margin*2});geom.CornerRadius({r,r});
+        };
+        place(edge,whole,0);
+        place(main,inside,3.f*scale);
+    }
+    void init(HWND hwnd,int w,int h,float scale,float blur=3.f,float border=25.f,float saturation=1.2f){
+        if(!ws::DispatcherQueue::GetForCurrentThread()){
+            DispatcherQueueOptions opts{sizeof(DispatcherQueueOptions),DQTYPE_THREAD_CURRENT,DQTAT_COM_STA};
+            check_hresult(CreateDispatcherQueueController(opts,reinterpret_cast<ABI::Windows::System::IDispatcherQueueController**>(put_abi(queue))));
+        }
+        BOOL yes=TRUE;check_hresult(DwmSetWindowAttribute(hwnd,DWMWA_USE_HOSTBACKDROPBRUSH,&yes,sizeof(yes)));
+        compositor=Compositor();
+        auto desktop=compositor.as<ABI::Windows::UI::Composition::Desktop::ICompositorDesktopInterop>();
+        check_hresult(desktop->CreateDesktopWindowTarget(hwnd,TRUE,reinterpret_cast<ABI::Windows::UI::Composition::Desktop::IDesktopWindowTarget**>(put_abi(target))));
+        base=compositor.CreateContainerVisual();
+        edge=pane(border*scale,1.f,whole);
+        main=pane(blur*scale,saturation,inside);
+        resize(w,h,scale);
+        target.Root(base);
+    }
+    ~Glass(){
+        try{if(target){target.Root(nullptr);target.Close();}}catch(...){}
+    }
+};
+extern "C" __declspec(dllexport) HRESULT GlassCreate(HWND hwnd,int w,int h,float scale,Glass** result) noexcept {
+    *result=nullptr;
+    try{
+        auto p=std::make_unique<Glass>();
+        p->init(hwnd,w,h,scale);
+        *result=p.release();return S_OK;
+    }catch(...){return to_hresult();}
+}
+extern "C" __declspec(dllexport) HRESULT GlassCard(HWND hwnd,int w,int h,float scale,float blur,float edge,Glass** result) noexcept {
+    *result=nullptr;
+    try{
+        auto p=std::make_unique<Glass>();
+        p->init(hwnd,w,h,scale,blur,edge,1.f);
+        *result=p.release();return S_OK;
+    }catch(...){return to_hresult();}
+}
+extern "C" __declspec(dllexport) HRESULT GlassResize(Glass* p,int w,int h,float scale) noexcept {
+    try{p->resize(w,h,scale);return S_OK;}catch(...){return to_hresult();}
+}
+extern "C" __declspec(dllexport) void GlassClose(Glass* p) noexcept {delete p;}
+extern "C" __declspec(dllexport) HRESULT GlassFrame(Glass* p,int w,int h,float scale,float radius) noexcept {
+    if(!p || w<8 || h<8 || scale<=0)return E_INVALIDARG;
+    try{p->resize(w,h,scale,radius);return S_OK;}catch(...){return to_hresult();}
+}

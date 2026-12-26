@@ -1,0 +1,252 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+using TideDock.Native;
+using static TideDock.Native.Win32;
+using Forms=System.Windows.Forms;
+
+namespace TideDock.Views;
+
+// A composited backdrop independent of the WPF ink. All coordinates passed to
+// Place are physical; the same host-backdrop shader is used by the taskbar.
+internal sealed class GlassPane(float blur=5,float? rim=null):IDisposable {
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
+    [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
+    [DllImport("TideGlass.dll")]static extern int GlassCard(nint window,int w,int h,float scale,float blur,float rim,out nint result);
+    [DllImport("TideGlass.dll")]static extern int GlassFrame(nint glass,int w,int h,float scale,float radius);
+    [DllImport("TideGlass.dll")]static extern void GlassClose(nint glass);
+    nint back,glass;
+    int oldWidth,oldHeight;
+    double oldScale,oldRadius;
+    bool failed;
+    public bool Place(nint foreground,int x,int y,int w,int h,double scale,double radius){
+        if(failed||w<8||h<8||foreground==0)return false;
+        try{
+            if(back==0){
+                back=CreateWindowExW(0x082000A8,"STATIC","TideDock · Card glass",0x80000000,x,y,w,h,0,0,0,0);
+                if(back==0)throw new IOException("popup backdrop host");
+                Marshal.ThrowExceptionForHR(GlassCard(back,w,h,(float)scale,blur,rim??blur,out glass));
+            }
+            if(w!=oldWidth || h!=oldHeight || scale!=oldScale || radius!=oldRadius){
+                Marshal.ThrowExceptionForHR(GlassFrame(glass,w,h,(float)scale,(float)radius));
+                oldWidth=w;oldHeight=h;oldScale=scale;oldRadius=radius;
+            }
+            if(!SetWindowPos(back,foreground,x,y,w,h,SWP_NOACTIVATE|0x40))throw new IOException("glass position");
+            return true;
+        }catch(Exception e){
+            App.Log("card material "+e.GetType().Name);failed=true;Dispose();return false;
+        }
+    }
+    public void Hide(){if(back!=0)ShowWindow(back,SW_HIDE);}
+    public void Dispose(){
+        if(glass!=0){GlassClose(glass);glass=0;}
+        if(back!=0){DestroyWindow(back);back=0;}
+    }
+}
+internal static class CardSkin {
+    public static T Seal<T>(T x) where T:Freezable{x.Freeze();return x;}
+    static Brush Shade(byte alpha,byte value)=>Seal(new SolidColorBrush(Color.FromArgb(alpha,value,value,value)));
+    public static readonly Brush Tray=Shade(0x15,16),Tip=Shade(0x20,0),Menu=Shade(0x2f,19),Preview=Shade(0x1d,16);
+    public static readonly Brush Flat=Seal(new SolidColorBrush(Color.FromArgb(235,32,33,36)));
+    public static readonly Brush Separator=Seal(new SolidColorBrush(Color.FromArgb(46,255,255,255)));
+    public static readonly Brush Glow=Seal(new SolidColorBrush(Color.FromArgb(30,180,221,248)));
+    public static readonly Brush Ice=Seal(new SolidColorBrush(Color.FromRgb(160,228,255)));
+    static Brush Edge(params (double at,byte a,byte v)[] stops){
+        var brush=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};
+        foreach(var (at,a,v) in stops)brush.GradientStops.Add(new(Color.FromArgb(a,v,v,v),at));
+        return Seal(brush);
+    }
+    public static readonly Brush TrayEdge=Edge((0,112,211),(.15,80,64),(.28,69,64),(.5,85,37),(.72,69,64),(.85,80,64),(1,112,193));
+    public static readonly Brush TipEdge=Edge((0,112,211),(.15,89,80),(.28,96,64),(.5,96,32),(.72,96,64),(.85,80,89),(1,112,193));
+    public static readonly Brush MenuEdge=Edge((0,89,211),(.1,69,73),(.5,80,80),(.9,69,73),(1,80,211));
+    public static readonly Brush PreviewEdge=Edge((0,112,192),(.5,96,105),(1,80,80));
+    public static readonly DropShadowEffect Shadow=Seal(new DropShadowEffect{BlurRadius=3.4,ShadowDepth=.6,Direction=270,Opacity=.88,Color=Colors.Black});
+    public static readonly FontFamily Face=new("Segoe UI Variable, Microsoft YaHei UI, Segoe UI");
+    public static TextBlock Text(string label,double size=13,Brush? color=null)=>new(){
+        Foreground=color??Brushes.White,Text=label,FontFamily=Face,FontSize=size,
+        FontWeight=FontWeights.Medium,VerticalAlignment=VerticalAlignment.Center,
+        TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap,Effect=Shadow
+    };
+    public static Border Surface(UIElement child,CornerRadius corner,Thickness pad,bool hint=false)=>new(){
+        Background=hint?Tip:Menu,BorderBrush=hint?TipEdge:MenuEdge,BorderThickness=new Thickness(1),CornerRadius=corner,
+        Padding=pad,Child=child,SnapsToDevicePixels=true
+    };
+}
+internal sealed class CardWindow:Window {
+    readonly GlassPane pane;
+    readonly bool input;
+    readonly double corner;
+    readonly Border card;
+    nint handle;
+    bool placed;
+    public CardWindow(Border content,bool interactive){
+        card=content;corner=card.CornerRadius.TopLeft;input=interactive;
+        pane=new(interactive?5:4);
+        Title=input?"潮汐坞 · 菜单":"潮汐坞 · 提示";
+        AllowsTransparency=true;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+        ShowActivated=false;ShowInTaskbar=false;Topmost=true;Background=Brushes.Transparent;
+        WindowStartupLocation=WindowStartupLocation.Manual;
+        Content=card;UseLayoutRounding=true;
+        TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
+        IsHitTestVisible=input;
+        Closed+=(_,_)=>pane.Dispose();
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible)pane.Hide();};
+    }
+    [DllImport("user32.dll")]static extern nint SetWindowLongPtrW(nint h,int i,nint value);
+    protected override void OnSourceInitialized(EventArgs e){
+        base.OnSourceInitialized(e);
+        handle=new WindowInteropHelper(this).Handle;
+        long style=GetWindowLongPtrW(handle,-20).ToInt64()|WS_EX_TOOLWINDOW;
+        if(!input)style|=WS_EX_NOACTIVATE|0x20;
+        SetWindowLongPtrW(handle,-20,(nint)style);
+    }
+    public void Present(Desk monitor,int cx,int edgeY,bool hint){
+        var s=monitor.Scale;
+        double maxW=monitor.Width/s-22;
+        int head=monitor.Top+monitor.Px(10),limit=monitor.Bottom-monitor.Px(73);
+        int bottom=Math.Clamp(edgeY-monitor.Px(9),head+1,limit);
+        card.Measure(new Size(maxW,(limit-head)/s));
+        // Include fractional glyph bearings at 100% and 150% DPI so a short
+        // one-line hint is not trimmed by WPF after text pixel snapping.
+        Width=Math.Min(maxW,Math.Ceiling(card.DesiredSize.Width)+(hint?6:0));
+        Height=Math.Min((limit-head)/s,Math.Ceiling(card.DesiredSize.Height));
+        int width=monitor.Px(Width),height=monitor.Px(Height),padding=monitor.Px(9);
+        int x=Math.Clamp(cx-width/2,monitor.X+padding,monitor.Right-width-padding);
+        int y=bottom-height;
+        if(y<head)y=Math.Clamp(edgeY+padding,head,Math.Max(head,limit-height));
+        Left=x/s;Top=y/s;
+        if(!placed){new WindowInteropHelper(this).EnsureHandle();placed=true;}
+        SetWindowPos(handle,-1,x,y,width,height,SWP_NOACTIVATE);
+        if(!IsVisible)Show();
+        SetWindowPos(handle,-1,x,y,width,height,SWP_NOACTIVATE|0x40);
+        if(!pane.Place(handle,x,y,width,height,s,s*corner))card.Background=CardSkin.Flat;
+        if(input)Activate();
+    }
+}
+
+internal sealed class GlassTip:IDisposable {
+    CardWindow? window;
+    public bool IsOpen=>window?.IsVisible==true;
+    public void Show(Desk desk,string text,int anchorX,int barTop){
+        Hide();
+        var label=CardSkin.Text(text,14);
+        label.MaxWidth=Math.Min(320,desk.Width/desk.Scale-54);
+        window=new CardWindow(CardSkin.Surface(label,new CornerRadius(21),new Thickness(16,9,16,9.5),true),false);
+        window.Present(desk,anchorX,barTop,true);
+    }
+    public void Hide(){
+        if(window==null)return;
+        var old=window;window=null;old.Close();
+    }
+    public void Dispose()=>Hide();
+}
+
+// The ToolStrip data model retains checked state and actions. Windows never
+// shows its default opaque WinForms menu: mouse, keyboard and focus stay here.
+internal static class GlassMenu {
+    static CardWindow? active;
+    static Forms.ContextMenuStrip? source;
+    public static bool IsOpen=>active!=null;
+    public static void Dismiss(Forms.ContextMenuStrip? owner=null){
+        if(owner!=null && owner!=source)return;
+        var window=active;active=null;source=null;
+        window?.Close();
+    }
+    static string Symbol(string label,bool toggle,bool on){
+        if(toggle)return on?"\uE73E":"\uECCA";
+        if(label.StartsWith("关闭") || label.StartsWith("退出"))return "\uE8BB";
+        if(label.Contains("设置"))return "\uE713";
+        if(label.Contains("暂停"))return "\uE769";
+        if(label.Contains("恢复"))return "\uE768";
+        if(label.Contains("Windows")||label.Contains("窗口"))return "\uE7F4";
+        return "\uE8A7";
+    }
+    public static void Show(Forms.ContextMenuStrip model,int anchorY=int.MaxValue){
+        Dismiss();
+        var point=Forms.Cursor.Position;
+        var monitor=MonitorFromPoint(new POINT{X=point.X,Y=point.Y},2);
+        var screen=Desk.List();
+        if(screen.Length==0)return;
+        var desk=screen.FirstOrDefault(m=>m.Monitor==monitor,screen[0]);
+        var stack=new StackPanel{Width=Math.Min(desk.Width/desk.Scale-50,252)};
+        var scroll=new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+            MaxHeight=Math.Max(48,(desk.Bottom-desk.Top)/desk.Scale-110),Focusable=false};
+        var window=new CardWindow(CardSkin.Surface(scroll,new CornerRadius(32,32,30,30),new Thickness(5,9,6,9)),true);
+        active=window;source=model;
+        var rows=new List<(Border Row,Forms.ToolStripItem Item)>();
+        int selected=-1;
+        void Highlight(int slot,bool scrollTo=false){
+            if(slot==selected)return;
+            if(selected>=0)rows[selected].Row.Background=Brushes.Transparent;
+            selected=slot;
+            if(slot>=0){
+                var element=rows[slot].Row;element.Background=CardSkin.Glow;
+                if(scrollTo)element.BringIntoView();
+            }
+        }
+        void Run(Forms.ToolStripItem item){
+            if(active!=window || !item.Enabled)return;
+            Dismiss();
+            try{item.PerformClick();}catch(Exception e){App.Log("menu "+e.GetType().Name);}
+        }
+        foreach(Forms.ToolStripItem item in model.Items){
+            if(!item.Available)continue;
+            if(item is Forms.ToolStripSeparator){
+                stack.Children.Add(new Border{Height=1,Background=CardSkin.Separator,Margin=new Thickness(11,5,11,5)});
+                continue;
+            }
+            var label=item.Text??"";
+            bool check=item is Forms.ToolStripMenuItem{Checked:true};
+            bool toggle=item.Tag is true;
+            var icon=CardSkin.Text(item.Enabled?Symbol(label,toggle,check):"\uE909",item.Enabled?13:15,check||!item.Enabled?CardSkin.Ice:Brushes.White);
+            icon.FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+            icon.Width=30;icon.TextAlignment=TextAlignment.Center;
+            if(toggle && !check)icon.Opacity=.5;
+            var txt=CardSkin.Text(label,item.Enabled?13.5:12.5);
+            if(!item.Enabled)txt.FontWeight=FontWeights.SemiBold;
+            txt.Margin=new Thickness(5,0,0,0);
+            var content=new DockPanel{LastChildFill=true};
+            DockPanel.SetDock(icon,Dock.Left);content.Children.Add(icon);content.Children.Add(txt);
+            var row=new Border{Child=content,Height=34,Padding=new Thickness(5,0,7,0),Background=Brushes.Transparent,CornerRadius=new CornerRadius(12)};
+            System.Windows.Automation.AutomationProperties.SetName(row,label);
+            stack.Children.Add(row);
+            if(!item.Enabled)continue;
+            int slot=rows.Count;rows.Add((row,item));
+            row.Cursor=Cursors.Hand;
+            row.MouseEnter+=(_,_)=>Highlight(slot);
+            row.MouseLeave+=(_,_)=>{if(selected==slot)Highlight(-1);};
+            row.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;Run(item);};
+        }
+        window.PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.Escape){e.Handled=true;Dismiss();return;}
+            if(rows.Count==0)return;
+            if(e.Key is Key.Up or Key.Down or Key.Home or Key.End){
+                int index=e.Key switch{Key.Home=>0,Key.End=>rows.Count-1,Key.Down=>(selected+1)%rows.Count,
+                    _=>selected<=0?rows.Count-1:selected-1};
+                Highlight(index,true);e.Handled=true;
+            }else if(e.Key is Key.Enter or Key.Space && selected>=0){e.Handled=true;Run(rows[selected].Item);}
+        };
+        window.Deactivated+=(_,_)=>window.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>{
+            if(active==window && !window.IsActive)Dismiss();
+        }));
+        window.MouseRightButtonUp+=(_,_)=>Dismiss();
+        window.Closed+=(_,_)=>{if(active==window){active=null;source=null;}};
+        try{window.Present(desk,point.X,Math.Min(anchorY,point.Y),false);}
+        catch{Dismiss();throw;}
+        // A notification-area click can leave the OS in the foreground.
+        // If focus was denied, dismiss on the next outside click as well.
+        var guard=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
+        guard.Tick+=(_,_)=>{
+            if(window!=active){guard.Stop();return;}
+            if(!window.IsMouseOver && (Forms.Control.MouseButtons!=Forms.MouseButtons.None||
+                (Keyboard.IsKeyDown(Key.Escape))))Dismiss();
+        };
+        window.Closed+=(_,_)=>guard.Stop();guard.Start();
+    }
+}

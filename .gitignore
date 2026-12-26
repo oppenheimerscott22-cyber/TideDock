@@ -1,0 +1,14 @@
+/app/
+/data/
+/backup/
+/stage/
+/work/
+**/bin/
+**/obj/
+**/out/
+*.log
+*.pdb
+*.user
+.vs/
+*.jsonl
+.env

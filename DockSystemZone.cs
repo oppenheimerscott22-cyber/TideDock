@@ -1,0 +1,298 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
+using Windows.Networking.Connectivity;
+using static TideDock.Native.Win32;
+
+namespace TideDock.Views;
+
+// The right end of the same capsule. No extra HWND, overlay, background or input hook.
+internal sealed class DockSystemZone : IDisposable
+{
+    readonly Action openMenu,openTray;
+    bool disposed;
+    enum Part { Tray, Input, Network, Volume, Battery, Clock }
+    readonly record struct Cell(Part Kind,double Start,double End);
+    readonly Cell[] cells=new Cell[6];
+    int count;
+    double layoutWidth=-1;
+    bool compact,percent;
+    long currentLayout;
+    string language="",languageName="",date="",time="",day="";
+    int battery=-1;
+    bool plugged,charging;
+
+    // One asynchronous, read-only sample shared by all monitors.
+    sealed record Status(string NetworkIcon,string NetworkName,int Volume,bool Mute);
+    static Status sample=new("\uE774","网络",-1,false);
+    Status state=sample;
+    static long sampleAfter;
+    static int inFlight;
+    static readonly Typeface Symbols=new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
+    static readonly Typeface TextFace=new("Segoe UI, Microsoft YaHei UI");
+    static readonly Pen Separator=MakePen(60,1);
+    static readonly Pen Outline=MakePen(234,1.2);
+    static readonly CultureInfo Chinese=CultureInfo.GetCultureInfo("zh-CN");
+    readonly Dictionary<(string Text,double Size,bool Symbol),FormattedText> labels=new();
+
+    static Pen MakePen(byte alpha,double width) {
+        var p=new Pen(new SolidColorBrush(Color.FromArgb(alpha,255,255,255)),width);
+        p.Freeze();return p;
+    }
+    public DockSystemZone(Action openMenu,Action openTray){
+        this.openMenu=openMenu;this.openTray=openTray;
+        Refresh();
+    }
+
+    [DllImport("user32.dll")] static extern nint GetKeyboardLayout(uint threadId);
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power power);
+    [StructLayout(LayoutKind.Sequential)] struct Power {
+        public byte AC,Flags,Percent,Saver;
+        public uint Remaining,Full;
+    }
+
+    public bool Refresh() {
+        if(disposed)return false;
+        var now=DateTime.Now;
+        string t=now.ToString("H:mm",CultureInfo.InvariantCulture),d=now.ToString("yyyy/M/d",CultureInfo.InvariantCulture);
+        bool changed=false;
+        if(t!=time || d!=date) {
+            time=t;date=d;day=now.ToString("yyyy年M月d日 dddd",Chinese);changed=true;
+        }
+        nint hwnd=GetForegroundWindow();
+        uint tid=hwnd==0 ? 0 : GetWindowThreadProcessId(hwnd,out _);
+        if(tid!=0) {
+            long hkl=GetKeyboardLayout(tid).ToInt64();
+            if(hkl!=0 && hkl!=currentLayout) {
+                currentLayout=hkl;changed=true;
+                try {
+                    var info=CultureInfo.GetCultureInfo((int)(hkl&0xffff));
+                    languageName=info.NativeName;
+                    language=info.TwoLetterISOLanguageName switch {
+                        "zh"=>info.LCID is 0x404 or 0xc04 or 0x1404 ? "繁":"简",
+                        "en"=>"EN","ja"=>"日","ko"=>"韩",_=>info.TwoLetterISOLanguageName.ToUpperInvariant()
+                    };
+                }catch(CultureNotFoundException){language=languageName="";}
+            }
+        }
+        if(GetSystemPowerStatus(out var power)) {
+            int level=power.Flags!=255 && (power.Flags&128)==0 && power.Percent<=100 ? power.Percent : -1;
+            bool ac=power.AC==1,charge=level>=0 && (power.Flags&8)!=0;
+            if(level!=battery || ac!=plugged || charging!=charge) {
+                battery=level;plugged=ac;charging=charge;layoutWidth=-1;changed=true;
+            }
+        }
+        long tick=Environment.TickCount64;
+        if(tick>=Volatile.Read(ref sampleAfter) && Interlocked.CompareExchange(ref inFlight,1,0)==0){
+            Volatile.Write(ref sampleAfter,tick+900);
+            _=Task.Run(ReadStatus);
+        }
+        var updated=Volatile.Read(ref sample);
+        if(updated!=state){state=updated;changed=true;}
+        if(changed)labels.Clear();
+        return changed;
+    }
+
+    public double Width(double maxWidth)=>Math.Clamp(maxWidth,0,battery>=0?284:218);
+
+    // A single layout is shared by the painter, hints and hit tests. Narrow
+    // screens shed details before dropping controls; the tray is always accessible.
+    void Arrange(double w) {
+        if(layoutWidth==w)return;
+        layoutWidth=w;count=0;
+        compact=w<117;
+        percent=battery>=0 && w>=260;
+        bool power=battery>=0 && w>=222,net=w>=184,vol=w>=151,input=w>=117;
+        bool clock=w>=72;
+        double clockWidth=clock ? (compact?55:81) : 0;
+        double powerWidth=power ? (percent?66:34) : 0;
+        double pitch=(w-clockWidth-powerWidth)/(1+(input?1:0)+(net?1:0)+(vol?1:0));
+        double at=0;
+        void Add(Part id,double size){
+            cells[count++]=new Cell(id,at,at+size);at+=size;
+        }
+        Add(Part.Tray,pitch);
+        if(input)Add(Part.Input,pitch);
+        if(net)Add(Part.Network,pitch);
+        if(vol)Add(Part.Volume,pitch);
+        if(power)Add(Part.Battery,powerWidth);
+        if(clock)Add(Part.Clock,clockWidth);
+    }
+    Part? Hit(double x,double w) {
+        if(disposed || x<0 || x>=w)return null;
+        Arrange(w);
+        for(int i=0;i<count;i++) if(x<cells[i].End)return cells[i].Kind;
+        return null;
+    }
+    internal string ActionId(double x,double w)=>Hit(x,w)?.ToString()??"";
+    public string Hint(double localX,double width)=>Hit(localX,width) switch {
+        Part.Tray=>"显示隐藏的图标",
+        Part.Input=>(languageName==""?"输入法":languageName)+" · 切换输入法",
+        Part.Network=>state.NetworkName+" · 快速设置",
+        Part.Volume=>(state.Volume<0?"声音":state.Mute?"已静音":"音量 "+state.Volume+"%")+" · 快速设置",
+        Part.Battery=>$"电量 {battery}% · "+(charging?"正在充电":plugged?"已接电源":"使用电池"),
+        Part.Clock=>day+" · 通知中心",
+        _=>""
+    };
+
+    public void Draw(DrawingContext dc,double x,double y,double width,double height,double localMouseX) {
+        if(disposed || width<=0 || height<=0)return;
+        Arrange(width);
+        double mid=y+height*.5;
+        dc.PushClip(new RectangleGeometry(new Rect(x,y,width,height)));
+        dc.DrawLine(Separator,new Point(x+.5,mid-10),new Point(x+.5,mid+10));
+        var hovered=Hit(localMouseX,width);
+        for(int i=0;i<count;i++) {
+            var cell=cells[i];
+            double cx=x+(cell.Start+cell.End)*.5;
+            double cy=mid-(cell.Kind==hovered?1.25:0);
+            switch(cell.Kind) {
+                case Part.Tray:
+                    // The native overflow icon's four outlined, rounded panes.
+                    for(int k=0;k<4;k++) {
+                        double left=cx-7.7+9.1*(k%2),top=cy-7.7+9.1*(k/2);
+                        dc.DrawRoundedRectangle(null,Outline,new Rect(left,top,6.2,6.2),1.5,1.5);
+                    }
+                    break;
+                case Part.Input:
+                    if(language=="")Label(dc,"\uE765",16,cx,cy,true);
+                    else Label(dc,language,language.Length==1?14:12,cx,cy);
+                    break;
+                case Part.Network:Label(dc,state.NetworkIcon,17,cx,cy,true);break;
+                case Part.Volume:
+                    string glyph=state.Mute?"\uE74F":state.Volume switch {
+                        <0=>"\uE767",0=>"\uE992",<=33=>"\uE993",<=66=>"\uE994",_=>"\uE995"
+                    };
+                    Label(dc,glyph,17,cx,cy,true);
+                    break;
+                case Part.Battery:
+                    double bx=cx-(percent?18:0);
+                    dc.DrawRoundedRectangle(null,Outline,new Rect(bx-10.5,cy-5.5,20,11),2.5,2.5);
+                    dc.DrawRoundedRectangle(Brushes.White,null,new Rect(bx+10.6,cy-2,1.5,4),.75,.75);
+                    // Keep the charging bolt legible against the transparent interior.
+                    if(plugged || charging)Label(dc,"\uE945",14,bx-.5,cy,true);
+                    else if(battery>0)dc.DrawRoundedRectangle(Brushes.White,null,new Rect(bx-8.5,cy-3.5,16*battery/100.0,7),1.1,1.1);
+                    if(percent)Label(dc,battery+"%",12.5,cx+14,cy);
+                    break;
+                case Part.Clock:
+                    if(compact || height<39)Label(dc,time,13,cx-3,cy);
+                    else {
+                        Label(dc,time,13,cx-4,cy-8.5);
+                        Label(dc,date,12,cx-4,cy+8.3);
+                    }
+                    break;
+            }
+        }
+        dc.Pop();
+    }
+    void Label(DrawingContext dc,string value,double size,double cx,double cy,bool symbol=false) {
+        var key=(value,size,symbol);
+        if(!labels.TryGetValue(key,out var f)) {
+            f=new FormattedText(value,Chinese,FlowDirection.LeftToRight,symbol?Symbols:TextFace,size,Brushes.White,1);
+            labels.Add(key,f);
+        }
+        dc.DrawText(f,new Point(cx-f.Width*.5,cy-f.Height*.5));
+    }
+
+    public void Click(double localX,double width,bool rightClick) {
+        var part=Hit(localX,width);
+        if(part==null)return;
+        if(rightClick){openMenu();return;}
+        switch(part){
+            case Part.Tray:openTray();break;
+            case Part.Input:Shortcut(0x20);break;
+            case Part.Network:
+            case Part.Volume:Shortcut(0x41);break;
+            case Part.Clock:Shortcut(0x4e);break;
+            case Part.Battery:
+                try{Process.Start(new ProcessStartInfo("ms-settings:powersleep"){UseShellExecute=true});}
+                catch{openMenu();}
+                break;
+        }
+    }
+
+    // x64 INPUT layout. A single explicit user click emits the whole system
+    // chord in one batch. Do not disturb an already-held modifier.
+    [StructLayout(LayoutKind.Explicit,Size=40)]
+    struct Key {
+        [FieldOffset(0)]public uint Type;
+        [FieldOffset(8)]public ushort Code;
+        [FieldOffset(12)]public uint Flags;
+    }
+    [DllImport("user32.dll")]static extern uint SendInput(uint n,Key[] data,int size);
+    [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    internal static void StartMenu(){
+        if(GetAsyncKeyState(0x5b)<0 || GetAsyncKeyState(0x5c)<0 || GetAsyncKeyState(0x11)<0 || GetAsyncKeyState(0x12)<0)return;
+        SendInput(2,[new Key{Type=1,Code=0x5b,Flags=1},new Key{Type=1,Code=0x5b,Flags=3}],40);
+    }
+    void Shortcut(ushort key){
+        if(GetAsyncKeyState(0x5b)<0 || GetAsyncKeyState(0x5c)<0 || GetAsyncKeyState(0x10)<0 ||
+           GetAsyncKeyState(0x11)<0 || GetAsyncKeyState(0x12)<0){openMenu();return;}
+        Key K(ushort code,uint flags)=>new(){Type=1,Code=code,Flags=flags};
+        if(SendInput(4,[K(0x5b,1),K(key,0),K(key,2),K(0x5b,3)],40)!=4)openMenu();
+    }
+
+    static long nextNetwork;
+    static void ReadStatus() {
+        try {
+            var old=Volatile.Read(ref sample);
+            var icon=old.NetworkIcon;var name=old.NetworkName;
+            long now=Environment.TickCount64;
+            if(now>=nextNetwork) {
+                nextNetwork=now+5000;
+                try {
+                    var p=NetworkInformation.GetInternetConnectionProfile();
+                    if(p==null || p.GetNetworkConnectivityLevel()==NetworkConnectivityLevel.None) {
+                        icon="\uE774";name="未连接网络";
+                    }else{
+                        if(p.IsWlanConnectionProfile){
+                            byte? bars=p.GetSignalBars();
+                            icon=bars switch { <=1=>"\uE872",2=>"\uE873",3=>"\uE874",_=>"\uE701" };
+                            name="无线网络"+(bars.HasValue?" · 信号 "+bars+"/5":"");
+                        }else if(p.NetworkAdapter?.IanaInterfaceType==6){icon="\uE839";name="以太网";}
+                        else {icon="\uE774";name="网络";}
+                        if(p.GetNetworkConnectivityLevel()!=NetworkConnectivityLevel.InternetAccess)name+=" · 连接受限";
+                    }
+                }catch{icon="\uE774";name="网络";}
+            }
+            int volume=-1;bool mute=false;
+            IDevices? devices=null;IDevice? device=null;object? endpoint=null;
+            try {
+                devices=(IDevices)new DeviceEnumerator();
+                devices.GetDefaultAudioEndpoint(0,1,out device);
+                Guid id=typeof(IVolume).GUID;
+                device.Activate(ref id,1,0,out endpoint);
+                var control=(IVolume)endpoint;
+                control.GetMasterVolumeLevelScalar(out var value);
+                control.GetMute(out mute);
+                volume=(int)Math.Round(Math.Clamp(value,0,1)*100);
+            }catch{mute=false;}
+            finally{Release(endpoint);Release(device);Release(devices);}
+            Volatile.Write(ref sample,new Status(icon,name,volume,mute));
+        }finally{Volatile.Write(ref inFlight,0);}
+    }
+    static void Release(object? value) {
+        try {if(value!=null && Marshal.IsComObject(value))Marshal.ReleaseComObject(value);}catch{}
+    }
+    [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class DeviceEnumerator{}
+    [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDevices {
+        void EnumAudioEndpoints();
+        void GetDefaultAudioEndpoint(int flow,int role,out IDevice device);
+    }
+    [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDevice {
+        void Activate(ref Guid id,uint context,nint args,[MarshalAs(UnmanagedType.IUnknown)]out object result);
+    }
+    [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IVolume {
+        void RegisterControlChangeNotify();void UnregisterControlChangeNotify();void GetChannelCount();
+        void SetMasterVolumeLevel();void SetMasterVolumeLevelScalar();void GetMasterVolumeLevel();
+        void GetMasterVolumeLevelScalar(out float value);
+        void SetChannelVolumeLevel();void SetChannelVolumeLevelScalar();void GetChannelVolumeLevel();
+        void GetChannelVolumeLevelScalar();void SetMute();void GetMute([MarshalAs(UnmanagedType.Bool)]out bool mute);
+    }
+    public void Dispose(){disposed=true;labels.Clear();}
+}
