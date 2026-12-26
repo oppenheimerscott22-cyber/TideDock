@@ -115,6 +115,7 @@ internal sealed class TideDesktop:IDisposable {
         try{
             long now=Environment.TickCount64;
             var fg=GetForegroundWindow();
+            fileSurface.Tick(FileRepair && peekUntil==0?fg:0,now);
             if(foreground!=fg){
                 foreground=fg;nextHealth=0;nextScan=Math.Min(nextScan,now+115);Animate();
             }
@@ -124,7 +125,6 @@ internal sealed class TideDesktop:IDisposable {
                 peekUntil=0;nextHealth=nextLease=0;
             }
             if(now>=nextHealth){
-                if(FileRepair)fileSurface.Tick(fg,now);
                 nextHealth=now+440;
                 foreach(var b in bars)b.Visible(ready && peekUntil==0 && !b.Display.Covered(fg));
             }
@@ -184,6 +184,7 @@ internal sealed class TideDesktop:IDisposable {
         if(disposed)return;disposed=true;
         pulse.Stop();pulse.Tick-=Tick;StopFrame();
         TrayGlass.Close();
+        fileSurface.Dispose();
         lease.Dispose();
         UnregisterHotKey(keyWindow.Handle,1806);keyWindow.RemoveHook(Key);keyWindow.Dispose();
         foreach(var b in bars)try{b.Dispose();}catch(Exception e){App.Log("release "+e.Message);}

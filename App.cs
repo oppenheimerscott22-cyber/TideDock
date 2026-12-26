@@ -127,7 +127,7 @@ internal sealed class App : Application {
         Toggle("应用状态联动",()=>prefs.Links,v=>prefs.Links=v);
         Toggle("副屏自适应",()=>prefs.Adaptive,v=>prefs.Adaptive=v);
         Toggle("托盘玻璃",()=>prefs.TrayMaterial,v=>prefs.TrayMaterial=v);
-        Toggle("文件窗口重绘修复",()=>prefs.FileRepair,v=>prefs.FileRepair=v);
+        Toggle("文件窗口对比度修复",()=>prefs.FileRepair,v=>prefs.FileRepair=v);
         menu.Items.Add("切换到 Windows 任务栏 8 秒",null,(_,_)=>dock?.ShowStrip());
         menu.Items.Add(new Forms.ToolStripSeparator());
         Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
