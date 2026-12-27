@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <DefaultItemExcludes>$(DefaultItemExcludes);Settings/**;app/**;release/**</DefaultItemExcludes>
     <UseWPF>true</UseWPF>
+    <DefineConstants Condition="'$(TideStore)' == 'true'">$(DefineConstants);TIDE_STORE</DefineConstants>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>

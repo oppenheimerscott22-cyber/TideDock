@@ -9,7 +9,7 @@ namespace TideDock.Native;
 // reference pack for control-by-control comparison.
 internal sealed class ShellThemes {
     const string Folder="shell-themes.json";
-    internal static readonly ShellThemes Current=Load(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","data",Folder)));
+    internal static readonly ShellThemes Current=Load(Path.Combine(App.Home,Folder));
     internal static int Bit(string name)=>name switch{
         "Explorer" or "资源管理器"=>1,"Start" or "开始与搜索"=>2,
         "Notifications" or "通知与日历"=>4,"Settings" or "Windows 设置"=>8,_=>0

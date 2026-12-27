@@ -13,8 +13,12 @@ namespace TideDock;
 
 internal sealed class App : Application {
     const string Single=@"Local\TideDock.2026";
+#if TIDE_STORE
+    internal static string Home => global::Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+#else
     const string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
-    static readonly string Home=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","data"));
+    internal static readonly string Home=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","data"));
+#endif
     static readonly string Config=Path.Combine(Home,"settings.json");
     System.Diagnostics.Process? panel;
     readonly Dictionary<string,(Forms.ToolStripMenuItem Item, Action<bool> Set)> switches=new();
@@ -186,6 +190,22 @@ internal sealed class App : Application {
         switches.Add(caption,(item, Change));
         menu.Items.Add(item);
     }
+#if TIDE_STORE
+    global::Windows.ApplicationModel.StartupTask? startup;
+    bool Automatic()=>startup?.State is global::Windows.ApplicationModel.StartupTaskState.Enabled or global::Windows.ApplicationModel.StartupTaskState.EnabledByPolicy;
+    async void SetStartup(bool enabled)=>await UpdateStoreStartup(enabled);
+    async System.Threading.Tasks.Task UpdateStoreStartup(bool? enable){
+        try{
+            startup??=await global::Windows.ApplicationModel.StartupTask.GetAsync("TideStartup");
+            if(enable==true && !Automatic())await startup.RequestEnableAsync();
+            if(enable==false && Automatic())startup.Disable();
+            if(enable.HasValue && Automatic()!=enable.Value)Notice("请在 Windows 设置 → 应用 → 启动中检查权限。",true);
+        }catch(Exception ex){Log("startup task: "+ex.GetType().Name);}
+        if(!Dispatcher.HasShutdownStarted && switches.TryGetValue("登录时启动",out var toggle)){
+            toggle.Item.Checked=Automatic();SyncPanel();
+        }
+    }
+#else
     static bool Automatic(){
         using var k=Registry.CurrentUser.OpenSubKey(StartupKey);
         return k?.GetValue("TideDock") is string s && s.Contains(Environment.ProcessPath!,StringComparison.OrdinalIgnoreCase);
@@ -195,6 +215,7 @@ internal sealed class App : Application {
         if(opt)k.SetValue("TideDock","\""+Environment.ProcessPath+"\"");
         else if(Automatic())k.DeleteValue("TideDock",false);
     }
+#endif
     protected override void OnStartup(StartupEventArgs e){
         base.OnStartup(e);
         try{if(File.Exists(Config))prefs=JsonSerializer.Deserialize<Settings>(File.ReadAllText(Config))??new();}catch(JsonException){Log("using default settings");}
@@ -270,6 +291,9 @@ internal sealed class App : Application {
         menu.Items.Add("切换到 Windows 任务栏 8 秒",null,(_,_)=>dock?.ShowStrip());
         menu.Items.Add(new Forms.ToolStripSeparator());
         Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
+#if TIDE_STORE
+        _=UpdateStoreStartup(null);
+#endif
         menu.Items.Add("退出潮汐桌面并恢复任务栏",null,(_,_)=>Quit());
         tray=new Forms.NotifyIcon{Icon=icon,Text="潮汐桌面 · Tide Desktop",Visible=true};
         tray.MouseClick+=(_,a)=>{if(a.Button==Forms.MouseButtons.Left)ShowSettings();else if(a.Button==Forms.MouseButtons.Right)OpenMenu();};

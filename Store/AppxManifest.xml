@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap desktop rescap">
+ <Identity Name="TideDesktop.PreviewOnly" Publisher="CN=TideDesktopPreviewOnly" Version="3.0.1.0" ProcessorArchitecture="x64"/>
+ <Properties>
+  <DisplayName>潮汐桌面</DisplayName>
+  <PublisherDisplayName>Tide Desktop Preview</PublisherDisplayName>
+  <Logo>Assets\StoreLogo.png</Logo>
+ </Properties>
+ <Resources><Resource Language="zh-cn"/></Resources>
+ <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/></Dependencies>
+ <Applications>
+  <Application Id="TideDesktop" Executable="app\TideDock.exe" EntryPoint="Windows.FullTrustApplication">
+   <uap:VisualElements DisplayName="潮汐桌面" Description="Windows 多屏应用坞与智能任务岛" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
+   <Extensions>
+    <desktop:Extension Category="windows.startupTask" Executable="app\TideDock.exe" EntryPoint="Windows.FullTrustApplication">
+     <desktop:StartupTask TaskId="TideStartup" Enabled="false" DisplayName="潮汐桌面"/>
+    </desktop:Extension>
+   </Extensions>
+  </Application>
+ </Applications>
+ <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>
