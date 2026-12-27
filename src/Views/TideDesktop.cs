@@ -16,6 +16,25 @@ internal sealed class TideDesktop:IDisposable {
     static long AwakeMs()=>QueryUnbiasedInterruptTime(out ulong stamp)?(long)(stamp/10000):Environment.TickCount64;
     readonly DockCatalog catalog=new();
     readonly DockSignals signals=new();
+    internal bool TaskBubbles,AlertBubbles;
+    internal Action<string>? BubbleEvent;
+    readonly Dictionary<nint,int> bubbleProgress=new();
+    void PublishProgress(Dictionary<nint,DockApp[]> rows){
+        if(!TaskBubbles){bubbleProgress.Clear();return;}
+        if(bubbleProgress.Count==0 && !rows.Values.Any(a=>a.Any(x=>x.Progress.HasValue)))return;
+        var live=new HashSet<nint>();
+        foreach(var group in rows.Values)foreach(var item in group){
+            if(item.Progress is not double value || item.ProgressWindow==0)continue;
+            nint h=item.ProgressWindow;
+            int percent=Math.Clamp((int)Math.Floor(value*100+1e-6),0,100);
+            live.Add(h);
+            if(bubbleProgress.TryGetValue(h,out int previous) && previous==percent)continue;
+            if(GetWindowThreadProcessId(h,out var pid)==0)continue;
+            bubbleProgress[h]=percent;
+            BubbleEvent?.Invoke($"progress:{h}:{pid}:{percent}");
+        }
+        foreach(var old in bubbleProgress.Keys.Where(h=>!live.Contains(h)).ToArray())bubbleProgress.Remove(old);
+    }
     readonly DesktopLease lease=new();
     readonly FileSurface fileSurface=new();
     readonly ShellAdapter adapter=new();
@@ -50,6 +69,9 @@ internal sealed class TideDesktop:IDisposable {
     public string Report=>(!ready?"starting":peekUntil>0?"native":"replacement")+
         " "+string.Join(" | ",bars.Select(b=>b.Details));
     public TideDesktop(Action menu,Action stop){
+        signals.Flash=(h,pid)=>{
+            if(!disposed && AlertBubbles && h!=GetForegroundWindow())BubbleEvent?.Invoke($"flash:{h}:{pid}");
+        };
         this.menu=menu;this.stop=stop;
         keyWindow=new HwndSource(new HwndSourceParameters("TideDock.Recover",0,0){
             WindowStyle=unchecked((int)0x80000000),ExtendedWindowStyle=0x08000080});
@@ -235,6 +257,7 @@ internal sealed class TideDesktop:IDisposable {
             var rows=await Task.Run(()=>catalog.Scan(separate?monitors:[monitors[0]]));
             if(disposed||failed)return;
             if(!displays.SequenceEqual(Desk.List())){lastScan=AwakeMs();nextScan=Environment.TickCount64+270;return;}
+            PublishProgress(rows);
             if(!bars.Select(b=>b.Display).SequenceEqual(displays)){
                 if(ready){lease.Send('S');ready=false;}
                 foreach(var b in bars)b.Dispose();

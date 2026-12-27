@@ -237,13 +237,19 @@ public partial class IslandWindow : Window
 		hover.Tick += (_, _) =>
 		{
 			hover.Stop();
-			if (!AdjustingPosition && Card.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen
+			if (!AdjustingPosition && Card.IsMouseOver && !AgentRail.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
 				&& System.Windows.Input.Mouse.Captured == null && !PopupPageWindow.PointerDown())
 				PopupPageWindow.OpenBelow(this);
 		};
 		Card.MouseEnter += (_, _) => { if (!PopupPageWindow.IsOpen && !PopupPageWindow.PointerDown()) hover.Start(); };
 		Card.MouseLeave += (_, _) => hover.Stop();
 		PreviewMouseDown += (_, _) => hover.Stop();
+		PreviewMouseDown+=(_,e)=>{
+			if(e.ChangedButton!=System.Windows.Input.MouseButton.Middle || AdjustingPosition || _fsHidden || !SuiteLink.Media)return;
+			e.Handled=true;
+			PopupPageWindow.CloseSelf();
+			IslandMedia.Reveal();
+		};
 		Closed += (_, _) => hover.Stop();
 		Root.MouseLeftButtonUp += (_, _) =>
 		{
@@ -490,6 +496,7 @@ public partial class IslandWindow : Window
 				}
 				// 等分辨率、主屏及 DPI 都稳定后再移动已打开的面板，不抢焦点。
 				RefreshFlow();
+				_rim?.DisplayChanged();
 				PerfPanelWindow.FollowPrimaryDisplay();
 				SystemUiTracker.RefreshNow();
 				Dispatcher.BeginInvoke(new Action(delegate
@@ -732,6 +739,8 @@ public partial class IslandWindow : Window
 			{
 				App.Log("fullscreen: hiding island");
 				_fsHidden = true;
+				SyncRecord();
+				MsgPopupWindow.StopAll();
 				PopupPageWindow.CloseSelf();
 				_blurTimer?.Stop();
 				HideIslandAnimated();
@@ -742,6 +751,7 @@ public partial class IslandWindow : Window
 			App.Log("fullscreen: restoring island");
 			_fsHidden = false;
 			ShowIslandAnimated();
+			SyncRecord();
 
 			_blurTimer?.Start();
 			_ = UpdateBlurAsync();

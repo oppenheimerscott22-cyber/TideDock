@@ -23,6 +23,7 @@ internal sealed class DockSignals : IDisposable
     volatile float _peak;
 
     public long WeChatAt => Interlocked.Read(ref _weChatAt);
+    internal Action<nint,uint>? Flash;
     public string PlayingApp => _playingApp;
     public string PlayingProcess => _playingProcess;
     public float Peak => _peak;
@@ -66,6 +67,7 @@ internal sealed class DockSignals : IDisposable
             if (GetWindowThreadProcessId(target,out uint pid)==0 || pid==0) return 0;
             using var process=Process.GetProcessById((int)pid);
             string name=process.ProcessName;
+            if(pid!=Environment.ProcessId)Flash?.Invoke(target,pid);
             if (name.Equals("Weixin",StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("WeChat",StringComparison.OrdinalIgnoreCase)) NotifyWeChat();
         } catch (Exception) { /* The flashing window may already have closed. */ }

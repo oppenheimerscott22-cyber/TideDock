@@ -9,7 +9,9 @@ using static TideDock.Native.Win32;
 
 namespace TideDock.Services;
 
-internal sealed record DockApp(string Id,string Key,string Label,BitmapSource? Icon,nint[] Windows,double? Progress);
+internal sealed record DockApp(string Id,string Key,string Label,BitmapSource? Icon,nint[] Windows,double? Progress){
+    internal nint ProgressWindow {get;init;}
+}
 
 // Owned by the scan worker. UI receives immutable snapshots, never shell objects.
 internal sealed class DockCatalog : IDisposable
@@ -287,7 +289,9 @@ internal sealed class DockCatalog : IDisposable
                 .OrderBy(g=>order[g.Key]).Select(g=>g.First().App));
             result[monitor]=apps.Select(app=>new DockApp(app.Id,app.Key,app.Label,app.Icon,
                 local[app.Id].Select(w=>w.Handle).Distinct().ToArray(),
-                local[app.Id].Select(w=>w.Progress).FirstOrDefault(p=>p.HasValue))).ToArray();
+                local[app.Id].Select(w=>w.Progress).FirstOrDefault(p=>p.HasValue)){
+                    ProgressWindow=local[app.Id].FirstOrDefault(w=>w.Progress.HasValue)?.Handle??0
+                }).ToArray();
         }
         Volatile.Write(ref launch,routes);
         return result;

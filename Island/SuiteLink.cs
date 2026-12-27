@@ -8,18 +8,36 @@ namespace AI_Island;
 internal static class SuiteLink {
     internal static readonly bool Managed=Environment.GetCommandLineArgs().Contains("--suite");
     internal static bool Agents=!Managed || Environment.GetCommandLineArgs().Contains("--agents");
-    internal static volatile bool Messages,Cloud,Balances,Weather;
+    internal static volatile bool Messages,Cloud,Balances,Weather,Media,Tasks,Flashes,Toasts;
+    internal static long ToastSince;
     internal static void Options(string options){
         var flags=options.Split(',');
         Messages=flags.Contains("messages");
         Cloud=Messages && flags.Contains("cloud");
         Balances=flags.Contains("balances");
+        Media=flags.Contains("media");
+        Tasks=flags.Contains("tasks");
+        Flashes=flags.Contains("flashes");
+        bool toasts=flags.Contains("toasts");
+        if(toasts!=Toasts){
+            Interlocked.Exchange(ref ToastSince,DateTimeOffset.UtcNow.UtcTicks);
+            Toasts=toasts;
+            ToastStatus(toasts?"checking":"off");
+        }
+        Services.IslandMedia.Configure(Media);
+        LyricConductor.Configure(Media && flags.Contains("lyrics"));
+        IslandWindow.Ensure().SetRecordEnabled(Media && !flags.Contains("record-off"));
+        if(!Messages)MsgPopupWindow.Forget("im");
+        if(!Balances)MsgPopupWindow.Forget("balance");
+        if(!Toasts)MsgPopupWindow.Forget("toast");
+        if(!Flashes)MsgPopupWindow.Forget("flash");
+        if(!Tasks){MsgPopupWindow.Forget("progress");MsgPopupWindow.Forget("agent");}
         bool weather=flags.Contains("weather");
         if(Weather!=weather){
             Weather=weather;
             if(weather)Services.WeatherService.Start();else Services.WeatherService.Stop();
         }
-        if(Messages)Services.ImMonitorService.Start();
+        if(Messages||Toasts)Services.ImMonitorService.Start();
         if(Balances){Services.BalanceLedgerService.Start();Services.QwenBalanceService.Start();}
         PopupPageWindow.SyncOptions();
     }
@@ -38,6 +56,28 @@ internal static class SuiteLink {
         });
     }
     static StreamWriter? pipe;
+    static string toastStatus="";
+    static string lyricStatus="";
+    internal static void LyricStatus(string state){
+        if(lyricStatus==state)return;
+        lyricStatus=state;
+        try{pipe?.WriteLine("lyrics:"+state);}catch(IOException){}
+    }
+    internal static void ToastStatus(string status){
+        var ui=Application.Current?.Dispatcher;
+        if(ui==null || ui.HasShutdownStarted)return;
+        if(!ui.CheckAccess()){ui.InvokeAsync(()=>ToastStatus(status));return;}
+        if(!Toasts && status=="ready")status="off";
+        if(toastStatus==status)return;
+        toastStatus=status;
+        try{pipe?.WriteLine("toasts:"+status);}catch(IOException){}
+    }
+    internal static void NotificationCenter(){
+        try{pipe?.WriteLine("center");}catch(IOException){}
+    }
+    internal static void OpenUpdates(){
+        try{pipe?.WriteLine("openUpdates");}catch(IOException){}
+    }
     internal static void Attach(IslandWindow island){
         if(!Managed)return;
         pipe=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
@@ -51,13 +91,25 @@ internal static class SuiteLink {
                             island.Resources["CapsuleFace"]=CapsuleFace(face);return;
                         }
                         if(command.StartsWith("options:")){Options(command[8..]);return;}
+                        if(command.StartsWith("release:",StringComparison.Ordinal)){
+                            MsgPopupWindow.ReleaseNotice(command[8..]);return;
+                        }
+                        if(command.StartsWith("progress:") || command.StartsWith("flash:")){
+                            Services.DockBubbleSignals.Receive(command);return;
+                        }
                         switch(command){
+                        case "previewBubble":MsgPopupWindow.Preview();break;
+                        case "previewLyrics":LyricConductor.Preview();break;
+                        case "chooseLyrics":LyricConductor.Pick();break;
+                        case "mediaBubble":Services.IslandMedia.Reveal();break;
+                        case "toastAccess":Services.ImMonitorService.RequestAccess();break;
                         case "perf": PerfPanelWindow.Open();break;
                         case "usage": TokenWindow.Open();break;
                         case "course": CourseWindow.Open();break;
                         case "popup": PopupPageWindow.OpenBelow(island);break;
                         case "feed:on": case "feed:off":
-                            Agents=command=="feed:on";island.SetAgentFeed(Agents);break;
+                            Agents=command=="feed:on";island.SetAgentFeed(Agents);
+                            if(!Agents)MsgPopupWindow.Forget("agent");break;
                         }
                     });
                 }

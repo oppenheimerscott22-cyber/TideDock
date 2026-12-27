@@ -1,4 +1,7 @@
-#define ProductVersion "1.0"
+#define VersionFile FileOpen("VERSION")
+#define ProductVersion Trim(FileRead(VersionFile))
+#expr FileClose(VersionFile)
+#define DockMutex "Local\TideDock.2026"
 #define Cache GetEnv("USERPROFILE") + "\.nuget\packages\"
 #if !FileExists("app\Island\AI-Island.exe") || !FileExists("app\Island\AI-Island.dll") || !FileExists("app\Island\System.Management.dll") || !FileExists("app\TideDock.Panels.dll") || !FileExists("app\Settings\TideDock.Settings.exe") || !FileExists("app\Settings\TideDock.Settings.pri") || !FileExists("app\Settings\App.xbf") || !FileExists("app\TideGuard.exe") || !FileExists("app\TideGlass.dll") || !FileExists("app\TideDock.exe") || !FileExists("app\coreclr.dll")
   #error Build native modules and publish the self-contained x64 application first.
@@ -8,8 +11,8 @@ SetupIconFile=src\TideDock.ico
 AppId={{3D902489-2325-4657-BFE8-99BEA160C09D}
 AppName=Tide Desktop 潮汐桌面
 AppVersion={#ProductVersion}
-VersionInfoVersion=1.0.0.0
-VersionInfoProductVersion=1.0.0.0
+VersionInfoVersion={#ProductVersion}.0
+VersionInfoProductVersion={#ProductVersion}.0
 AppPublisher=TideDock contributors
 AppPublisherURL=https://github.com/oppenheimerscott22-cyber/TideDock
 DefaultDirName={localappdata}\Programs\TideDock
@@ -28,7 +31,7 @@ OutputBaseFilename=TideDesktop-Setup-{#ProductVersion}-win-x64
 UninstallDisplayIcon={app}\app\TideDock.exe
 CloseApplications=no
 RestartApplications=no
-AppMutex=Local\TideDock.2026
+AppMutex={#DockMutex}
 UninstallDisplayName=Tide Desktop 潮汐桌面 {#ProductVersion}
 [Tasks]
 Name: desktopicon; Description: "创建桌面快捷方式 / Desktop shortcut"
@@ -56,12 +59,14 @@ Source: "{#Cache}microsoft.windowsdesktop.app.runtime.win-x64\10.0.11\LICENSE"; 
 [Icons]
 Name: "{group}\潮汐桌面"; Filename: "{app}\app\TideDock.exe"; Parameters: "--settings"; IconFilename: "{app}\app\TideDock.ico"; WorkingDir: "{app}\app"
 Name: "{group}\退出潮汐桌面并恢复任务栏"; Filename: "{app}\app\TideDock.exe"; Parameters: "--quit"
-Name: "{autodesktop}\潮汐桌面"; Filename: "{app}\app\TideDock.exe"; Parameters: "--settings"; IconFilename: "{app}\app\TideDock.ico"; WorkingDir: "{app}\app"; Tasks: desktopicon
+Name: "{autodesktop}\潮汐桌面"; Filename: "{app}\app\TideDock.exe"; Parameters: "--settings"; IconFilename: "{app}\app\TideDock.ico"; WorkingDir: "{app}\app"; Tasks: desktopicon; Check: not InAppUpdate
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: TideDock; ValueData: """{app}\app\TideDock.exe"""; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: TideDock; ValueData: """{app}\app\TideDock.exe"""; Tasks: startup; Check: not InAppUpdate
 [Run]
+Filename: "{app}\app\TideDock.exe"; WorkingDir: "{app}\app"; Flags: nowait; Check: InAppUpdate
 Filename: "{app}\app\TideDock.exe"; Parameters: "--settings"; Description: "启动潮汐桌面 / Start TideDock"; Flags: postinstall nowait skipifsilent
 [Code]
+#include "InstallerHandoff.iss"
 procedure RemoveOwnRun();
 var value: String;
 begin
@@ -85,7 +90,7 @@ end;
 procedure CurStepChanged(step: TSetupStep);
 begin
   if step=ssPostInstall then begin
-    if not WizardIsTaskSelected('startup') then RemoveOwnRun();
+    if not InAppUpdate() and not WizardIsTaskSelected('startup') then RemoveOwnRun();
     if WizardIsTaskSelected('desktopicon') then RetireOldShortcut(ExpandConstant('{autodesktop}\潮汐坞.lnk'));
     RetireOldShortcut(ExpandConstant('{group}\潮汐坞.lnk'));
     RetireOldShortcut(ExpandConstant('{group}\退出潮汐坞并恢复任务栏.lnk'));

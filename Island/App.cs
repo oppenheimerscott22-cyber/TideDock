@@ -87,6 +87,7 @@ public partial class App : Application
 		
 		Log("wpf island started");
 		IslandWindow island = IslandWindow.Ensure();
+		MsgPopupWindow.Attach(island);
 		if (openPerf) island.ShowActivated = false;
 		island.Show();
 		if (e.Args.Contains("--usage")) Dispatcher.InvokeAsync(TokenWindow.Open, DispatcherPriority.Loaded);
@@ -118,7 +119,7 @@ public partial class App : Application
 		{
 			((DispatcherObject)island).Dispatcher.BeginInvoke(new Action(delegate
 			{
-				island.SetInfo(label + ": " + ImMonitorService.Clip(text, 18));
+				if(!SuiteLink.Messages)return;
 				MsgPopupWindow.ShowQueued(label, text);
 			}), DispatcherPriority.Normal);
 		};
@@ -199,6 +200,8 @@ public partial class App : Application
 	{
 		Log("app: exiting, code=" + e.ApplicationExitCode);
 		ShuttingDown = true;
+		TideLyrics.LyricLease.Release();
+		IslandMedia.Configure(false);
 		WeatherService.Stop();
 		ResetCalendarService.Stop();
 		AntigravityResetService.Stop();

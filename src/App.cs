@@ -11,7 +11,7 @@ using Gdi=System.Drawing;
 
 namespace TideDock;
 
-internal sealed class App : Application {
+internal sealed partial class App : Application {
     const string Single=@"Local\TideDock.2026";
 #if TIDE_STORE
     internal static string Home => global::Windows.Storage.ApplicationData.Current.LocalFolder.Path;
@@ -23,6 +23,10 @@ internal sealed class App : Application {
     System.Diagnostics.Process? panel;
     readonly Dictionary<string,(Forms.ToolStripMenuItem Item, Action<bool> Set)> switches=new();
     internal sealed class Settings {
+        public bool CheckAtStartup {get;set;}=true;
+        public string IgnoredRelease {get;set;}="";
+        [System.Text.Json.Serialization.JsonExtensionData]
+        public Dictionary<string,JsonElement>? Additional {get;set;}
         public int CapsuleFont {get;set;}
         public int ZoomPercent {get;set;}=20;
         public int PreviewDelay {get;set;}=335;
@@ -52,6 +56,12 @@ internal sealed class App : Application {
         public bool IslandEnabled {get;set;}=true;
         public bool DockEnabled {get;set;}=true;
         public bool IslandMessages {get;set;}
+        public bool IslandMedia {get;set;}=true;
+        public bool IslandLyrics {get;set;}
+        public bool EdgeRecord {get;set;}=true;
+        public bool IslandTasks {get;set;}=true;
+        public bool IslandFlashes {get;set;}=true;
+        public bool IslandNotifications {get;set;}
         public bool IslandCloud {get;set;}
         public bool IslandWeather {get;set;}
         public bool IslandBalances {get;set;}
@@ -68,6 +78,7 @@ internal sealed class App : Application {
             if(dock!=null)StartFeeds();
         }
         SendOptions();
+        NotifyRelease();
         SyncPanel();
     }
     void SendOptions(){
@@ -75,7 +86,11 @@ internal sealed class App : Application {
         island.Send("font:"+prefs.CapsuleFont);
         island.Send("options:"+string.Join(",",prefs.IslandMessages?"messages":"",
                 prefs.IslandCloud&&prefs.IslandMessages?"cloud":"",
-                prefs.IslandWeather?"weather":"",prefs.IslandBalances?"balances":""));
+                prefs.IslandWeather?"weather":"",prefs.IslandBalances?"balances":"",
+                prefs.IslandMedia?"media":"",prefs.IslandTasks?"tasks":"",
+                prefs.IslandLyrics && prefs.IslandMedia?"lyrics":"",
+                prefs.EdgeRecord?"":"record-off",
+                prefs.IslandFlashes?"flashes":"",prefs.IslandNotifications?"toasts":""));
     }
     void IslandCommand(string command){
         if(island?.Ready!=true || !island.Send(command))Notice("请先开启顶部智能岛并等待连接。",true);
@@ -145,6 +160,8 @@ internal sealed class App : Application {
         dock.LiquidGlass=prefs.LiquidGlass;
         dock.ZoomPercent=prefs.ZoomPercent;dock.PreviewDelay=prefs.PreviewDelay;
         dock.Focus=prefs.Focus;dock.Previews=prefs.Windows;dock.Links=prefs.Links;
+        dock.TaskBubbles=prefs.IslandEnabled&&prefs.IslandTasks;
+        dock.AlertBubbles=prefs.IslandEnabled&&prefs.IslandFlashes;
         dock.Lens=prefs.Lens;dock.Adaptive=prefs.Adaptive;
         dock.Frost.SetPolicy(prefs.GlobalFrost,prefs.FrostApps??[],prefs.FrostExcluded??[]);
         dock.FileRepair=prefs.FileRepair;dock.Motion=prefs.Motion;
@@ -239,6 +256,7 @@ internal sealed class App : Application {
             if(!prefs.AgentFeed)return;
             codex=active;others=rows;Changed(done);
         });
+        island.OpenUpdates=()=>OpenSettingsPanel(true);
         icon=Logo();
         menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
         var info=new Forms.ToolStripMenuItem("潮汐坞  ·  正在识别屏幕"){Enabled=false};
@@ -267,6 +285,12 @@ internal sealed class App : Application {
             if(v)StartDock();else PauseDock();
         });
         int privateOptions=menu.Items.Count;
+        Toggle("音乐与视频联动",()=>prefs.IslandMedia,v=>{prefs.IslandMedia=v;SendOptions();});
+        Toggle("桌面歌词",()=>prefs.IslandLyrics,v=>{prefs.IslandLyrics=v;SendOptions();});
+        Toggle("顶边黑胶唱片",()=>prefs.EdgeRecord,v=>{prefs.EdgeRecord=v;SendOptions();});
+        Toggle("任务进度气泡",()=>prefs.IslandTasks,v=>{prefs.IslandTasks=v;SendOptions();});
+        Toggle("应用闪烁提醒",()=>prefs.IslandFlashes,v=>{prefs.IslandFlashes=v;SendOptions();});
+        Toggle("Windows 通知气泡",()=>prefs.IslandNotifications,v=>{prefs.IslandNotifications=v;SendOptions();});
         Toggle("微信与 QQ 消息预览",()=>prefs.IslandMessages,v=>{
             prefs.IslandMessages=v;
             if(!v){prefs.IslandCloud=false;switches["云端截图识别"].Item.Checked=false;}
@@ -302,6 +326,9 @@ internal sealed class App : Application {
         menu.Items.Add("切换到 Windows 任务栏 8 秒",null,(_,_)=>dock?.ShowStrip());
         menu.Items.Add(new Forms.ToolStripSeparator());
         Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
+#if !TIDE_STORE
+        Toggle("启动时检查更新",()=>prefs.CheckAtStartup,SetAutomaticCheck);
+#endif
 #if TIDE_STORE
         _=UpdateStoreStartup(null);
 #endif
@@ -316,6 +343,7 @@ internal sealed class App : Application {
         island.Configure(prefs.IslandEnabled,prefs.AgentFeed);
         if(prefs.DockEnabled)StartDock();else Report();
         Log("started");
+        StartUpdateCheck();
         if(e.Args.Contains("--settings"))ShowSettings();
         int page=Array.IndexOf(PageArgs,e.Args.FirstOrDefault());
         if(page>=0)Present(page);
@@ -372,10 +400,13 @@ internal sealed class App : Application {
         try{await prior.ConfigureAwait(false);await proc.StandardInput.WriteLineAsync(frame).ConfigureAwait(false);}
         catch(Exception ex){Log("settings send "+ex.GetType().Name);}
     }
-    void SyncPanel(bool activate=false){
+    void SyncPanel(bool activate=false,bool showUpdates=false){
         if(panel is not {HasExited:false} proc)return;
         string frame=JsonSerializer.Serialize(new {
+            showUpdates,update=UpdateFrame(),
             activate,notice,noticeError,acknowledged,islandReady=island?.Ready==true,islandState=island?.State,paused=dock==null,excluded=prefs.FrostExcluded??[],
+            toastState=island?.ToastState??"",
+            lyricState=island?.LyricState??"",
             monitors=dock?.Monitors??0,slots=dock?.Slots??0,groups=dock?.Groups??0,
             capsuleFont=prefs.CapsuleFont,zoom=prefs.ZoomPercent,delay=prefs.PreviewDelay,
             shell=ShellThemes.Current.Counts,blocked=ShellThemes.Current.Blocked,
@@ -391,6 +422,12 @@ internal sealed class App : Application {
             var m=doc.RootElement;
             acknowledged=m.GetProperty("id").GetInt32();
             switch(m.GetProperty("op").GetString()){
+#if !TIDE_STORE
+            case "checkRelease":_=CheckRelease(true);break;
+            case "ignoreRelease":IgnoreRelease(m.GetProperty("name").GetString());break;
+            case "installRelease":_=InstallRelease(m.GetProperty("name").GetString());break;
+            case "cancelRelease":downloadCancel?.Cancel();break;
+#endif
             case "set":
                 string key=m.GetProperty("name").GetString()??"";
                 if(ShellThemes.Bit(key)!=0){
@@ -416,6 +453,11 @@ internal sealed class App : Application {
             case "exclude":case "include":
                 EditExclusion(m.GetProperty("name").GetString()??"",m.GetProperty("op").GetString()=="exclude");break;
             case "island":IslandCommand("popup");break;
+            case "previewBubble":IslandCommand("previewBubble");break;
+            case "previewLyrics":IslandCommand("previewLyrics");break;
+            case "chooseLyrics":IslandCommand("chooseLyrics");break;
+            case "mediaBubble":IslandCommand("mediaBubble");break;
+            case "toastAccess":IslandCommand("toastAccess");break;
             case "performance":IslandCommand("perf");break;
             case "usage":IslandCommand("usage");break;
             case "course":IslandCommand("course");break;
@@ -430,12 +472,13 @@ internal sealed class App : Application {
             SyncPanel();
         }catch(Exception ex){Log("settings command "+ex.GetType().Name);}
     }
-    void ShowSettings(){
+    void ShowSettings()=>OpenSettingsPanel(false);
+    void OpenSettingsPanel(bool showUpdates){
         try{
             GlassMenu.Dismiss();
             RefreshThemes();
             switches["登录时启动"].Item.Checked=Automatic();
-            if(panel is {HasExited:false}){SyncPanel(true);return;}
+            if(panel is {HasExited:false}){SyncPanel(true,showUpdates);return;}
             var dir=Path.Combine(AppContext.BaseDirectory,"Settings");
             var utf8=new System.Text.UTF8Encoding(false);
             var proc=new System.Diagnostics.Process{
@@ -460,7 +503,7 @@ internal sealed class App : Application {
             };
             proc.Start();panel=proc;acknowledged=0;panelWrite=Task.CompletedTask;
             proc.BeginOutputReadLine();
-            SyncPanel(true);
+            SyncPanel(true,showUpdates);
         }catch(Exception ex){Log("settings "+ex);OpenMenu();}
     }
     void OpenMenu(){
@@ -476,6 +519,7 @@ internal sealed class App : Application {
         SyncPanel();
         string value=dock==null?"paused":$"monitors={dock.Monitors} slots={dock.Slots} groups={dock.Groups} agents={dock.Working} globalFrost={prefs.GlobalFrost} frostMode={dock.Frost.Mode} motion={dock.MotionAttached} pop={WindowCue.Openings}/{WindowCue.Closings} panels=integrated preview={dock.PreviewOpen} gesture={dock.GestureActive} surfaces={dock.Surfaces} guarded={ShellThemes.Current.Blocked} {dock.Report}";
         value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed} glass={(prefs.LiquidGlass?"liquid":"classic")} backdrops={dock?.Frost.Count??0} classicAccent={dock?.Frost.ClassicCount??0}";
+        if(prefs.IslandLyrics)value+=" lyrics="+(island?.LyricMode??"off");
         if(state!=value){
             state=value;
             try{
@@ -491,7 +535,9 @@ internal sealed class App : Application {
     }
     void StartDock(){
         if(dock!=null)return;
-        dock=new TideDesktop(OpenMenu,PauseDock);Apply();
+        dock=new TideDesktop(OpenMenu,PauseDock);
+        dock.BubbleEvent=signal=>{if(island?.Ready==true)island.Send(signal);};
+        Apply();
         StartFeeds();Report();
     }
     void StopFeeds(){
@@ -532,6 +578,7 @@ internal sealed class App : Application {
         dock?.Dispose();dock=null;codex=agy=false;others=[];Report();
     }
     protected override void OnExit(ExitEventArgs e){
+        updateLifetime.Cancel();
         if(deferred.IsEnabled)Save();
         try{panel?.StandardInput.Close();}catch{}
         island?.Dispose();

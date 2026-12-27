@@ -52,6 +52,7 @@ public partial class PopupPageWindow : Window
 			_search?.Cancel();
 			_outside.Stop();
 			if (_instance == this) _instance = null;
+			Dispatcher.InvokeAsync(MsgPopupWindow.Pump,DispatcherPriority.Background);
 		};
 	}
 
@@ -60,7 +61,9 @@ public partial class PopupPageWindow : Window
 		//IL_0056: Unknown result type (might be due to invalid IL or missing references)
 		//IL_005b: Unknown result type (might be due to invalid IL or missing references)
 		CloseSelf();
+		MsgPopupWindow.YieldToUser();
 		PopupPageWindow popupPageWindow = (_instance = new PopupPageWindow());
+		LyricConductor.Surfaces();
 		popupPageWindow.AdjustPosition.Click += (_,_) =>
 		{
 			popupPageWindow.Retract();

@@ -39,40 +39,69 @@ public static class ImMonitorService
     ];
     private const string Prompt = "这是{IM}窗口的截图。请按聊天窗口从上到下读取当前可见的每条消息，每条单独一行，格式：发送者: 消息内容。只输出消息行，不要总结；忽略会话列表、未读红点、标题、时间和其他界面文字。";
     private static bool _started;
+    private static bool _toastsStarted;
+    private static readonly SemaphoreSlim ToastWake=new(0,1);
+    static void Wake(){
+        try{ToastWake.Release();}catch(SemaphoreFullException){}
+    }
+    static void ToastChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)=>Wake();
+    internal static async void RequestAccess(){
+        try{
+            var listener=UserNotificationListener.Current;
+            var state=listener.GetAccessStatus();
+            if(state!=UserNotificationListenerAccessStatus.Allowed)state=await listener.RequestAccessAsync();
+            bool ok=state==UserNotificationListenerAccessStatus.Allowed;
+            SuiteLink.ToastStatus(!ok?"denied":SuiteLink.Toasts?"checking":"off");
+            Views.MsgPopupWindow.Post(new("preview","Windows 通知",!ok?"未获得权限，请检查系统的通知访问设置。":
+                SuiteLink.Toasts?"权限已允许，正在连接新通知。":"权限已允许，请开启「Windows 通知气泡」。","\uE7E7"),true);
+            Wake();
+        }catch{SuiteLink.ToastStatus("error");}
+    }
     private static bool Enabled => SuiteLink.Messages;
 
     public static void Start()
     {
+        if(!_toastsStarted && (SuiteLink.Toasts || SuiteLink.Messages)){
+            _toastsStarted=true;
+            var since=DateTimeOffset.Now;
+            _=Task.Run(()=>WatchToastsAsync(since));
+        }
+        Wake();
         if (!SuiteLink.Messages || _started) return;
         _started = true;
-        var since = DateTimeOffset.Now;
-        _ = Task.Run(() => WatchToastsAsync(since));
         foreach (var im in Ims) _ = Task.Run(() => WatchWindowsAsync(im));
         App.Log("im: preview monitor started; native notifications + local row OCR");
     }
 
-    // Read only new Windows toasts from the two IM applications. No permission prompts, disk history or polling of chats.
+    // Share the native listener across all sources. No history replay or dismissal.
     private static async Task WatchToastsAsync(DateTimeOffset since)
     {
         var seen = new HashSet<(uint Id, long Time)>();
-        bool warned = false;
+        bool warned = false,subscribed=false;
+        UserNotificationListener? source=null;
         while (!App.ShuttingDown)
         {
             try
             {
-                if (!Enabled)
+                if (!Enabled && !SuiteLink.Toasts)
                 {
+                    if(subscribed && source!=null){source.NotificationChanged-=ToastChanged;subscribed=false;}
                     since = DateTimeOffset.Now;
-                    await Task.Delay(900);
+                    await ToastWake.WaitAsync();
+                    since=DateTimeOffset.Now;
                     continue;
                 }
-                var listener = UserNotificationListener.Current;
+                var listener = source??=UserNotificationListener.Current;
                 if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed)
                 {
-                    await Task.Delay(30000);
+                    if(SuiteLink.Toasts)SuiteLink.ToastStatus("denied");
+                    await ToastWake.WaitAsync(30000);
+                    since=DateTimeOffset.Now;
                     continue;
                 }
+                if(!subscribed)try{listener.NotificationChanged+=ToastChanged;subscribed=true;}catch{}
                 var toasts = await listener.GetNotificationsAsync(NotificationKinds.Toast);
+                if(SuiteLink.Toasts)SuiteLink.ToastStatus("ready");
                 var now = DateTimeOffset.Now;
                 var retained = new HashSet<(uint, long)>();
                 foreach (var toast in toasts.OrderBy(n => n.CreationTime))
@@ -85,22 +114,35 @@ public static class ImMonitorService
                         retained.Add(key);
                         if (!seen.Add(key)) continue;
                         // AppInfo is not implemented for some unpackaged notifications.
-                        var info = toast.AppInfo;
-                        var im = Identify(info.DisplayInfo.DisplayName, info.AppUserModelId);
-                        if (im == null) continue;
+                        string name="",id="";
+                        try{var info=toast.AppInfo;name=info.DisplayInfo.DisplayName??"";id=info.AppUserModelId??"";}catch{}
+                        var im=Identify(name,id);
+                        bool forward=SuiteLink.Toasts && at.UtcTicks>=Interlocked.Read(ref SuiteLink.ToastSince);
+                        if(!forward && !(im!=null && Enabled))continue;
                         var elements = toast.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
-                        if (elements != null) FromLines(im, elements.Select(e => e.Text), "通知");
+                        var lines=elements?.Select(e=>e.Text.Trim()).Where(t=>t.Length>0).Take(4).ToArray()??[];
+                        if(im!=null && Enabled)FromLines(im,lines,"通知");
+                        else if(forward){
+                            var text=string.Join(" · ",lines.Distinct());
+                            string label=Clip(string.IsNullOrWhiteSpace(name)?"Windows 通知":name,48);
+                            string body=text.Length==0?"收到一条新通知":Clip(text,300);
+                            System.Windows.Application.Current?.Dispatcher.InvokeAsync(()=>{
+                                if(SuiteLink.Toasts && at.UtcTicks>=Interlocked.Read(ref SuiteLink.ToastSince))
+                                    DockBubbleSignals.Toast(label,body);
+                            });
+                        }
                     }
                     catch (Exception) { /* One unsupported toast must not suppress the rest. */ }
                 }
                 seen.IntersectWith(retained);
-                await Task.Delay(750);
+                await ToastWake.WaitAsync(subscribed?4000:1000);
             }
             catch (Exception ex)
             {
                 if (!warned) App.Log($"im: notifications unavailable ({ex.GetType().Name}); local OCR active");
                 warned = true;
-                await Task.Delay(10000);
+                if(SuiteLink.Toasts)SuiteLink.ToastStatus("error");
+                await ToastWake.WaitAsync(10000);
             }
         }
     }

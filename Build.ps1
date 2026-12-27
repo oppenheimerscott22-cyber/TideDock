@@ -17,6 +17,20 @@ if($Test){
     }
 }
 if($Setup){
+    $version=(Get-Content -Raw -LiteralPath "$PSScriptRoot\VERSION").Trim()
+    if($version -notmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$'){
+        throw "Expected a three-part release version: $version"
+    }
+    foreach($binary in 'TideDock.exe','TideDock.Panels.dll','Island\AI-Island.exe','Settings\TideDock.Settings.exe'){
+        if((Get-Item -LiteralPath "$PSScriptRoot\app\$binary").VersionInfo.FileVersion -ne "$version.0"){
+            throw "Version mismatch: $binary"
+        }
+    }
     & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "$PSScriptRoot\TideDock.iss"
     if($LASTEXITCODE){throw 'ISCC failed'}
+    $installer=Get-Item -LiteralPath "$PSScriptRoot\release\TideDesktop-Setup-$version-win-x64.exe"
+    # Inno pads the display version with spaces in the setup resource.
+    if($installer.VersionInfo.FileVersion.Trim() -ne "$version.0"){throw 'Installer version mismatch'}
+    $digest=(Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash
+    "$digest  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii
 }

@@ -8,10 +8,15 @@ namespace TideDock.Services;
 // commands in, ready and activity flags out. No chat text or file paths.
 internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,AgentSample[]> activity):IDisposable {
     Process? child;
+    System.IO.MemoryMappedFiles.MemoryMappedFile? lyricOutline;
     bool enabled,agents,stopping,closed;
     int failures;
     long started;
     public bool Ready {get;private set;}
+    public Action? OpenUpdates {get;set;}
+    public string ToastState {get;private set;}="";
+    public string LyricState {get;private set;}="";
+    public string LyricMode {get;private set;}="off";
     public string State {get;private set;}="已关闭";
     public void Configure(bool on,bool feed){
         bool retry=on && !enabled;
@@ -54,7 +59,33 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     }
     void Receive(Process p,string message){
         if(child!=p || stopping || closed)return;
-        if(message=="ready"){Ready=true;State="正在运行";changed();return;}
+        if(message=="ready"){
+            lyricOutline??=TideLyrics.LyricLease.Protect(p.Id);
+            Ready=true;State="正在运行";changed();return;
+        }
+        if(message=="center" && Ready){Views.DockSystemZone.NativeNotification();return;}
+        if(message=="openUpdates" && Ready){OpenUpdates?.Invoke();return;}
+        if(message.StartsWith("lyrics:",StringComparison.Ordinal) && Ready){
+            var tag=message[7..].Split(':');
+            var mode=tag[0] switch{
+                "cloudmusic"=>"已替代网易云音乐桌面歌词","QQMusic"=>"已替代 QQ 音乐桌面歌词",
+                "native"=>"已替代播放器桌面歌词","lrc"=>"正在同步本地歌词",
+                "preview"=>"正在预览 · 拖动试试","paused"=>"已暂停","waiting"=>"等待播放器桌面歌词",
+                "restored"=>"取词中断，已交还播放器","keep"=>"已保留播放器原歌词",
+                "clock"=>"等待播放器提供进度",_=>""
+            };
+            LyricMode=tag.Length==2 && tag[1] is "hidden" or "clipped" or "cloak"?"replaced-"+tag[1]:
+                tag[0] is "waiting" or "restored" or "keep" or "paused" or "clock" or "preview" or "lrc"?tag[0]:"off";
+            if(LyricState!=mode){LyricState=mode;changed();}
+            return;
+        }
+        if(message.StartsWith("toasts:",StringComparison.Ordinal) && Ready){
+            var next=message[7..] switch{
+                "ready"=>"已连接 Windows 通知","denied"=>"尚未获准读取通知","error"=>"通知服务暂不可用","off"=>"未开启系统通知",_=>"正在检查权限"
+            };
+            if(next!=ToastState){ToastState=next;changed();}
+            return;
+        }
         if(!agents||!Ready||!message.StartsWith("activity:"))return;
         var flags=message[9..].Split(',');
         var samples=flags.Where(x=>x is "Antigravity" or "WorkBuddy" or "Claude Code")
@@ -70,7 +101,9 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         if(child!=p)return;
         int code=p.ExitCode;
         bool planned=stopping;
-        p.Dispose();child=null;Ready=stopping=false;
+        TideLyrics.LyricLease.Recover(p.Id);
+        lyricOutline?.Dispose();lyricOutline=null;
+        p.Dispose();child=null;Ready=stopping=false;ToastState=LyricState="";LyricMode="off";
         if(closed)return;
         if(Environment.TickCount64-started>60000)failures=0;
         State=!enabled?"已关闭":code==17?"已有独立岛，请先退出旧版":"已退出，请重新开启";
@@ -89,6 +122,8 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         closed=true;
         if(child==null)return;
         try{child.StandardInput.Close();child.WaitForExit(2200);}catch{}
+        TideLyrics.LyricLease.Recover(child.Id);
+        lyricOutline?.Dispose();lyricOutline=null;
         child.Dispose();child=null;
     }
 }

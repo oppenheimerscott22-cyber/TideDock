@@ -82,6 +82,10 @@ sealed partial class Panel : Window {
     ComboBox? fontPicker;
     TextBlock? summary,islandInfo;
     string islandState="正在连接";
+    string toastState="";
+    string lyricState="";
+    TextBlock? lyricInfo;
+    TextBlock? toastInfo;
     bool ready;
     readonly List<Button> islandButtons=new();
     Button? strip;
@@ -113,7 +117,7 @@ sealed partial class Panel : Window {
             brand.Children.Add(logo);
         }
         var title=Text("潮汐桌面",20);title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;brand.Children.Add(title);
-        var version=Text("1.0",12);version.Opacity=.68;brand.Children.Add(version);
+        var version=Text(ProductVersion,12);version.Opacity=.68;brand.Children.Add(version);
         nav.PaneHeader=brand;
         string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
@@ -189,8 +193,15 @@ sealed partial class Panel : Window {
         }
         if(m.GetProperty("acknowledged").GetInt32()<seq)return;
         nav.IsEnabled=true;
+        if(m.TryGetProperty("update",out var release))update=release;
+        if(m.TryGetProperty("showUpdates",out var open) && open.GetBoolean()){
+            nav.SelectedItem=nav.FooterMenuItems[0];
+            scroll.ChangeView(null,0,null,true);
+        }
         ready=m.GetProperty("islandReady").GetBoolean();
         islandState=m.GetProperty("islandState").GetString()??"";
+        toastState=m.TryGetProperty("toastState",out var access)?access.GetString()??"":"";
+        lyricState=m.TryGetProperty("lyricState",out var ls)?ls.GetString()??"":"";
         bool paused=m.GetProperty("paused").GetBoolean();
         int monitors=m.GetProperty("monitors").GetInt32();
         status.Text=paused?"已暂停 · 系统任务栏":monitors==0?"正在连接显示器":$"运行中    /    {monitors} 台显示器";
@@ -216,13 +227,18 @@ sealed partial class Panel : Window {
         syncing=true;
         try{
             PaintCards();
+            SyncUpdates();
             if(fontPicker!=null)fontPicker.SelectedIndex=capsuleFont;
             if(islandInfo!=null)islandInfo.Text="Tide Island    /    "+islandState;
+            if(toastInfo!=null)toastInfo.Text=ready?toastState:"智能岛未连接";
+            if(lyricInfo!=null)lyricInfo.Text=ready?lyricState:"智能岛未连接";
             foreach(var button in islandButtons)button.IsEnabled=ready;
             if(summary!=null)summary.Text=overview;
             if(strip!=null)strip.IsEnabled=pause.Content as string=="暂停接管";
             foreach(var (key,t) in toggles){
                 bool locked=(blocked&SurfaceKey(key))!=0 ||
+                    (key=="桌面歌词" && !states.GetValueOrDefault("音乐与视频联动")) ||
+                    (key=="顶边黑胶唱片"&&!states.GetValueOrDefault("音乐与视频联动")) ||
                     (key=="云端截图识别"&&!states.GetValueOrDefault("微信与 QQ 消息预览"));
                 t.IsOn=!locked && states.GetValueOrDefault(key);
                 t.IsEnabled=!locked;
@@ -287,6 +303,13 @@ sealed partial class Panel : Window {
             info.Margin=new Thickness(36,0,0,1);info.Foreground=Resource("AccentTextFillColorPrimaryBrush");
             origins[name]=info;
             Card(icon,title??name,desc,t,info);
+        }else if(name=="桌面歌词"){
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new Thickness(36,1,0,0)};
+            foreach(var pair in new[]{("预览水滴动效","previewLyrics"),("关联 LRC","chooseLyrics")}){
+                var b=ActionButton(pair.Item1,pair.Item2);actions.Children.Add(b);islandButtons.Add(b);
+            }
+            lyricInfo=Text("",12);lyricInfo.VerticalAlignment=VerticalAlignment.Center;actions.Children.Add(lyricInfo);
+            Card(icon,name,desc,t,actions);
         }else Card(icon,title??name,desc,t,line);
     }
     void Overview(){
@@ -362,23 +385,25 @@ sealed partial class Panel : Window {
         DrawExclusions();
     }
     void Build(int i){
+        updateView=null;
         glassCards.Clear();paintedClassic=null;
         rows=null;manager=null;
-        islandInfo=null;fontPicker=null;islandButtons.Clear();
+        islandInfo=null;toastInfo=null;lyricInfo=null;fontPicker=null;islandButtons.Clear();
         page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
         if(i==titles.Length){
             heading.Text="关于潮汐桌面";
             sub.Text="Tide Desktop   ·   Windows 11 x64   ·   WinUI 3";
             const string repo="https://github.com/oppenheimerscott22-cyber/TideDock";
             static HyperlinkButton Link(string text,string url)=>new(){Content=text,NavigateUri=new Uri(url)};
-            Card("\uE7F4","潮汐桌面  1.0","潮汐坞与顶部智能岛可独立开关，无需 Windhawk。",Link("访问官网","https://oppenheimerscott22-cyber.github.io/TideDock/"));
-            Card("\uE896","版本与下载","查看更新说明、安装包和校验文件。",Link("查看版本",repo+"/releases/latest"));
+            Card("\uE7F4","潮汐桌面  "+ProductVersion,"潮汐坞与顶部智能岛可独立开关，无需 Windhawk。",Link("访问官网","https://oppenheimerscott22-cyber.github.io/TideDock/"));
+            if(update.ValueKind==JsonValueKind.Object)Updates();
+            else Card("\uE896","应用更新","此版本的更新由 Microsoft Store 管理。",Link("更新说明",repo+"/releases/latest"));
             Card("\uE943","开源项目","MIT 许可证  ·  © 2026 TideDock contributors",Link("查看源码",repo));
             Card("\uE939","反馈问题","提交问题时请附上复现步骤，并遮挡截图中的个人信息。",Link("问题反馈",repo+"/issues"));
             Sync();scroll.ChangeView(null,0,null,true);
             return;
         }
-        heading.Text=titles[i];sub.Text=intros[i];
+        heading.Text=titles[i];sub.Text=intros[i].Replace("潮汐桌面 1.0","潮汐桌面 "+ProductVersion);
         switch(i){
         case 0:
             Overview();
@@ -434,6 +459,18 @@ sealed partial class Panel : Window {
                 btn.MinWidth=74;tools.Children.Add(btn);islandButtons.Add(btn);
             }
             Card("\uE9D9","快捷入口","用量页按需统计本地记录。",islandInfo,tools);
+            toastInfo=Text("",12);
+            var demos=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+            foreach(var pair in new[]{("预览轮播","previewBubble"),("播放控制","mediaBubble"),("通知授权","toastAccess")}){
+                var b=ActionButton(pair.Item1,pair.Item2);demos.Children.Add(b);islandButtons.Add(b);
+            }
+            Card("\uE7E7","动态气泡","消息越密集，轮播越快。悬停暂停，右键收起。",toastInfo,demos);
+            Option("\uE8D6","音乐与视频联动","播放时分出音乐胶囊，左键展开控制，右键暂停或继续。中键点击主岛可再次呼出。");
+            Option("\uE8D2","桌面歌词","接管网易云或 QQ 音乐的桌面歌词，仅在本机识别。关掉此处开关即恢复原歌词。");
+            Option("\uE93C","顶边黑胶唱片","只露出下半圆，横向跟随胶囊。播放时旋转，暂停时碎裂，结束会话后消散。单击播放或暂停，悬停查看控制。");
+            Option("\uE715","Windows 通知气泡","显示系统通知的应用名与正文，仅在本机临时展示。点击查看通知中心，不影响原横幅。");
+            Option("\uE7F4","应用闪烁提醒","任务栏闪烁时显示应用名。点击返回对应窗口，重复闪烁自动合并。");
+            Option("\uE896","任务进度气泡","提醒坞检测到的复制、下载进度及 Codex 任务完成。不会把进度消失视为完成。");
             Option("\uE945","本地智能体状态读取","读取本机会话日志，在岛上分裂显示模型、速率和完成摘要，并点亮坞中图标。");
             Option("\uE8BD","微信与 QQ 消息预览","读取本机通知和窗口画面，默认仅在本机识别。预览可能显示消息正文。");
             Option("\uE753","云端截图识别","开启后将微信、QQ 窗口截图发送给 DeepSeek 识别，可能包含聊天内容并产生费用。需自行配置密钥。");

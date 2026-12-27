@@ -21,7 +21,33 @@ public partial class IslandWindow
     AgentSample[] _rates = [], _other = [];
     readonly DispatcherTimer _rateExpiry = new();
     readonly List<ContentControl> _cells = new();
-    sealed record Caption(string App,string Tag,string Summary,string Rate,string Mark,Guid Thread);
+    sealed record Caption(string App,string Tag,string Summary,string Rate,string Mark,Guid Thread,MediaCard? Song=null);
+    MediaCard? _song;
+    readonly DispatcherTimer _foldMusic=new(){Interval=TimeSpan.FromSeconds(3)};
+    internal void SetMusic(MediaCard? song){
+        LyricConductor.TrackChanged();
+        _foldMusic.Stop();
+        if(song is {Playing:false}){
+            if(_song==null || _song.Source!=song.Source)song=null;
+            else _foldMusic.Start();
+        }
+        if(_song==song)return;
+        _song=song;
+        RefreshFlow();
+    }
+    void WaveLoaded(object sender,RoutedEventArgs e){
+        var bar=(Border)sender;
+        if(bar.RenderTransform is ScaleTransform)return;
+        var s=new ScaleTransform(1,1);
+        bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=s;
+        void Sync(){
+            bool play=bar.IsVisible && SystemParameters.ClientAreaAnimation && bar.DataContext is Caption{Song.Playing:true};
+            s.BeginAnimation(ScaleTransform.ScaleYProperty,play?new DoubleAnimation(.34,1.1,
+                TimeSpan.FromMilliseconds(150+bar.Height*7)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever}:null);
+            s.ScaleY=bar.DataContext is Caption{Song.Playing:false}?.24:1;
+        }
+        bar.IsVisibleChanged+=(_,_)=>Sync();bar.DataContextChanged+=(_,_)=>Sync();Sync();
+    }
     long _until, _noticeUntil;
     bool _tracking, _split, _cycling;
     double _phase, _span, _startSpan, _goalSpan, _morph=1, _pitch=314;
@@ -57,6 +83,8 @@ public partial class IslandWindow
     }
     void SetupFlow()
     {
+        _foldMusic.Tick+=(_,_)=>SetMusic(null);
+        SetupRecord();
         _rateExpiry.Tick += (_,_)=>RefreshFlow();
         void SyncSweep()
         {
@@ -68,6 +96,7 @@ public partial class IslandWindow
         FlowLane.IsVisibleChanged += (_,_) => SyncSweep();
         Loaded += (_,_) => SetAgentFeed(SuiteLink.Agents);
         Closed += (_,_) => {
+            _foldMusic.Stop();IslandMedia.ChangedSong=null;
             _flowStop.Cancel();
             _rateExpiry.Stop();
             FlowShift.BeginAnimation(TranslateTransform.XProperty,null);
@@ -109,10 +138,12 @@ public partial class IslandWindow
             if(c.IsMouseCaptured)c.ReleaseMouseCapture();
             if(item==null || !inside || c.Content is not Caption current ||
                item.App!=current.App || item.Thread!=current.Thread || !c.IsHitTestVisible)return;
+            if(item.Song!=null){IslandMedia.Reveal();return;}
             if(VisitAgent(c,item) && item.App=="Codex" && _shown?.Thread==item.Thread)NextResult();
         };
         c.MouseRightButtonUp+=(_,e)=>{
             e.Handled=true;
+            if(c.Content is Caption {Song:{} song}){_=IslandMedia.Control(song,0);return;}
             if(IsResult(c))NextResult();
             else if(c.Content is Caption item)AgentDetails(c,item);
         };
@@ -132,6 +163,10 @@ public partial class IslandWindow
         SuiteLink.Publish(_working.Length>0,state.Finished.Length>0,_other);
         _rates = state.Samples;
         foreach (var item in state.Finished) {
+            if(SuiteLink.Tasks && item.Thread!=Guid.Empty)
+                MsgPopupWindow.Post(new("agent","Codex · 任务完成",item.Summary,"\uE73E",()=>{
+                    using var open=Process.Start(new ProcessStartInfo($"codex://threads/{item.Thread:D}"){UseShellExecute=true});
+                }));
             if (_waiting.Count >= 5) _waiting.Dequeue();
             _waiting.Enqueue(item);
         }
@@ -164,7 +199,7 @@ public partial class IslandWindow
 
     void RefreshFlow()
     {
-        if(_flowStop.IsCancellationRequested)return;
+        if(_glassClosed)return;
         bool busy=_working.Length!=0||_other.Length!=0;
         FlowLane.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         var items=new List<Caption>(4);
@@ -175,12 +210,13 @@ public partial class IslandWindow
             _rotateAt=clock+5000;
         }
         var (work,dpi)=Win32.PrimaryWorkArea();
-        double limit=Math.Max(600,Math.Floor((work.Right-work.Left)*96.0/Math.Max(96u,dpi))-32);
+        int gutter=_recordEnabled && _recordSong!=null?112:32;
+        double limit=Math.Max(600,Math.Floor((work.Right-work.Left)*96.0/Math.Max(96u,dpi))-gutter);
         int capacity=Math.Max(1,(int)((limit-286)/222));
         var others=_other.GroupBy(x=>x.App).OrderBy(x=>x.Key switch{"WorkBuddy"=>0,"Antigravity"=>1,_=>2}).ToArray();
         // The first active root task gets a capsule, even before token data arrives.
         bool codex=_shown!=null || _working.Length!=0;
-        int total=others.Length+(codex?1:0);
+        int total=others.Length+(codex?1:0)+(_song==null?0:1);
         var page=Page(total,capacity,_shown!=null,_round);
         double next=double.PositiveInfinity;
         bool cycle=total>capacity;
@@ -213,7 +249,8 @@ public partial class IslandWindow
             items.Add(new Caption(app,tag,selected.Key==""?"等待模型信息":selected.Key,rate,"↗",thread));
         }
         if(_shown!=null)items.Add(new Caption("Codex","CODEX   /   已完成",_shown.Summary,"","↗",_shown.Thread));
-        else if(codex)
+        if(_song is {} music)items.Add(new Caption("媒体",music.Playing?music.Artist:"已暂停",music.Title,"","",Guid.Empty,music));
+        if(_shown==null && codex)
             Add("Codex",_rates.Length>0?_rates:[new AgentSample("Codex","",default,-1)]);
         foreach(var group in others)
             Add(group.Key,group.ToArray());
@@ -237,14 +274,16 @@ public partial class IslandWindow
             var c=i<_cells.Count?_cells[i]:MakeCell();
             var label=items[i];
             if(!Equals(c.Content,label)){
+                c.ContentTemplate=(DataTemplate)AgentRail.FindResource(label.Song!=null?"MusicCell":"AgentCell");
                 c.Content=label;
                 c.Cursor=Cursors.Hand;
-                c.ToolTip="打开 "+label.App+(IsResult(c)?"  ·  右键收起":"  ·  右键查看详情");
+                c.ToolTip=label.Song!=null?"左键播放控制  ·  右键暂停或继续":"打开 "+label.App+(IsResult(c)?"  ·  右键收起":"  ·  右键查看详情");
                 System.Windows.Automation.AutomationProperties.SetName(c,label.Tag+" "+label.Summary+" "+label.Rate);
             }
             c.IsHitTestVisible=true;
         }
         for(int i=items.Count;i<_cells.Count;i++)_cells[i].IsHitTestVisible=false;
+        LyricConductor.Reanchor();
         int count=items.Count;
         double pitch=Math.Min(314,Math.Floor((limit-286)/Math.Max(1,count)));
         if(count==_count && _pitch==pitch)return;

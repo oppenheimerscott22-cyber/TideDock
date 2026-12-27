@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+ xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
- IgnorableNamespaces="uap desktop rescap">
+ IgnorableNamespaces="uap uap3 uap7 desktop rescap">
  <Identity Name="TideDesktop.PreviewOnly" Publisher="CN=TideDesktopPreviewOnly" Version="3.0.2.0" ProcessorArchitecture="x64"/>
  <Properties>
   <DisplayName>潮汐桌面</DisplayName>
@@ -22,5 +24,5 @@
    </Extensions>
   </Application>
  </Applications>
- <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+ <Capabilities><uap3:Capability Name="userNotificationListener"/><uap7:Capability Name="globalMediaControl"/><rescap:Capability Name="runFullTrust"/></Capabilities>
 </Package>
