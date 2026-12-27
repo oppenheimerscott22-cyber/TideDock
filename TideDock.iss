@@ -1,4 +1,4 @@
-#define ProductVersion "3.0.1"
+#define ProductVersion "1.0"
 #define Cache GetEnv("USERPROFILE") + "\.nuget\packages\"
 #if !FileExists("app\Island\AI-Island.exe") || !FileExists("app\Island\AI-Island.dll") || !FileExists("app\Island\System.Management.dll") || !FileExists("app\TideDock.Panels.dll") || !FileExists("app\Settings\TideDock.Settings.exe") || !FileExists("app\Settings\TideDock.Settings.pri") || !FileExists("app\Settings\App.xbf") || !FileExists("app\TideGuard.exe") || !FileExists("app\TideGlass.dll") || !FileExists("app\TideDock.exe") || !FileExists("app\coreclr.dll")
   #error Build native modules and publish the self-contained x64 application first.
@@ -8,6 +8,8 @@ SetupIconFile=src\TideDock.ico
 AppId={{3D902489-2325-4657-BFE8-99BEA160C09D}
 AppName=Tide Desktop 潮汐桌面
 AppVersion={#ProductVersion}
+VersionInfoVersion=1.0.0.0
+VersionInfoProductVersion=1.0.0.0
 AppPublisher=TideDock contributors
 AppPublisherURL=https://github.com/oppenheimerscott22-cyber/TideDock
 DefaultDirName={localappdata}\Programs\TideDock

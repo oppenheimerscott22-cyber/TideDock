@@ -68,7 +68,7 @@ public sealed partial class DesktopPanel {
         var art=Put(music,Box(),0,1);art.Width=art.Height=size;
         art.Clip=new RectangleGeometry(new Rect(0,0,size,size),radius,radius);
         var gradient=new LinearGradientBrush(Color.FromRgb(36,66,84),Color.FromRgb(16,20,39),65);
-        art.Background=gradient;
+        albumBase=art;albumGradient=gradient;art.Background=clear&&!liquid?Clear:gradient;
         emptyArt=Put(art,Glyph("\uE8D6",72,B("#C5D6F7FF")));artwork=Put(art,new Image{Stretch=Stretch.UniformToFill});
         track=Put(music,Pad(Txt("暂无媒体",16,Ink,true),14,0,14,0),0,3);
         artist=Put(music,Pad(Txt("未连接播放器",12,Soft),14,0,14,0),0,4);
@@ -86,7 +86,8 @@ public sealed partial class DesktopPanel {
         }
         var alerts=Box("*","56 * 46");
         Put(right,Pane(alerts,book.Glass("Notifications","Grid#NotificationCenterGrid")));
-        var top=Put(alerts,Pad(Box("* a"),20,0,16,0));Put(top,Txt("潮汐坞通知",16,Ink,true));
+        var top=Put(alerts,Pad(Box("a * 66"),20,0,6,0));Put(top,Txt("通知",16,Ink,true));
+        DragGrip(top,1);
         var messages=Put(alerts,new StackPanel(),0,1);
         void Info(string title,string sub,string icon){
             var row=Box("50 *");Put(row,Glyph(icon,18,Accent));
@@ -96,7 +97,7 @@ public sealed partial class DesktopPanel {
         }
         Info("系统通知","按 Win + N 查看 Windows 消息。","\uE7E7");
         if(visited.Count>0)Info("本次打开的应用",visited[0].Name,"\uE8A7");
-        Put(top,Btn(Txt("清除",12),"清除本页消息",()=>{messages.Children.Clear();Put(messages,Pad(Txt("没有新消息",13,Soft),20,14,0,0));},52,28,Card));
+        Put(top,Btn(Txt("清除",12),"清除本页消息",()=>{messages.Children.Clear();Put(messages,Pad(Txt("没有新消息",13,Soft),20,14,0,0));},52,28,Card),2);
         Put(alerts,Pad(Btn(Label("\uE7E7","打开 Windows 通知中心"),"系统通知中心",()=>{Hide();openNotifications();},0,34),12,0,12,8),0,2);
         var cal=Box("*","72 46 31 * 48");Put(right,Pane(cal,book.Glass("Notifications","Grid#CalendarCenterGrid")),0,2);
         var line=Put(cal,Pad(Box("a *"),20,0,22,0));clock=Put(line,Txt(DateTime.Now.ToString("HH:mm"),30,Ink,true));

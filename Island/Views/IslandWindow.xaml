@@ -4,6 +4,9 @@
         Width="600" Height="44" Top="19"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="AI 岛">
+    <Window.Resources>
+        <FontFamily x:Key="CapsuleFace">MiSans, Microsoft YaHei UI, Segoe UI</FontFamily>
+    </Window.Resources>
     <Grid x:Name="Root">
         <!-- 岛玻璃层(圆角,系统级抗锯齿) -->
         <Border x:Name="Card" Width="360" HorizontalAlignment="Center"
@@ -86,15 +89,15 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="TxtCenter" Grid.Column="0" Grid.ColumnSpan="3"
+                    <TextBlock FontFamily="{DynamicResource CapsuleFace}" x:Name="TxtCenter" Grid.Column="0" Grid.ColumnSpan="3"
                                FontSize="17" FontWeight="Bold" Foreground="#10131A"
                                HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                Margin="64,0,64,0" IsHitTestVisible="False"/>
-                    <TextBlock x:Name="TxtTime" Grid.Column="0" Text="--:--"
+                    <TextBlock FontFamily="{DynamicResource CapsuleFace}" x:Name="TxtTime" Grid.Column="0" Text="--:--"
                                FontSize="18" FontWeight="Bold" Foreground="#10131A"
                                VerticalAlignment="Center" Margin="18,0,0,0"/>
-                    <TextBlock x:Name="TxtRight" Visibility="Collapsed" Grid.Column="2" Text="AI 岛"
+                    <TextBlock FontFamily="{DynamicResource CapsuleFace}" x:Name="TxtRight" Visibility="Collapsed" Grid.Column="2" Text="AI 岛"
                                FontSize="17" FontWeight="SemiBold" Foreground="#1D1D1F"
                                VerticalAlignment="Center" Margin="0,0,18,0"/>
                 </Grid>
@@ -117,16 +120,16 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"
+                                        <TextBlock FontFamily="{DynamicResource CapsuleFace}" Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"
                                                    LineHeight="16" LineStackingStrategy="BlockLineHeight"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Summary}" FontSize="16" FontWeight="Bold"
+                                        <TextBlock FontFamily="{DynamicResource CapsuleFace}" Text="{Binding Summary}" FontSize="16" FontWeight="Bold"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding Rate}" Margin="6,0,0,0"
+                                    <TextBlock FontFamily="{DynamicResource CapsuleFace}" Grid.Column="1" Text="{Binding Rate}" Margin="6,0,0,0"
                                                VerticalAlignment="Center" FontSize="15" FontWeight="Bold"
                                                Typography.NumeralAlignment="Tabular"/>
-                                    <TextBlock Grid.Column="2" Text="{Binding Mark}" Margin="4,0,0,0" FontSize="17"
+                                    <TextBlock FontFamily="{DynamicResource CapsuleFace}" Grid.Column="2" Text="{Binding Mark}" Margin="4,0,0,0" FontSize="17"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Grid>
@@ -162,7 +165,7 @@
         <Border x:Name="PositionHandle" Visibility="Collapsed" Cursor="SizeAll"
                 Width="{Binding Width,ElementName=Card}" HorizontalAlignment="Center"
                 CornerRadius="22" Background="#EE1F242C">
-            <TextBlock Text="拖动调整位置 · 松手锁定 · 单击取消" FontSize="13"
+            <TextBlock FontFamily="{DynamicResource CapsuleFace}" Text="拖动调整位置 · 松手锁定 · 单击取消" FontSize="13"
                        Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
     </Grid>

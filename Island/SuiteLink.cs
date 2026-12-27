@@ -23,6 +23,20 @@ internal static class SuiteLink {
         if(Balances){Services.BalanceLedgerService.Start();Services.QwenBalanceService.Start();}
         PopupPageWindow.SyncOptions();
     }
+    internal static System.Windows.Media.FontFamily CapsuleFace(int index){
+        const string fallback="Microsoft YaHei UI, Segoe UI";
+        if(index==0){
+            try{
+                var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AI-Island","Fonts");
+                if(File.Exists(Path.Combine(folder,"MiSans-Regular.ttf")))
+                    return new System.Windows.Media.FontFamily(new Uri(folder+Path.DirectorySeparatorChar),"./MiSans-Regular.ttf#MiSans, "+fallback);
+            }catch(ArgumentException){}
+        }
+        return new System.Windows.Media.FontFamily(index switch {
+            1=>fallback,2=>"Segoe UI, Microsoft YaHei UI",3=>"DengXian, "+fallback,
+            4=>"Consolas, "+fallback,_=>"MiSans, "+fallback
+        });
+    }
     static StreamWriter? pipe;
     internal static void Attach(IslandWindow island){
         if(!Managed)return;
@@ -33,6 +47,9 @@ internal static class SuiteLink {
                 using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
                 while(await input.ReadLineAsync() is string command){
                     await island.Dispatcher.InvokeAsync(()=>{
+                        if(command.StartsWith("font:") && int.TryParse(command[5..],out var face)){
+                            island.Resources["CapsuleFace"]=CapsuleFace(face);return;
+                        }
                         if(command.StartsWith("options:")){Options(command[8..]);return;}
                         switch(command){
                         case "perf": PerfPanelWindow.Open();break;

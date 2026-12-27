@@ -4,7 +4,7 @@
  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
  IgnorableNamespaces="uap desktop rescap">
- <Identity Name="TideDesktop.PreviewOnly" Publisher="CN=TideDesktopPreviewOnly" Version="3.0.1.0" ProcessorArchitecture="x64"/>
+ <Identity Name="TideDesktop.PreviewOnly" Publisher="CN=TideDesktopPreviewOnly" Version="3.0.2.0" ProcessorArchitecture="x64"/>
  <Properties>
   <DisplayName>潮汐桌面</DisplayName>
   <PublisherDisplayName>Tide Desktop Preview</PublisherDisplayName>

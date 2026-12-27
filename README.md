@@ -1,12 +1,12 @@
-# 潮汐桌面 · Tide Desktop 3.0.1
+# 潮汐桌面 · Tide Desktop 1.0
 
-[官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
 
 一套 Windows 11 x64 桌面工具，一个安装包和设置中心。顶部 Tide Island 与底部 Tide Dock 独立运行，任一模块均可关闭。无需 Windhawk。MIT。
 
 ## 安装、升级和退出
 
-1. 在 [Releases](https://github.com/oppenheimerscott22-cyber/TideDock/releases) 下载 TideDesktop-Setup-3.0.1-win-x64.exe。未签名，可对照 SHA256SUMS.txt 校验。
+1. [下载 Windows 11 x64 安装包](https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0/TideDesktop-Setup-1.0-win-x64.exe)。EXE 未签名，请核对发布页 SHA256SUMS.txt。正式版显示为 1.0，商店包内部使用 3.0.2.0 以维持更新顺序。
 2. 升级前退出潮汐坞并恢复系统任务栏。如果以前安装过独立 AI-Island，请先退出并关闭旧岛的登录启动。新版不会强行接管其他进程。旧版潮汐坞可原目录升级。
 3. 安装时可选桌面快捷方式和登录自启。设置 → 常规设置分别控制顶部岛和底部坞。设置 → 顶部智能岛提供展开、性能、课表和用量入口。
 4. Ctrl+Alt+F10 临时暂停底部接管；通过托盘或开始菜单退出整个套件并恢复 Windows 任务栏。卸载前先退出。配置在安装目录 data 和当前用户的本地应用数据 AI-Island 目录，卸载前可备份。

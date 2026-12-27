@@ -48,6 +48,22 @@ sealed partial class Panel : Window {
         IsPaneToggleButtonVisible=false,IsPaneOpen=true,AlwaysShowHeader=false
     };
     readonly StackPanel page=new(){Spacing=9,MaxWidth=880,HorizontalAlignment=HorizontalAlignment.Stretch};
+    readonly List<(Border Box,TextBlock Description)> glassCards=new();
+    readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility=new();
+    bool? paintedClassic;
+    void PaintCards(bool force=false){
+        bool classic=states.TryGetValue("底栏液态玻璃",out var liquid)&&!liquid&&!accessibility.HighContrast;
+        if(!force&&paintedClassic==classic)return;
+        paintedClassic=classic;
+        bool night=nav.ActualTheme==ElementTheme.Dark;
+        Brush fill=classic?new SolidColorBrush(Color.FromArgb(night?(byte)0x09:(byte)0x55,255,255,255)):Resource("CardBackgroundFillColorDefaultBrush");
+        Brush edge=classic?new SolidColorBrush(Color.FromArgb(night?(byte)0x19:(byte)0x0F,0,0,0)):Resource("CardStrokeColorDefaultBrush");
+        foreach(var (box,description) in glassCards){
+            box.Background=fill;box.BorderBrush=edge;
+            box.CornerRadius=new CornerRadius(classic?8:9);
+            description.Opacity=accessibility.HighContrast?1:classic?.92:.72;
+        }
+    }
     readonly ScrollViewer scroll=new(){HorizontalScrollMode=ScrollMode.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     readonly Dictionary<string,ToggleSwitch> toggles=new();
     readonly Dictionary<string,Slider> sliders=new();
@@ -61,7 +77,9 @@ sealed partial class Panel : Window {
     readonly StreamWriter writer=new(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     readonly StreamReader reader=new(Console.OpenStandardInput(),Encoding.UTF8);
     static readonly string[] titles=["常规设置","任务栏交互","多屏与联动","玻璃与兼容","桌面与系统","维护与恢复","顶部智能岛"];
-    static readonly string[] intros=["关闭设置后，潮汐桌面仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐桌面自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐桌面 3.0.1   ·   WinUI 3   ·   Windows 11 x64   ·   MIT","消息、天气、余额均为可选功能。可随时单独关闭，不影响任务栏。"];
+    static readonly string[] intros=["关闭设置后，潮汐桌面仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐桌面自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐桌面 1.0   ·   WinUI 3   ·   Windows 11 x64   ·   MIT","消息、天气、余额均为可选功能。可随时单独关闭，不影响任务栏。"];
+    int capsuleFont;
+    ComboBox? fontPicker;
     TextBlock? summary,islandInfo;
     string islandState="正在连接";
     bool ready;
@@ -76,7 +94,7 @@ sealed partial class Panel : Window {
     static void Name(DependencyObject o,string title)=>AutomationProperties.SetName(o,title);
     public Panel(){
         Title="潮汐桌面 · 设置中心";
-        SystemBackdrop=new MicaBackdrop();
+        try{SystemBackdrop=new DesktopAcrylicBackdrop();}catch{SystemBackdrop=new MicaBackdrop();}
         var area=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
         var scale=GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this))/96.0;
         var w=Math.Min((int)(970*scale),area.Width-24);var h=Math.Min((int)(690*scale),area.Height-28);
@@ -95,7 +113,7 @@ sealed partial class Panel : Window {
             brand.Children.Add(logo);
         }
         var title=Text("潮汐桌面",20);title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;brand.Children.Add(title);
-        var version=Text("3.0",12);version.Opacity=.68;brand.Children.Add(version);
+        var version=Text("1.0",12);version.Opacity=.68;brand.Children.Add(version);
         nav.PaneHeader=brand;
         string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
@@ -115,6 +133,7 @@ sealed partial class Panel : Window {
         var hot=Text("Ctrl + Alt + F10   暂停接管",12);hot.Opacity=.66;Grid.SetColumn(hot,1);
         bottom.Children.Add(saved);bottom.Children.Add(hot);Grid.SetRow(bottom,2);body.Children.Add(bottom);
         nav.Content=body;
+        nav.ActualThemeChanged+=(_,_)=>PaintCards(true);
         nav.SelectionChanged+=(_,e)=>{if(e.SelectedItem is NavigationViewItem it)Build((int)it.Tag);};
         // Let Windows own caption hit-testing; only the title strip is draggable.
         var shell=new Grid();
@@ -188,12 +207,15 @@ sealed partial class Panel : Window {
             counts.Clear();
             foreach(var p in values.EnumerateObject())counts[p.Name]=p.Value.GetString()??"";
         }
+        if(m.TryGetProperty("capsuleFont",out var font))capsuleFont=font.GetInt32();
         zoom=m.GetProperty("zoom").GetInt32();delay=m.GetProperty("delay").GetInt32();
         Sync();
     }
     void Sync(){
         syncing=true;
         try{
+            PaintCards();
+            if(fontPicker!=null)fontPicker.SelectedIndex=capsuleFont;
             if(islandInfo!=null)islandInfo.Text="Tide Island    /    "+islandState;
             foreach(var button in islandButtons)button.IsEnabled=ready;
             if(summary!=null)summary.Text=overview;
@@ -230,8 +252,9 @@ sealed partial class Panel : Window {
         Grid.SetColumn(input,2);grid.Children.Add(input);
         var stack=new StackPanel{Spacing=7};stack.Children.Add(grid);
         if(lower!=null)stack.Children.Add(lower);
-        page.Children.Add(new Border{Padding=new Thickness(18,15,17,15),Background=Resource("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush=Resource("CardStrokeColorDefaultBrush"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Child=stack});
+        var surface=new Border{Padding=new Thickness(18,15,17,15),BorderThickness=new Thickness(1),Child=stack};
+        glassCards.Add((surface,explain));paintedClassic=null;
+        page.Children.Add(surface);
     }
     void Option(string icon,string name,string desc,string? title=null,string? param=null){
         var t=new ToggleSwitch{IsOn=states.GetValueOrDefault(name),VerticalAlignment=VerticalAlignment.Center,MinWidth=0,OffContent="关",OnContent="开"};
@@ -338,8 +361,9 @@ sealed partial class Panel : Window {
         DrawExclusions();
     }
     void Build(int i){
+        glassCards.Clear();paintedClassic=null;
         rows=null;manager=null;
-        islandInfo=null;islandButtons.Clear();
+        islandInfo=null;fontPicker=null;islandButtons.Clear();
         page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
         heading.Text=titles[i];sub.Text=intros[i];
         switch(i){
@@ -365,7 +389,8 @@ sealed partial class Panel : Window {
         case 3:
             Option("\uE91B","托盘玻璃","隐藏图标错位或点击异常时可关闭，不影响底部胶囊。");
             Option("\uE8B7","文件窗口对比度修复","为资源管理器、打开和另存为对话框触发重绘，在深色模式下添加暗衬。");
-            Option("\uE790","全局应用毛玻璃","默认关闭。右键坞中图标可单独开启。自绘窗口优先用系统材质，分层窗口在背后模糊。文档正文和不透明区域保持原样。");
+            Option("\uE790","全局应用毛玻璃","同时处理前后台兼容窗口。右键坞中图标可单独排除，文档正文和自绘的不透明内容保持原样。");
+            Option("\uE91B","底栏液态玻璃","开：液态玻璃。关：经典毛玻璃。直接切换内置面板和兼容背景，保留底栏与顶部岛原有材质。");
             Exclusions();
             Option("\uE8EF","弹出与收拢动效","最小化时向图标收拢，还原时平滑弹出。跟随系统动画开关。");
             break;
@@ -376,12 +401,19 @@ sealed partial class Panel : Window {
             Card("\uE713","系统设置面板","分类浏览，具体设置由 Windows 打开。",ActionButton("打开","system"));
             Option("\uECA5","双击桌面空白处","双击空白处隐藏或显示图标，双击文件仍由系统打开。");
             Option("\uE8B7","资源管理器","原生亚克力，仅处理文件夹窗口，不改打开和另存为对话框。");
-            Option("\uE80F","开始与搜索","独立面板玻璃 · 模糊 25，圆角 15。悬停和按下样式由原控件提供。");
+            Option("\uE80F","开始与搜索","在原生开始和搜索的可透区域绘制背景，保留系统控件。");
             Option("\uE7E7","通知与日历","通知、日历、媒体分区绘制，保留面板间隙。");
             Option("\uE713","Windows 设置","内容区按浅色和深色切换底色与边线，不改导航布局。");
             break;
         case 6:
             Option("\uE7F4","顶部智能岛","沿用原有玻璃与液态分裂动效。");
+            var picker=new ComboBox{Width=198,ItemsSource=new[]{"经典 · MiSans","微软雅黑 UI","Segoe UI","等线","Consolas · 等宽"},SelectedIndex=capsuleFont};
+            picker.SelectionChanged+=(_,_)=>{
+                if(syncing||picker.SelectedIndex<0||picker.SelectedIndex==capsuleFont)return;
+                capsuleFont=picker.SelectedIndex;Send("capsuleFont",value:capsuleFont);
+            };
+            fontPicker=picker;
+            Card("\uE8D2","顶部胶囊字体","主岛与分裂胶囊同步更新。缺少字体时使用微软雅黑。",picker);
             islandInfo=Text("",13);
             var tools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
             foreach(var pair in new[]{("展开岛","island"),("性能","performance"),("课表","course"),("用量","usage")}){

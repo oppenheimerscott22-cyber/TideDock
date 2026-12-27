@@ -56,16 +56,15 @@ internal sealed class ShellRegions : IDisposable {
     readonly List<GlassPane> glass=[];
     HwndSource? overlay;
     static SolidColorBrush Brush(uint c)=>new(Color.FromArgb((byte)(c>>24),(byte)(c>>16),(byte)(c>>8),(byte)c));
-    public bool Place(nint h,Rect[] parts,double scale,ShellAdapter.Surface profile){
+    public bool Place(nint h,Rect[] parts,double scale,ShellAdapter.Surface profile,bool liquid=false){
         Dispose();
         if(h!=GetForegroundWindow() || parts.Length==0)return false;
         try{
             foreach(Rect r in parts){
                 int l=(int)Math.Ceiling(r.Left),t=(int)Math.Ceiling(r.Top);
                 int width=(int)Math.Floor(r.Right)-l,height=(int)Math.Floor(r.Bottom)-t;
-                if(profile.Flag!=8){
-                    // The common brush is a single neutral Gaussian pass; no dock rim.
-                    var pane=new GlassPane(profile.Blur,profile.Blur,false,profile.Tint,true);
+                if(liquid||profile.Flag!=8){
+                    var pane=new GlassPane(profile.Blur,profile.Blur,false,liquid?0x14090909u:profile.Tint,true,liquid);
                     glass.Add(pane);
                     if(!pane.Place(h,l,t,width,height,scale,profile.Radius*scale))throw new IOException();
                     continue;

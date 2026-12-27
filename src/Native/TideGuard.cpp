@@ -31,7 +31,31 @@ static BOOL CALLBACK check(HWND h, LPARAM param){
     ShowWindowAsync(h,SW_HIDE);
     return TRUE;
 }
+// Explorer can restore its tray while a browser updates its taskbar state.
+// Receive only SHOW notifications from this desktop's Explorer. The callback
+// runs on this guard's message thread; it is disabled before any hand-back.
+static HWINEVENTHOOK trayWatch=nullptr;
+static DWORD watchedShell=0;
+static void CALLBACK onShow(HWINEVENTHOOK hook,DWORD event,HWND h,LONG object,LONG child,DWORD,DWORD){
+    if(!trayWatch || hook!=trayWatch || event!=EVENT_OBJECT_SHOW || !h ||
+       object!=OBJID_WINDOW || child!=CHILDID_SELF || !watchedShell)return;
+    if(!isBar(h,watchedShell) || watchedShell!=shellPid())return;
+    check(h,(LPARAM)watchedShell);
+}
+static void watchShell(DWORD owner){
+    if(owner==watchedShell && (trayWatch||!owner))return;
+    auto old=trayWatch;
+    trayWatch=nullptr;
+    watchedShell=0;
+    if(old)UnhookWinEvent(old);
+    if(owner){
+        watchedShell=owner;
+        trayWatch=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,onShow,
+                                 owner,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+    }
+}
 static void reveal(){
+    watchShell(0);
     // Release only a transient tray cutout marked by this dock.
     auto tray=FindWindowW(L"TopLevelWindowForOverflowXamlIsland",nullptr);
     DWORD pid=0;
@@ -65,7 +89,18 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
     if(!WriteFile(out,"READY\n",6,&n,nullptr)||n!=6)return 2;
     auto last=awakeMs();
     bool run=true;
-    while(run && awakeMs()-last<6000 && WaitForSingleObject(proc,50)==WAIT_TIMEOUT){
+    MSG msg{};
+    PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE);
+    while(run && awakeMs()-last<6000){
+        DWORD wake=MsgWaitForMultipleObjectsEx(1,&proc,50,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        if(wake==WAIT_OBJECT_0 || wake==WAIT_FAILED)break;
+        if(wake==WAIT_OBJECT_0+1){
+            for(unsigned j=0;j<64 && PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);++j){
+                if(msg.message==WM_QUIT){run=false;break;}
+                DispatchMessageW(&msg);
+            }
+            if(!run)break;
+        }
         DWORD count=0;
         if(!PeekNamedPipe(pipe,nullptr,0,nullptr,&count,nullptr))break;
         if(!count)continue;
@@ -73,7 +108,13 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
         for(DWORD i=0;i<n;i++){
             if(data[i]=='Q'){run=false;break;}
             if(data[i]=='S'){last=awakeMs();reveal();}
-            if(data[i]=='H'){last=awakeMs();if(auto pid=shellPid())EnumWindows(check,pid);}
+            if(data[i]=='H'){
+                last=awakeMs();
+                const DWORD owner=shellPid();
+                watchShell(owner);
+                // Heartbeat doubles as recovery for Explorer restarts or missed events.
+                if(owner)EnumWindows(check,owner);
+            }
         }
     }
     reveal();CloseHandle(proc);return 0;

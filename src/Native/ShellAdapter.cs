@@ -11,7 +11,7 @@ using static TideDock.Native.Win32;
 namespace TideDock.Native;
 
 // Never change the target's opacity or draw on top of its text. Opaque XAML
-// remains opaque. Only Explorer uses the native, reversible backdrop attribute.
+// remains opaque. Native backdrops are limited to verified shell windows.
 internal sealed class ShellAdapter : IDisposable {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern nint FindWindowExW(nint parent,nint after,string cls,string? title);
     [DllImport("user32.dll")] static extern bool PostMessageW(nint h,int msg,nint w,nint l);
@@ -63,6 +63,7 @@ internal sealed class ShellAdapter : IDisposable {
     bool dark,enabled;
     int previousMask;
     readonly ShellRegions regions=new();
+    internal bool LiquidGlass;
     Task<Rect[]>? pending;
     bool retryEmpty;
     readonly System.Windows.Threading.Dispatcher ui=System.Windows.Threading.Dispatcher.CurrentDispatcher;
@@ -78,7 +79,12 @@ internal sealed class ShellAdapter : IDisposable {
     Surface profile;
     const int SystemBackdrop=38,Transient=3;
     int? previousBackdrop;
-    uint explorerPid;
+    uint backdropPid;
+    bool ShellWindow(nint h,out uint pid){
+        if(category=="Explorer")return ExplorerWindow(h,out pid);
+        pid=0;
+        return category=="Settings" && GetWindowThreadProcessId(h,out pid)!=0 && Identify(h)=="Settings";
+    }
     static bool ExplorerWindow(nint h,out uint pid){
         pid=0;
         if(DockLayout.Class(h)!="CabinetWClass" || GetWindowThreadProcessId(h,out pid)==0)return false;
@@ -88,17 +94,17 @@ internal sealed class ShellAdapter : IDisposable {
         }catch{return false;}
     }
     void Acrylic(){
-        if(!ExplorerWindow(target,out var pid) || GetForegroundWindow()!=target ||
+        if(!ShellWindow(target,out var pid) || GetForegroundWindow()!=target ||
             DwmGetWindowAttribute(target,SystemBackdrop,out int current,4)!=0 || current is <0 or >4 || current==Transient)return;
         // Yield if another theme changed the attribute during the lease.
         if(previousBackdrop.HasValue)return;
         int value=Transient;
         if(DwmSetWindowAttribute(target,SystemBackdrop,ref value,4)==0){
-            previousBackdrop=current;explorerPid=pid;
+            previousBackdrop=current;backdropPid=pid;
         }
     }
     void Clear(){
-        if(previousBackdrop is int restore && ExplorerWindow(target,out uint pid) && pid==explorerPid &&
+        if(previousBackdrop is int restore && ShellWindow(target,out uint pid) && pid==backdropPid &&
            DwmGetWindowAttribute(target,SystemBackdrop,out int val,4)==0 && val==Transient)
             DwmSetWindowAttribute(target,SystemBackdrop,ref restore,4);
         previousBackdrop=null;
@@ -135,7 +141,11 @@ internal sealed class ShellAdapter : IDisposable {
         double dpi=Math.Clamp(GetDpiForWindow(h)/96d,1,4);
         if(!r.Equals(last) || scale!=dpi){
             bool moved=last.Right>last.Left;
-            Clear();last=r;scale=dpi;retryEmpty=true;
+            if(profile.Flag==8 && moved){
+                pending=null;shown=[];regions.Dispose();due=0;
+            }else Clear();
+            if(profile.Flag==8 && !moved)Acrylic();
+            last=r;scale=dpi;retryEmpty=true;
             if(moved){due=now+60;return;}
         }
         if(pending!=null){
@@ -147,7 +157,7 @@ internal sealed class ShellAdapter : IDisposable {
             var parts=work.Result;
             if(!parts.SequenceEqual(shown)){
                 if(parts.Length==0)regions.Dispose();
-                else if(!regions.Place(h,parts,scale,profile)){Clear();return;}
+                else if(!regions.Place(h,parts,scale,profile,LiquidGlass)){Clear();return;}
                 shown=parts;
             }
             due=now+(retryEmpty && parts.Length==0?80:profile.Flag==8?3500:1250);

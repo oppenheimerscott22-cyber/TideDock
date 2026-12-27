@@ -21,7 +21,7 @@ public static class FrostQA{
 $a=[Reflection.Assembly]::LoadFrom((Join-Path $AppPath 'TideDock.dll'))
 $t=$a.GetType("TideDock.Native.AppFrost")
 $lease=[Activator]::CreateInstance($t,$true)
-$body='Add-Type -AssemblyName System.Windows.Forms;$f=[Windows.Forms.Form]::new();$f.Text="潮汐坞 · 独立背景检测";$f.StartPosition="CenterScreen";$f.Show();$f.Activate();$w=[Diagnostics.Stopwatch]::StartNew();while($f.Visible -and $w.ElapsedMilliseconds -lt 7500){[Windows.Forms.Application]::DoEvents();[Threading.Thread]::Sleep(8)};$f.Dispose()'
+$body='Add-Type -AssemblyName System.Windows.Forms;$f=[Windows.Forms.Form]::new();$f.Text="潮汐坞 · 独立背景检测";$f.StartPosition="CenterScreen";$f.Show();$f.Hide();$f.Show();$f.Activate();$w=[Diagnostics.Stopwatch]::StartNew();while($f.Visible -and $w.ElapsedMilliseconds -lt 7500){[Windows.Forms.Application]::DoEvents();[Threading.Thread]::Sleep(8)};$f.Dispose()'
 $child=Start-Process -FilePath (Get-Process -Id $pid).Path -ArgumentList '-NoProfile','-STA','-EncodedCommand',([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))) -WindowStyle Hidden -PassThru
 try{
  for($j=0;$j -lt 45;$j++){

@@ -23,9 +23,11 @@ internal sealed class App : Application {
     System.Diagnostics.Process? panel;
     readonly Dictionary<string,(Forms.ToolStripMenuItem Item, Action<bool> Set)> switches=new();
     internal sealed class Settings {
+        public int CapsuleFont {get;set;}
         public int ZoomPercent {get;set;}=20;
         public int PreviewDelay {get;set;}=335;
         public void Normalize(){
+            CapsuleFont=Math.Clamp(CapsuleFont,0,4);
             ZoomPercent=Math.Clamp(ZoomPercent,5,35);
             PreviewDelay=Math.Clamp(PreviewDelay,150,900);
         }
@@ -44,6 +46,7 @@ internal sealed class App : Application {
         public bool Motion {get;set;}=true;
         public string[] FrostApps {get;set;}=[];
         public bool GlobalFrost {get;set;}
+        public bool LiquidGlass {get;set;}=true;
         public string[] FrostExcluded {get;set;}=[];
         public bool AgentFeed {get;set;}
         public bool IslandEnabled {get;set;}=true;
@@ -68,8 +71,9 @@ internal sealed class App : Application {
         SyncPanel();
     }
     void SendOptions(){
-        if(island?.Ready==true)
-            island.Send("options:"+string.Join(",",prefs.IslandMessages?"messages":"",
+        if(island?.Ready!=true)return;
+        island.Send("font:"+prefs.CapsuleFont);
+        island.Send("options:"+string.Join(",",prefs.IslandMessages?"messages":"",
                 prefs.IslandCloud&&prefs.IslandMessages?"cloud":"",
                 prefs.IslandWeather?"weather":"",prefs.IslandBalances?"balances":""));
     }
@@ -136,7 +140,9 @@ internal sealed class App : Application {
         dock.Invalidate();
     }
     void Apply(){
+        foreach(var panel in surfaces)if(panel!=null)panel.LiquidGlass=prefs.LiquidGlass;
         if(dock==null)return;
+        dock.LiquidGlass=prefs.LiquidGlass;
         dock.ZoomPercent=prefs.ZoomPercent;dock.PreviewDelay=prefs.PreviewDelay;
         dock.Focus=prefs.Focus;dock.Previews=prefs.Windows;dock.Links=prefs.Links;
         dock.Lens=prefs.Lens;dock.Adaptive=prefs.Adaptive;
@@ -151,6 +157,10 @@ internal sealed class App : Application {
     internal static void FrostOption(Forms.ContextMenuStrip model,nint h){
         if(Current is not App app || AppFrost.Identify(h) is not string path)return;
         var exe=Path.GetFileName(path);
+        if(!app.prefs.LiquidGlass && exe.Equals("Notepad.exe",StringComparison.OrdinalIgnoreCase)){
+            model.Items.Add(new Forms.ToolStripMenuItem("经典模式 · 记事本保留原生背景"){Enabled=false});
+            return;
+        }
         bool global=app.prefs.GlobalFrost;
         var excluded=app.prefs.FrostExcluded??[];
         if(excluded.Contains(exe,StringComparer.OrdinalIgnoreCase)){
@@ -272,6 +282,7 @@ internal sealed class App : Application {
         Toggle("应用状态联动",()=>prefs.Links,v=>prefs.Links=v);
         Toggle("副屏自适应",()=>prefs.Adaptive,v=>prefs.Adaptive=v);
         Toggle("全局应用毛玻璃",()=>prefs.GlobalFrost,v=>prefs.GlobalFrost=v);
+        Toggle("底栏液态玻璃",()=>prefs.LiquidGlass,v=>prefs.LiquidGlass=v);
         Toggle("托盘玻璃",()=>prefs.TrayMaterial,v=>prefs.TrayMaterial=v);
         Toggle("文件窗口对比度修复",()=>prefs.FileRepair,v=>prefs.FileRepair=v);
         Toggle("双击桌面空白处",()=>prefs.DesktopDoubleClick,v=>prefs.DesktopDoubleClick=v);
@@ -324,7 +335,7 @@ internal sealed class App : Application {
             }
             var panel=a.surfaces[index];
             if(panel==null){
-                panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification(),destination=>Present(destination));
+                panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification(),destination=>Present(destination)){LiquidGlass=a.prefs.LiquidGlass};
                 panel.Closed+=(_,_)=>{if(a.surfaces[index]==panel)a.surfaces[index]=null;};
                 a.surfaces[index]=panel;
             }
@@ -346,7 +357,7 @@ internal sealed class App : Application {
         string frame=JsonSerializer.Serialize(new {
             activate,notice,noticeError,acknowledged,islandReady=island?.Ready==true,islandState=island?.State,paused=dock==null,excluded=prefs.FrostExcluded??[],
             monitors=dock?.Monitors??0,slots=dock?.Slots??0,groups=dock?.Groups??0,
-            zoom=prefs.ZoomPercent,delay=prefs.PreviewDelay,
+            capsuleFont=prefs.CapsuleFont,zoom=prefs.ZoomPercent,delay=prefs.PreviewDelay,
             shell=ShellThemes.Current.Counts,blocked=ShellThemes.Current.Blocked,
             switches=switches.ToDictionary(x=>x.Key,x=>x.Value.Item.Checked)
         });
@@ -371,6 +382,10 @@ internal sealed class App : Application {
                 if(switches.TryGetValue(key,out var sw)
                     && sw.Item.Checked!=m.GetProperty("value").GetBoolean())sw.Set(m.GetProperty("value").GetBoolean());
                 break;
+            case "capsuleFont":
+                prefs.CapsuleFont=Math.Clamp(m.GetProperty("value").GetInt32(),0,4);
+                if(island?.Ready==true)island.Send("font:"+prefs.CapsuleFont);
+                Save();break;
             case "zoom":case "delay":case "reset":
                 if(m.GetProperty("op").GetString()=="zoom")prefs.ZoomPercent=m.GetProperty("value").GetInt32();
                 else if(m.GetProperty("op").GetString()=="delay")prefs.PreviewDelay=m.GetProperty("value").GetInt32();
@@ -440,7 +455,7 @@ internal sealed class App : Application {
         }
         SyncPanel();
         string value=dock==null?"paused":$"monitors={dock.Monitors} slots={dock.Slots} groups={dock.Groups} agents={dock.Working} globalFrost={prefs.GlobalFrost} frostMode={dock.Frost.Mode} motion={dock.MotionAttached} pop={WindowCue.Openings}/{WindowCue.Closings} panels=integrated preview={dock.PreviewOpen} gesture={dock.GestureActive} surfaces={dock.Surfaces} guarded={ShellThemes.Current.Blocked} {dock.Report}";
-        value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed}";
+        value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed} glass={(prefs.LiquidGlass?"liquid":"classic")} backdrops={dock?.Frost.Count??0} classicAccent={dock?.Frost.ClassicCount??0}";
         if(state!=value){
             state=value;
             try{

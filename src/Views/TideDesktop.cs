@@ -20,6 +20,7 @@ internal sealed class TideDesktop:IDisposable {
     readonly FileSurface fileSurface=new();
     readonly ShellAdapter adapter=new();
     internal readonly AppFrost Frost=new();
+    public bool LiquidGlass {set{adapter.LiquidGlass=value;Frost.LiquidGlass=value;}}
     readonly DesktopGesture gesture=new();
     public bool FileRepair,DesktopDoubleClick,Motion;
     public int Surfaces;
@@ -121,7 +122,7 @@ internal sealed class TideDesktop:IDisposable {
     void SyncMaterials(nint fg,long now){
         if(peekUntil!=0)fg=0;
         bool explorer=(Surfaces&1)!=0 && DockLayout.Class(fg)=="CabinetWClass";
-        Frost.Tick(fg,now);
+        if(peekUntil!=0)Frost.Dispose();else Frost.Tick(fg,now);
         adapter.Tick(Surfaces!=0?fg:0,now,Surfaces);
         fileSurface.Tick(FileRepair && !explorer?fg:0,now);
     }
@@ -218,7 +219,7 @@ internal sealed class TideDesktop:IDisposable {
                 // Return the desktop to Explorer, then reacquire on the next good frame.
                 if(ready){lease.Send('S');ready=false;}
                 foreach(var b in bars)b.Dispose();
-                bars.Clear();peekUntil=0;
+                bars.Clear();peekUntil=0;Frost.Dispose();adapter.Dispose();
                 lastScan=AwakeMs();nextScan=Environment.TickCount64+450;
                 return;
             }
@@ -236,6 +237,8 @@ internal sealed class TideDesktop:IDisposable {
                     bars.Add(bar);Configure(bar);
                 }
             }
+            if(peekUntil==0 && Frost.Active)
+                Frost.Reconcile(rows.Values.SelectMany(list=>list).SelectMany(item=>item.Windows));
             foreach(var b in bars){
                 b.Update(rows[separate?b.Display.Monitor:monitors[0]]);
                 b.Enable(true);

@@ -33,15 +33,22 @@ internal sealed class StyleBook {
     internal static double Number(string val)=>double.Parse(val,System.Globalization.CultureInfo.InvariantCulture);
     internal static string Data(string markup)=>Attr(markup,"Data");
     internal readonly record struct Spec(float Blur,uint Tint,double Radius);
-    internal Spec Frost(double radius)=>Glass("Start","Border#AcrylicBorder") with {Radius=radius};
+    internal Spec Frost(double radius)=>new(25,0x3A232323u,radius);
+    // StoreFrame's tint is already drawn by Grid#ContentGrid. Do not apply it twice.
+    internal Spec SettingsGlass()=>new(25,0,8);
     internal Spec Glass(string sheet,string id){
         var d=Get(sheet,id);
-        return new(IslandFinish.Blur,0,Number(d["CornerRadius"]));
+        // Use the embedded theme's neutral brush, not the dock's reflective finish.
+        string brush=d.GetValueOrDefault("Background","");
+        double blur=Number(Attr(brush,"BlurAmount","25"));
+        uint tint=Hex(Attr(brush,"TintColor","#25323232"));
+        return new((float)Math.Clamp(blur,1,60),tint,Number(d["CornerRadius"]));
     }
 }
 
 // The only HWNDs changed by this renderer are the preview's own backplates.
-internal sealed class Material(FrameworkElement target,StyleBook.Spec spec):IDisposable {
+internal sealed class Material(System.Windows.Controls.Border target,StyleBook.Spec spec,bool night):IDisposable {
+    [DllImport("TideGlass.dll")]static extern int GlassCreate(nint h,int w,int height,float scale,out nint p);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
     [DllImport("user32.dll")]static extern bool ShowWindow(nint h,int mode);
@@ -51,6 +58,35 @@ internal sealed class Material(FrameworkElement target,StyleBook.Spec spec):IDis
     [DllImport("TideGlass.dll")]static extern int GlassTint(nint p,uint argb);
     [DllImport("TideGlass.dll")]static extern void GlassClose(nint p);
     nint hwnd,glass;
+    float previousScale;
+    bool liquid,initialized;
+    static readonly Brush rim=DockEdge();
+    static Brush DockEdge(){
+        var edge=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};
+        foreach(var (v,t,a) in new[]{(224,0d,105),(112,.1,112),(80,.25,112),(41,.5,112),(80,.75,112),(112,.9,112),(208,1d,101)})
+            edge.GradientStops.Add(new(Color.FromArgb((byte)a,(byte)v,(byte)v,(byte)v),t));
+        edge.Freeze();return edge;
+    }
+    readonly Brush normalEdge=target.BorderBrush;
+    readonly Brush reading=target.Background;
+    // Bound the worst-case luminance of a white/black wallpaper before ink.
+    // No screenshot, sampling, whole-window opacity or per-frame work.
+    static Brush Guard(uint tint,bool dark){
+        double a=(tint>>24)/255d;
+        double channel=(tint&255)/255d;
+        double exposed=dark?1-a+a*channel:1-a*channel;
+        byte cover=(byte)Math.Clamp(Math.Ceiling(255*(1-(dark?.385:.345)/Math.Max(.01,exposed))),0,255);
+        var brush=new SolidColorBrush(dark?Color.FromArgb(cover,0,0,0):Color.FromArgb(cover,255,255,255));
+        brush.Freeze();return brush;
+    }
+    readonly Brush classic=Guard(spec.Tint,night);
+    public void Finish(bool value){
+        if(initialized&&liquid==value)return;
+        initialized=true;
+        Dispose();failed=false;liquid=value;
+        target.BorderBrush=value?rim:spec.Radius==15?Brushes.Transparent:normalEdge;
+        target.Background=value?reading:classic;
+    }
     bool failed;
     public bool Live=>hwnd!=0&&!failed;
     public void Hide(){if(hwnd!=0)ShowWindow(hwnd,0);}
@@ -60,11 +96,14 @@ internal sealed class Material(FrameworkElement target,StyleBook.Spec spec):IDis
             Point a=target.PointToScreen(new Point()),b=target.PointToScreen(new Point(target.ActualWidth,target.ActualHeight));
             int x=(int)Math.Round(a.X),y=(int)Math.Round(a.Y),w=(int)Math.Round(b.X)-x,h=(int)Math.Round(b.Y)-y;
             float scale=(float)VisualTreeHelper.GetDpi(target).DpiScaleX;
+            if(hwnd!=0 && previousScale!=scale && liquid)Dispose();
             if(hwnd==0){
                 hwnd=CreateWindowExW(0x082000A0,"STATIC","TideDock · Preview",0x80000000,x,y,w,h,0,0,0,0);
                 if(hwnd==0)throw new InvalidOperationException();
-                Marshal.ThrowExceptionForHR(GlassShell(hwnd,w,h,scale,spec.Blur*scale,out glass));
-                Marshal.ThrowExceptionForHR(GlassTint(glass,spec.Tint));
+                previousScale=scale;
+                Marshal.ThrowExceptionForHR(liquid?GlassCreate(hwnd,w,h,scale,out glass):
+                    GlassShell(hwnd,w,h,scale,Math.Clamp(spec.Blur,1f,60f),out glass));
+                Marshal.ThrowExceptionForHR(GlassTint(glass,liquid?0x14090909u:spec.Tint));
             }
             if(glass!=0)Marshal.ThrowExceptionForHR(GlassFrame(glass,w,h,scale,(float)spec.Radius*scale));
             if(!SetWindowPos(hwnd,front,x,y,w,h,0x250))throw new InvalidOperationException();

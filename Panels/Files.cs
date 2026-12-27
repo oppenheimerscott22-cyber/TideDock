@@ -31,7 +31,9 @@ public sealed partial class DesktopPanel {
     }
     FrameworkElement FilesPage(){
         var root=Box("*","46 54 48 * 36");
-        var strip=Put(root,Row());
+        var firstRow=Put(root,Box("a *"));
+        var strip=Put(firstRow,Row());
+        DragGrip(firstRow,1);
         var address=Put(root,Pad(Box("38 38 38 38 * 12 240"),12,0,14,0),0,1);
         var location=Field(address,"文件夹路径",4);
         var search=Field(address,"在当前文件夹中搜索",6);
@@ -104,10 +106,9 @@ public sealed partial class DesktopPanel {
             for(int j=0;j<tabs.Count;j++){
                 int k=j;string dir=tabs[k].Path,title=new DirectoryInfo(dir).Name;
                 var tab=Box("* 32");
-                var fill=book.Get("Explorer","TabViewItem > Grid#LayoutRoot > Canvas > Microsoft.UI.Xaml.Shapes.Path#SelectedBackgroundPath")["Fill"];
                 Put(tab,Btn(Label("\uE8B7",title),dir,()=>{current=k;Load();},0,34));
                 Put(tab,Tool("\uE711","关闭标签页",()=>RemoveTab(k),30),1);
-                var wrap=Put(strip,Pad(Tile(tab,k==current?(dark?B(fill):B("#B5FFFFFF")):Clear,8),0,0,4,0));wrap.Width=Math.Min(206,968d/tabs.Count);
+                var wrap=Put(strip,Pad(Tile(tab,k==current?selectedTab:Clear,8),0,0,4,0));wrap.Width=Math.Min(206,852d/tabs.Count-4);
             }
             Put(strip,Tool("\uE710","新标签页",AddTab));
         }

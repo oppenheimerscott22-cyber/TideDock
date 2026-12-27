@@ -64,7 +64,9 @@ public sealed partial class DesktopPanel {
     }
     FrameworkElement StartPage(){
         var grid=Box("*","78 46 * 1 64");
-        var input=Put(grid,Pad(Box(),38,15,38,7));
+        var firstRow=Put(grid,Pad(Box("* 42"),32,12,0,6));
+        var input=Put(firstRow,Box());
+        DragGrip(firstRow,1);
         var r=book.Get("Start","Border#TaskbarSearchBackground");
         var query=Field(input,"搜索应用",radius:Number(r["CornerRadius"]));
         query.Loaded+=(_,_)=>{if(page==1&&IsActive)query.Focus();};

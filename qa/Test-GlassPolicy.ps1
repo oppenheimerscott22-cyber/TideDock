@@ -15,5 +15,11 @@ foreach($all in @($false,$true)){
  if(!$check.Invoke($lease,@($selected)) -or $check.Invoke($lease,@($plain)) -ne $all){throw 'policy'}
 }
 foreach($proc in Get-Process wps -ea 0){if(!$t.GetMethod('ProtectedDialog',[reflection.bindingflags]'NonPublic,Static').Invoke($null,@([uint32]$proc.Id))){throw "unprotected WPS"}}
+$material=$t.GetProperty('LiquidGlass',[Reflection.BindingFlags]'Instance,NonPublic')
+foreach($enabled in $false,$true){
+ $material.SetValue($lease,$enabled)
+ if($check.Invoke($lease,@('C:\Windows\Notepad.exe')) -ne $enabled){throw 'classic Notepad exception'}
+ foreach($file in $docs){if($check.Invoke($lease,@($file))){throw $file}}
+}
 $lease.Dispose()
 'PASS global off by default, manual and global exclusions, WPS and Office protection'

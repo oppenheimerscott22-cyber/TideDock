@@ -22,10 +22,11 @@ public sealed partial class DesktopPanel {
     FrameworkElement SettingsPage(){
         var values=book.Get("Settings","SplitView#RootSplitView > Grid > Grid#ContentRoot > Border > Grid#ContentGrid","Normal",dark,new Dictionary<string,string>{{"Span","1"}});
         var layout=Box("65 *","48 *");
-        var header=Put(layout,Box("150 * 320 20"));
+        var header=Put(layout,Box("150 * 320 18"));
         Grid.SetColumnSpan(header,2);
         Put(header,Pad(Txt("Windows 设置",14,Ink,true),20,0,0,0));
         var search=Field(header,"查找设置",2,radius:Number(book.Get("Settings","TextBox#CommandSearchTextBox")["CornerRadius"]));
+        DragGrip(header,1);
         var rail=Put(layout,new StackPanel(),0,1);
         var column=Box("*","a *");
         var panel=Put(layout,Tile(column,B(Attr(values["Background"],"Color")),0),1,1);
@@ -104,6 +105,6 @@ public sealed partial class DesktopPanel {
             }
             if(count==0)Put(body,Txt("没有符合条件的设置。",14,Soft));
         }
-        search.TextChanged+=(_,_)=>Paint();Nav();Paint();return Pane(layout,book.Frost(8));
+        search.TextChanged+=(_,_)=>Paint();Nav();Paint();return Pane(layout,book.SettingsGlass());
     }
 }

@@ -15,7 +15,8 @@ namespace TideDock.Views;
 
 // A composited backdrop independent of the WPF ink. All coordinates passed to
 // Place are physical; the same host-backdrop shader is used by the taskbar.
-internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,uint tint=0,bool shell=false):IDisposable {
+internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,uint tint=0,bool shell=false,bool liquid=false):IDisposable {
+    [DllImport("TideGlass.dll")]static extern int GlassCreate(nint hwnd,int w,int h,float scale,out nint result);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
     [DllImport("TideGlass.dll")]static extern int GlassShell(nint hwnd,int w,int h,float scale,float blur,out nint result);
@@ -33,7 +34,8 @@ internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,u
             if(back==0){
                 back=CreateWindowExW(topmost?0x082000A8u:0x082000A0u,"STATIC","TideDock · Card glass",0x80000000,x,y,w,h,0,0,0,0);
                 if(back==0)throw new IOException("popup backdrop host");
-                Marshal.ThrowExceptionForHR(shell?GlassShell(back,w,h,(float)scale,blur,out glass):GlassCard(back,w,h,(float)scale,blur,rim??blur,out glass));
+                Marshal.ThrowExceptionForHR(liquid?GlassCreate(back,w,h,(float)scale,out glass):
+                    shell?GlassShell(back,w,h,(float)scale,Math.Min(60f,blur),out glass):GlassCard(back,w,h,(float)scale,blur,rim??blur,out glass));
                 if(tint!=0)Marshal.ThrowExceptionForHR(GlassTint(glass,tint));
             }
             if(w!=oldWidth || h!=oldHeight || scale!=oldScale || radius!=oldRadius){

@@ -21,6 +21,17 @@ namespace TideDock.Panels;
 public sealed partial class DesktopPanel:Window {
     readonly StyleBook book=new();
     readonly List<Material> layers=[];
+    bool liquid=true;
+    public bool LiquidGlass {
+        get=>liquid;
+        set{
+            if(value==liquid||dead)return;
+            liquid=value;
+            UpdateInk();
+            foreach(var layer in layers)layer.Finish(value);
+            if(IsLoaded)LayoutGlass();
+        }
+    }
     readonly Grid stage=new();
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
     readonly TextBlock message=new();
@@ -35,7 +46,33 @@ public sealed partial class DesktopPanel:Window {
     Brush Ink=>dark?Brushes.White:B("#0B1017");
     Brush Soft=>dark?B("#EDF3FA"):B("#27313D");
     Brush Line=>dark?B("#22FFFFFF"):B("#16000000");
-    Brush Card=>dark?B("#12FFFFFF"):B("#65FFFFFF");
+    // Shared per window, not across windows. Live search and recycled rows keep
+    // their bindings, scroll offsets, selected item and caret on a mode change.
+    readonly SolidColorBrush card=new(),fieldFill=new(),selectedTab=new();
+    Brush Card=>card;
+    void UpdateInk(){
+        bool classic=clear&&!liquid;
+        string panel=dark?"#12FFFFFF":"#65FFFFFF";
+        string field=dark?"#0BFFFFFF":"#17FFFFFF";
+        if(classic){
+            if(page==2)panel="#00000000";
+            if(page==3)panel=dark?"#09FFFFFF":"#55FFFFFF";
+            if(page==1){
+                var search=book.Get("Start","Border#TaskbarSearchBackground");
+                field=Attr(search["Background"],"TintColor","#15000000");
+                var more=book.Get("Start","Button#ShowAllAppsButton > ContentPresenter","Normal",dark);
+                panel=Attr(more.GetValueOrDefault("Background",""),"TintColor","#15C0C0C0");
+            }
+            if(page==0)field="#00000000";
+        }
+        string fill=book.Get("Explorer","TabViewItem > Grid#LayoutRoot > Canvas > Microsoft.UI.Xaml.Shapes.Path#SelectedBackgroundPath")["Fill"];
+        static Color Solid(string value)=>((SolidColorBrush)B(value)).Color;
+        selectedTab.Color=Solid(classic||dark?fill:"#B5FFFFFF");
+        fieldFill.Color=Solid(field);card.Color=Solid(panel);
+        if(albumBase!=null)albumBase.Background=classic?Clear:albumGradient;
+    }
+    Grid? albumBase;
+    Brush? albumGradient;
     Brush Hover=>dark?B("#16FFFFFF"):B("#10000000");
     Brush Accent=>B(dark?"#96EBFF":"#004762");
     static readonly FontFamily Symbols=new("Segoe Fluent Icons, Segoe MDL2 Assets");
@@ -123,22 +160,36 @@ public sealed partial class DesktopPanel:Window {
     }
     TextBox Field(Panel parent,string hint,int col=0,int row=0,string initial="",double radius=7){
         var g=Box("36 * 32");Put(g,Glyph("\uE721",15,Soft));
-        var f=new TextBox{Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=B(dark?"#17689D":"#A0DDF5"),SelectionOpacity=.92,
+        var f=new TextBox{Template=(ControlTemplate)FindResource("GlassEdit"),Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=B(dark?"#17689D":"#A0DDF5"),SelectionOpacity=.92,
             VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,Padding=new(0),FocusVisualStyle=null};
         AutomationProperties.SetName(f,hint);
         var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;
         Put(g,f,1);
         var clear=Put(g,Tool("\uE711","清空",()=>{f.Clear();f.Focus();},30),2);
-        var frame=Put(parent,Tile(g,dark?B("#70040C16"):B("#BEFFFFFF"),radius,0,Line),col,row);
+        var frame=Put(parent,Tile(g,fieldFill,radius,0,Clear),col,row);
+        var underline=Put(g,new Border{Height=1,Background=Line,Margin=new(6,0,6,0),
+            CornerRadius=new(1),VerticalAlignment=VerticalAlignment.Bottom,IsHitTestVisible=false});
+        Grid.SetColumnSpan(underline,3);
         frame.Height=38;frame.VerticalAlignment=VerticalAlignment.Center;
         void ShowHint(){ph.Visibility=f.Text.Length==0?Visibility.Visible:Visibility.Collapsed;clear.Visibility=f.Text.Length==0?Visibility.Collapsed:Visibility.Hidden;}
         f.TextChanged+=(_,_)=>ShowHint();ShowHint();
-        f.GotKeyboardFocus+=(_,_)=>frame.BorderBrush=Accent;f.LostKeyboardFocus+=(_,_)=>frame.BorderBrush=Line;
+        void FocusLine(){
+            underline.Background=f.IsKeyboardFocusWithin?Accent:frame.IsMouseOver?Soft:Line;
+            underline.Height=f.IsKeyboardFocusWithin?2:1;
+        }
+        frame.MouseEnter+=(_,_)=>FocusLine();frame.MouseLeave+=(_,_)=>FocusLine();
+        f.IsKeyboardFocusWithinChanged+=(_,_)=>FocusLine();
         return f;
     }
     Border Pane(UIElement content,Spec spec){
-        var p=Tile(content,clear?IslandFinish.Fill(dark,true):B(dark?"#1C222A":"#F6F6F6"),spec.Radius,0,clear?IslandFinish.Rim:null);
-        if(clear)layers.Add(new(p,spec));
+        // Keep the ink opaque. A neutral reading layer replaces the island sheen.
+        var veil=dark?(page==3?"#9409090B":"#85070709"):(page==3?"#80FFFFFF":"#A2FFFFFF");
+        var edge=page==3?B(dark?"#19000000":"#0F000000"):Line;
+        var p=Tile(content,B(clear?veil:dark?"#1C222A":"#F6F6F6"),spec.Radius,0,clear?edge:null);
+        if(clear){
+            var layer=new Material(p,spec,dark);
+            layer.Finish(liquid);layers.Add(layer);
+        }
         return p;
     }
     void Note(string text){message.Text=text;message.Visibility=Visibility.Visible;hideAt=Environment.TickCount64+2800;}
@@ -163,31 +214,55 @@ public sealed partial class DesktopPanel:Window {
         foreach(var l in layers)l.Dispose();layers.Clear();stage.Children.Clear();
     }
     static readonly string[] Titles=["文件","开始","通知","设置"];
+    // Only the free space in the first row is a drag target.
+    void DragGrip(Grid row,int moveColumn){
+        var grip=Put(row,new Border{Background=Clear,Cursor=Cursors.SizeAll,MinWidth=32},moveColumn);
+        grip.MouseLeftButtonDown+=(_,e)=>{
+            if(e.LeftButton==MouseButtonState.Pressed&&Mouse.LeftButton==MouseButtonState.Pressed){
+                e.Handled=true;DragMove();
+            }
+        };
+    }
+    readonly DispatcherTimer leaveWatch=new(){Interval=TimeSpan.FromMilliseconds(45)};
+    bool entered;
+    long outsideSince;
+    [StructLayout(LayoutKind.Sequential)] struct CursorPoint{public int X,Y;}
+    [StructLayout(LayoutKind.Sequential)] struct Bounds{public int L,T,R,B;}
+    [DllImport("user32.dll")]static extern bool GetCursorPos(out CursorPoint p);
+    [DllImport("user32.dll")]static extern bool GetWindowRect(nint window,out Bounds rect);
+    // Use the full panel rectangle (including the gaps between notification panes).
+    // The pointer starts on the dock, not necessarily inside the new window.
+    internal bool LeaveDue(bool inside,bool busy,long now){
+        if(inside)entered=true;
+        if(!entered||inside||busy){outsideSince=0;return false;}
+        if(outsideSince==0)outsideSince=now;
+        return now-outsideSince>=180;
+    }
+    void WatchPointer(){
+        if(dead||!IsVisible||WindowState!=WindowState.Normal||handle==0||
+           !GetCursorPos(out var p)||!GetWindowRect(handle,out var r))return;
+        bool inside=p.X>=r.L&&p.X<r.R&&p.Y>=r.T&&p.Y<r.B;
+        bool busy=Mouse.Captured!=null||Mouse.LeftButton==MouseButtonState.Pressed||
+            Mouse.RightButton==MouseButtonState.Pressed||Mouse.MiddleButton==MouseButtonState.Pressed;
+        if(LeaveDue(inside,busy,Environment.TickCount64))Hide();
+    }
     void BuildPanel(){
         int i=page;
         Title="潮汐坞 · "+Titles[i];fileKey=null;reload=null;ReleaseLayers();
         var area=SystemParameters.WorkArea;
         double maxW=Math.Max(640,area.Width-48), maxH=Math.Max(500,area.Height-48);
         double cx=IsLoaded?Left+Width/2:area.Left+area.Width/2,cy=IsLoaded?Top+Height/2:area.Top+area.Height/2;
-        double w=i switch{1=>742,2=>814,_=>1052},h=748;
+        double w=i switch{1=>742,2=>814,_=>1052},h=692;
         double zoom=Math.Min(1,Math.Min(maxH/h,maxW/w));
         stage.Width=w;stage.Height=h;Width=Math.Round(w*zoom);Height=Math.Round(h*zoom);
         Left=cx-Width/2;Top=cy-Height/2;
-        var head=Box("a * a");
-        var brand=Put(head,Row());
-        Put(brand,Pad(new Image{Source=new BitmapImage(new Uri(Path.Combine(Path.GetDirectoryName(typeof(DesktopPanel).Assembly.Location)??AppContext.BaseDirectory,"TideDock.png"))),Width=25,Height=25},14,0,9,0));
-        Put(brand,Txt(Titles[i],14,Ink,true));
-        var sys=Put(head,Row(),2);Put(sys,Tool("\uE921","最小化",()=>WindowState=WindowState.Minimized,44));Put(sys,Tool("\uE8BB","关闭",Close,44));
-        var top=Put(stage,Pane(head,book.Frost(IslandFinish.Corner)));
-        top.Height=48;top.VerticalAlignment=VerticalAlignment.Top;
-        top.MouseLeftButtonDown+=(_,e)=>{if(e.LeftButton==MouseButtonState.Pressed)DragMove();};
         FrameworkElement view;
         try{view=i switch{0=>FilesPage(),1=>StartPage(),2=>NotificationsPage(),_=>SettingsPage()};}
         catch(Exception ex){
             foreach(var layer in layers)layer.Dispose();layers.Clear();
             view=Pane(Pad(Txt("该面板未能加载 · "+ex.GetType().Name),30,30,30,30),book.Frost(8));
         }
-        Put(stage,Pad(view,0,56,0,0));
+        Put(stage,view);
         message.Visibility=Visibility.Collapsed;
         Put(stage,message);
         if(SystemParameters.ClientAreaAnimation)view.BeginAnimation(OpacityProperty,new DoubleAnimation(.6,1,TimeSpan.FromMilliseconds(145)){FillBehavior=FillBehavior.Stop});
@@ -196,10 +271,11 @@ public sealed partial class DesktopPanel:Window {
     readonly Action openNotifications;
     public DesktopPanel(int index,Action nativeNotifications,Action<int> openPanel){
         if((uint)index>=Titles.Length)throw new ArgumentOutOfRangeException(nameof(index));
-        page=index;this.openPanel=openPanel;
+        page=index;this.openPanel=openPanel;UpdateInk();
         openNotifications=nativeNotifications;
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/TideDock.Panels;component/Scroll.xaml",UriKind.Relative)});
         Background=Clear;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;
+        ShowInTaskbar=false;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
         Content=new Viewbox{Child=stage,Stretch=Stretch.Fill};
         message.HorizontalAlignment=HorizontalAlignment.Center;message.VerticalAlignment=VerticalAlignment.Bottom;
@@ -208,16 +284,20 @@ public sealed partial class DesktopPanel:Window {
         SourceInitialized+=(_,_)=>handle=new WindowInteropHelper(this).Handle;
         Loaded+=(_,_)=>LayoutGlass();
         IsVisibleChanged+=(_,_)=>{
-            if(IsVisible){timer.Start();ArrangeGlass();}
-            else{timer.Stop();foreach(var layer in layers)layer.Hide();}
+            entered=false;outsideSince=0;
+            if(IsVisible){timer.Start();leaveWatch.Start();ArrangeGlass();}
+            else{leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
         };
+        leaveWatch.Tick+=(_,_)=>WatchPointer();
+        MouseEnter+=(_,_)=>{if(IsVisible){entered=true;outsideSince=0;}};
         Deactivated+=(_,_)=>{
-            if(page is 1 or 2 && !dead && WindowState==WindowState.Normal)
-                Dispatcher.BeginInvoke(DispatcherPriority.Background,()=>{if(!dead&&!IsActive&&IsVisible&&page is 1 or 2)Hide();});
+            int ticket=placement;
+            if(!dead && WindowState==WindowState.Normal)
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,()=>{if(!dead&&!IsActive&&IsVisible&&ticket==placement)Hide();});
         };
         Activated+=(_,_)=>ArrangeGlass();LocationChanged+=(_,_)=>ArrangeGlass();StateChanged+=(_,_)=>ArrangeGlass();
         DpiChanged+=(_,_)=>ArrangeGlass();SizeChanged+=(_,_)=>ArrangeGlass();
-        Closed+=(_,_)=>{dead=true;timer.Stop();ReleaseLayers();};
+        Closed+=(_,_)=>{dead=true;leaveWatch.Stop();timer.Stop();ReleaseLayers();};
         timer.Tick+=(_,_)=>{
             if(Environment.TickCount64>hideAt)message.Visibility=Visibility.Collapsed;
             if(page==2&&WindowState!=WindowState.Minimized)RefreshMedia();
@@ -227,7 +307,7 @@ public sealed partial class DesktopPanel:Window {
             if(page==0&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key is Key.T or Key.W or Key.Tab or Key.L or Key.F){
                 fileKey?.Invoke(e.Key);e.Handled=true;
             }
-            if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Close();e.Handled=true;}
+            if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Hide();e.Handled=true;}
         };
         BuildPanel();
     }
@@ -243,6 +323,7 @@ public sealed partial class DesktopPanel:Window {
     int placement;
     public void Present(int left,int top,int width,int height,double dpi,int? clickX=null,int? barY=null){
         if(dead)return;
+        entered=false;outsideSince=0;
         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
         int index=page;
         double z=Math.Min(1,Math.Min((width/dpi-48)/stage.Width,(height/dpi-90)/stage.Height));

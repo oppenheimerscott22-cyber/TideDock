@@ -11,11 +11,11 @@
 section{padding:48px 0;border-top:1px solid #ffffff24}h2{font-size:32px;margin-bottom:22px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 6%}h3{font-size:21px;margin-bottom:7px}details{padding:18px 0;border-top:1px solid #ffffff20}summary{cursor:pointer;font-weight:600;font-size:18px}details p{padding-top:12px}code{overflow-wrap:anywhere;color:#a6e9ff}footer{border:0;border-top:1px solid #ffffff20;padding-bottom:50px}footer a{overflow-wrap:anywhere}
 @media(max-width:850px){.hero,.grid{grid-template-columns:100%}.hero{padding:48px 0;gap:35px}.agent{font-size:clamp(10px,2.35vw,16px);gap:5px}.agent b{padding:.55em .68em}.dock{gap:7px;padding:8px 13px}.dock i{font-size:clamp(16px,4vw,26px)}nav{gap:12px}.logo{font-size:17px}.intro{padding:0}nav a{font-size:14px}.grid{gap:25px}}@media(prefers-reduced-motion:reduce){.dock i{transition:none}}
 </style></head>
-<body><main><nav><a class="logo" href="./"><img alt="" src="TideDock.png">潮汐桌面</a><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/oppenheimerscott22-cyber/TideDock">GitHub ↗</a></nav>
-<div class="hero"><div><div class="badge">TIDE DESKTOP &nbsp; / &nbsp; 3.0.1</div>
+<body><main><nav><a class="logo" href="./"><img alt="" src="TideDock.png">潮汐桌面</a><a href="https://oppenheimerscott22-cyber.github.io/">项目站</a><a href="#install">安装</a><a href="https://github.com/oppenheimerscott22-cyber/TideDock">GitHub ↗</a></nav>
+<div class="hero"><div><div class="badge">TIDE DESKTOP &nbsp; / &nbsp; 1.0</div>
 <h1>上面看任务，<br><em>下面切窗口。</em></h1>
 <p class="intro">在顶部查看每个 AI 的进度，拖动底部预览就能把窗口送到副屏。岛和坞可以分开用，不依赖 Windhawk。</p>
-<div class="buttons"><a class="download" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v3.0.1/TideDesktop-Setup-3.0.1-win-x64.exe">↓ 下载 Windows 版</a><a href="#install">安装与校验</a></div>
+<div class="buttons"><a class="download" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0/TideDesktop-Setup-1.0-win-x64.exe">↓ 下载 Windows 版</a><a href="#install">安装与校验</a></div>
 <small>Windows 11 x64 · 161.4 MiB · 免费开源 · 未签名 EXE</small></div>
 <div><div class="screen" role="img" aria-label="顶部的三个任务胶囊和底部应用坞示意图"><div class="agent"><b>Codex <span>完成</span></b><b>WorkBuddy <span>运行中</span></b><b>Claude Code</b></div><div class="clock">09:41</div><div class="dock"><i>⊞</i><i>✦</i><i>▰</i><i>♫</i><i>✉</i><i>◈</i><i>⚙</i></div></div><div class="meta" style="text-align:center;margin-top:12px">布局示意 · 实际效果随系统和应用而异</div></div></div>
 <section id="features"><h2>你可以这样用</h2><div class="grid">
@@ -26,10 +26,11 @@ section{padding:48px 0;border-top:1px solid #ffffff24}h2{font-size:32px;margin-b
 <article><h3>看用量，也看余额</h3><p>按模型查看输入、缓存、输出和估算费用，区分重置公告与个人额度。配置自己的凭据后可查 DeepSeek、阿里云余额和本地支出记录。</p></article>
 <article><h3>展开顶部岛</h3><p>查看时间、天气和性能趋势，管理备忘、导入 Excel 课表。微信与 QQ 消息预览、天气、账户查询和智能体联动需自行开启。</p></article>
 </div></section>
+<section><h2>在两种玻璃之间切换</h2><p>打开「设置中心 → 玻璃与兼容」。液态玻璃和经典毛玻璃可原位切换，四个面板各自保留位置，顶部岛和底栏保持原材质。顶部胶囊还可单独选字体。</p><div class="grid" style="margin-top:24px"><a href="glass.png"><img style="width:100%;border-radius:14px" loading="lazy" src="glass.png" alt="玻璃与兼容设置截图"></a><a href="island.png"><img style="width:100%;border-radius:14px" loading="lazy" src="island.png" alt="顶部岛字体与功能设置截图"></a></div></section>
 <section id="install"><h2>安装与校验</h2>
 <p>适用 Windows 11 x64。已包含 .NET 和 Windows App SDK 运行文件。升级前请退出原有套件和旧版独立岛，安装时可选桌面快捷方式及登录自启。</p>
-<p style="margin:18px 0"><a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v3.0.1">GitHub 下载与版本说明 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v3.0.1/SHA256SUMS.txt">校验文件 ↗</a></p>
-<details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-3.0.1-win-x64.exe</code>。SHA-256 应为：</p><code>70E9CC10BA712FAE80584123C69359A1410A6C0AF02178AF2E0A68BBC0D0367B</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
+<p style="margin:18px 0"><a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.0">GitHub 下载与版本说明 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0/SHA256SUMS.txt">校验文件 ↗</a></p>
+<details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-1.0-win-x64.exe</code>。SHA-256 应为：</p><code>B9AFDCAC636597776359E936E0ED967D1282F80C51C3BC3900FAB77B70B7C29C</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
 <details><summary>如何恢复 Windows 任务栏？</summary><p>按 Ctrl + Alt + F10 暂停底部接管，或从开始菜单选择「退出潮汐桌面并恢复任务栏」。升级及卸载前请先退出。双击桌面空白处切换图标显隐需先在设置开启。</p></details>
 <details><summary>换一台电脑，哪些功能需要额外条件？</summary><p>本地 OCR 需要语言支持，消息和媒体控制取决于相应客户端。部分额度需要 CLI 或本地记录。温度、磁盘寿命取决于硬件及驱动。高对比度、系统动画和透明度设置可能影响外观。</p></details></section>
 <section id="privacy"><h2>隐私与数据</h2><p>本网站不设置分析脚本。软件将设置、课表和账本保存在本机。启用智能体联动后读取本地会话状态，可能显示任务摘要。消息预览使用通知和窗口画面，默认在本机识别。云端截图识别另行授权后会将微信、QQ 窗口截图发送给 DeepSeek，可能包含聊天内容并产生费用。</p><p style="margin-top:16px">天气自动定位可用公网 IP 估计地区；天气、重置公告及云余额查询会联系相应外部服务。后台联网选项初始关闭，主动打开功能页可能发起查询。可在设置中关闭服务，退出后自行管理本地配置。公开反馈请勿附带密钥、聊天或日志原文。</p></section>
