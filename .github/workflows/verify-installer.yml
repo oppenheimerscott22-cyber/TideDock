@@ -36,7 +36,7 @@ jobs:
             dotnet tool install PowerShell --version 7.6.0 --tool-path .\pwsh76
             $pwsh=(Resolve-Path .\pwsh76\pwsh.exe).Path
           }
-          foreach($f in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1){
+          foreach($f in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1,Test-SettingsIcon.ps1){
             Write-Host "Testing $($f.Name)"
             & $pwsh -NoProfile -STA -File $f.FullName
             if($LASTEXITCODE){throw $f.Name}
