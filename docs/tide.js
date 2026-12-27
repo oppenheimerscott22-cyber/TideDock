@@ -1,5 +1,11 @@
 'use strict';
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+all('#hero .upgrade').forEach(link=>link.addEventListener('click',()=>{
+ const how=$('#how');
+ if(!how)return;
+ const more=document.createElement('a');more.href='#install';more.textContent='查看步骤 ↓';
+ how.replaceChildren('下载后退出旧版，运行安装包并保留原目录。 ',more);
+}));
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 let paused=reduce.matches,active=true,raf=0,last=0,time=0,x=0,y=0,tx=0,ty=0,W,H;
 const hero=$('#hero'),canvas=$('#current'),ctx=canvas.getContext('2d');

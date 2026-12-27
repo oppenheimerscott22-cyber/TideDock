@@ -129,3 +129,11 @@ body.paused *{animation-play-state:paused!important}
 }
 @media(max-width:370px){.island-sample a.core{padding-inline:9px}.actions a{padding:12px;gap:7px}.lead small{font-size:11px}#agents button{font-size:11px;padding:10px 6px}}
 @media(prefers-reduced-motion:reduce){.island-sample a:not(.core):after{animation:none}}
+#how a:hover,.upgrade-steps b,#install strong{color:var(--text)}
+#install .release-info{margin-bottom:22px}
+.upgrade-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(20px,4vw,64px);list-style:none;counter-reset:step;padding:0;margin:42px 0}
+.upgrade-steps li{counter-increment:step;border-top:1px solid var(--edge);padding-top:22px}
+.upgrade-steps li:before{content:counter(step,decimal-leading-zero);color:var(--blue);font:14px monospace;margin-right:14px}
+.upgrade-steps b{font-size:20px}.upgrade-steps p{margin-top:10px}
+.release-links{margin:18px 0 28px}.release-links a{display:inline-block}
+@media(max-width:760px){.upgrade-steps{grid-template-columns:1fr;gap:18px;margin:28px 0}.upgrade-steps li{padding-top:14px}.upgrade-steps b{font-size:18px}#how{padding-inline:16px;line-height:1.8}}
