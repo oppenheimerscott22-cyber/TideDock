@@ -3,7 +3,7 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,UIAutomationTypes,UIAutomationClient
 $root=$PSScriptRoot
-$a=[Reflection.Assembly]::LoadFrom("$root\app\TideDock.dll")
+$a=[Reflection.Assembly]::LoadFrom("$root\..\app\TideDock.dll")
 $flags=[Reflection.BindingFlags]'NonPublic,Public,Static'
 $preview=$a.GetType('TideDock.Views.DockPreview',$true).GetMethod('Layout',$flags)
 $fit=$a.GetType('TideDock.Views.TideBar',$true).GetMethod('Fit',$flags)

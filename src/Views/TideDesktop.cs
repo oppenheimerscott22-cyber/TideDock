@@ -18,7 +18,12 @@ internal sealed class TideDesktop:IDisposable {
     readonly DockSignals signals=new();
     readonly DesktopLease lease=new();
     readonly FileSurface fileSurface=new();
-    public bool FileRepair;
+    readonly ShellAdapter adapter=new();
+    internal readonly AppFrost Frost=new();
+    readonly DesktopGesture gesture=new();
+    public bool FileRepair,DesktopDoubleClick,Motion;
+    public int Surfaces;
+    public bool GestureActive=>gesture.Active;
     readonly DispatcherTimer pulse=new(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(90)};
     readonly Action menu,stop;
     readonly List<TideBar> bars=[];
@@ -33,6 +38,7 @@ internal sealed class TideDesktop:IDisposable {
     public void OpenTray()=>bars.FirstOrDefault(b=>b.Display.Primary)?.OpenTray();
     public int Slots=>bars.Sum(b=>b.Count);
     public int Working=>busy.Count;
+    public int ZoomPercent=20,PreviewDelay=335;
     public bool Focus=true,Previews=true,Links=true,Lens=true,Adaptive=true;
     public string Report=>(!ready?"starting":peekUntil>0?"native":"replacement")+
         " "+string.Join(" | ",bars.Select(b=>b.Details));
@@ -46,6 +52,7 @@ internal sealed class TideDesktop:IDisposable {
         _=Connect();
     }
     nint Key(nint hwnd,int msg,nint w,nint l,ref bool handled){
+        if(msg==0xff && !disposed && ready && peekUntil==0)gesture.Input(l);
         if(msg==0x312 && w==1806){handled=true;keyWindow.Dispatcher.BeginInvoke(stop);}
         return 0;
     }
@@ -64,9 +71,14 @@ internal sealed class TideDesktop:IDisposable {
         keyWindow.Dispatcher.BeginInvoke(stop);
     }
     void Configure(TideBar bar){
-        bar.Focus=Focus;bar.Previews=Previews;bar.Links=Links;bar.Lens=Lens;
+        bar.ZoomPercent=ZoomPercent;bar.PreviewDelay=PreviewDelay;
+        bar.Motion=Motion;bar.Focus=Focus;bar.Previews=Previews;bar.Links=Links;bar.Lens=Lens;
     }
     public void Invalidate(){
+        gesture.Configure(keyWindow.Handle,DesktopDoubleClick);
+        WatchMotion(Motion);
+        WatchForeground(FileRepair || Frost.Active || Surfaces!=0);
+        adapter.Dispose();
         nextScan=nextHealth=0;
         foreach(var b in bars){Configure(b);b.Invalidate();}
         Animate();
@@ -94,6 +106,59 @@ internal sealed class TideDesktop:IDisposable {
         if(!drawing)return;
         drawing=false;CompositionTarget.Rendering-=Frame;
     }
+    // Out-of-process notifications only: no application injection or input hooks.
+    delegate void MotionEvent(nint hook,uint kind,nint h,int obj,int child,uint thread,uint at);
+    [DllImport("user32.dll")]static extern nint SetWinEventHook(uint min,uint max,nint module,MotionEvent callback,uint pid,uint tid,uint flags);
+    [DllImport("user32.dll")]static extern bool UnhookWinEvent(nint hook);
+    [DllImport("user32.dll")]static extern nint MonitorFromWindow(nint hwnd,uint flags);
+    MotionEvent? motionHandler;
+    nint motionHook,lastWindow;
+    RECT lastBox;
+    uint lastPid;
+    nint focusHook;
+    MotionEvent? focusHandler;
+    bool focusPending;
+    void SyncMaterials(nint fg,long now){
+        if(peekUntil!=0)fg=0;
+        bool explorer=(Surfaces&1)!=0 && DockLayout.Class(fg)=="CabinetWClass";
+        Frost.Tick(fg,now);
+        adapter.Tick(Surfaces!=0?fg:0,now,Surfaces);
+        fileSurface.Tick(FileRepair && !explorer?fg:0,now);
+    }
+    void WatchForeground(bool on){
+        if(!on && focusHook!=0){UnhookWinEvent(focusHook);focusHook=0;}
+        if(!on||focusHook!=0)return;
+        focusHandler??=(_,_,_,_,_,_,_)=>{
+            if(disposed||failed||!connected||focusPending||focusHook==0)return;
+            focusPending=true;
+            keyWindow.Dispatcher.BeginInvoke(DispatcherPriority.Render,new Action(()=>{
+                focusPending=false;
+                if(disposed||failed||focusHook==0)return;
+                try{SyncMaterials(GetForegroundWindow(),Environment.TickCount64);}
+                catch(Exception ex){App.Log("material refresh "+ex.GetType().Name);}
+            }));
+        };
+        focusHook=SetWinEventHook(3,3,0,focusHandler,0,0,0);
+    }
+    void WatchMotion(bool on){
+        if(!on && motionHook!=0){UnhookWinEvent(motionHook);motionHook=0;lastWindow=0;}
+        if(on && motionHook==0){
+            motionHandler??=OnMotion;
+            motionHook=SetWinEventHook(0x16,0x17,0,motionHandler,0,0,2);
+            if(motionHook==0)App.Log("motion events unavailable");
+        }
+    }
+    void OnMotion(nint hook,uint kind,nint h,int obj,int child,uint thread,uint at){
+        if(disposed||!Motion||!ready||hook!=motionHook||peekUntil!=0||h==0||obj!=0||child!=0)return;
+        try{
+            if(GetWindowThreadProcessId(h,out uint pid)==0||!IsWindowVisible(h))return;
+            bool opening=kind==0x17;
+            RECT? box=!opening&&lastWindow==h&&lastPid==pid?lastBox:null;
+            var screen=box is RECT normal?MonitorFromPoint(new POINT{X=(normal.Left+normal.Right)/2,Y=(normal.Top+normal.Bottom)/2},2):MonitorFromWindow(h,2);
+            foreach(var b in bars)if(b.Display.Monitor==screen && b.ExternalMotion(h,opening,box))break;
+        }catch(Exception e){App.Log("motion "+e.GetType().Name);}
+    }
+    public bool MotionAttached=>motionHook!=0;
     bool painting;
     void Frame(object? s,EventArgs args){
         if(painting)return;
@@ -115,7 +180,11 @@ internal sealed class TideDesktop:IDisposable {
         try{
             long now=Environment.TickCount64;
             var fg=GetForegroundWindow();
-            fileSurface.Tick(FileRepair && peekUntil==0?fg:0,now);
+            if(Motion&&fg!=0&&!IsIconic(fg)&&GetWindowRect(fg,out var box)&&box.Left>=-16000&&box.Top>=-16000&&
+                GetWindowThreadProcessId(fg,out var pid)!=0){lastWindow=fg;lastBox=box;lastPid=pid;}
+            SyncMaterials(fg,now);
+            bool cursorOk=GetCursorPos(out var pointer);
+            foreach(var bar in bars)bar.CheckCards(now,pointer,cursorOk,foreground!=fg);
             if(foreground!=fg){
                 foreground=fg;nextHealth=0;nextScan=Math.Min(nextScan,now+115);Animate();
             }
@@ -137,7 +206,7 @@ internal sealed class TideDesktop:IDisposable {
                 foreach(var b in bars)b.Refresh();
             }
             if(!drawing && (signals.WeChatAt>0 && now-signals.WeChatAt<950 || signals.PlayingApp.Length>0 ||
-                GetCursorPos(out var pt)&&bars.Any(b=>b.Near(pt))))Animate();
+                cursorOk&&bars.Any(b=>b.Near(pointer))))Animate();
         }catch(Exception e){Fail(e);}
     }
     async Task Scan(){
@@ -184,7 +253,7 @@ internal sealed class TideDesktop:IDisposable {
         if(disposed)return;disposed=true;
         pulse.Stop();pulse.Tick-=Tick;StopFrame();
         TrayGlass.Close();
-        fileSurface.Dispose();
+        WatchForeground(false);WatchMotion(false);Frost.Dispose();gesture.Dispose();adapter.Dispose();fileSurface.Dispose();
         lease.Dispose();
         UnregisterHotKey(keyWindow.Handle,1806);keyWindow.RemoveHook(Key);keyWindow.Dispose();
         foreach(var b in bars)try{b.Dispose();}catch(Exception e){App.Log("release "+e.Message);}

@@ -45,7 +45,7 @@ internal sealed class FileSurface:IDisposable {
     RECT previous;
     long due;
     uint owner;
-    bool eligible;
+    bool eligible,retry;
     static bool FileWindow(nint h){
         string cls=DockLayout.Class(h);
         if(cls!="CabinetWClass" && cls!="#32770")return false;
@@ -61,21 +61,24 @@ internal sealed class FileSurface:IDisposable {
     public void Tick(nint h,long now){
         if(h!=active){
             Dispose();
-            active=h;eligible=false;due=0;previous=default;
+            active=h;eligible=false;retry=true;due=0;previous=default;
             if(h==0 || GetWindowThreadProcessId(h,out owner)==0)return;
             string c=DockLayout.Class(h);
-            if(c is "CabinetWClass" or "#32770")due=now+220;
-            return;
+            if(c is not ("CabinetWClass" or "#32770") || (c=="#32770" && AppFrost.ProtectedDialog(owner)))return;
+            due=now;
         }
         if(h==0 || (!eligible && due==0))return;
         if(!GetWindowRect(h,out var rect) || !IsWindowVisible(h) || IsIconic(h)){Dispose();return;}
         if(!previous.Equals(rect)){
             if(shade!=null)ShowWindow(shade.Handle,SW_HIDE);
-            previous=rect;due=now+165;return;
+            bool initial=previous.Equals(default(RECT));
+            previous=rect;
+            if(!initial){due=now+60;return;}
         }
         if(due==0 || now<due)return;
         due=0;
         eligible=GetWindowThreadProcessId(h,out var pid)!=0 && pid==owner && h==GetForegroundWindow() && FileWindow(h);
+        if(!eligible && retry){retry=false;due=now+160;}
         if(eligible){
             try{Shade(h);}catch(Exception){Dispose();}
             RedrawWindow(h,0,0,0x0001|0x0004|0x0080|0x0400);

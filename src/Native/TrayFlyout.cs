@@ -17,7 +17,8 @@ internal static class TrayFlyout {
         nint pane=FindWindowW("TopLevelWindowForOverflowXamlIsland",null);
         return pane!=0 && IsWindowVisible(pane) && GetWindowThreadProcessId(pane,out uint id)!=0 && id==owner ? pane:0;
     }
-    static bool Toggle(Desk desk,int center,int top){
+    // null means the pane was closing or a duplicate click was coalesced.
+    static bool? Toggle(Desk desk,int center,int top){
         nint bar=FindWindowW("Shell_TrayWnd",null);
         if(bar==0 || GetWindowThreadProcessId(bar,out uint pid)==0)return false;
         nint bridge=0;
@@ -38,9 +39,9 @@ internal static class TrayFlyout {
             if(!node.TryGetCurrentPattern(InvokePattern.Pattern,out var obj) || obj is not InvokePattern invoke)continue;
             bool closing=Flyout(pid)!=0;
             invoke.Invoke();
-            if(closing)return true;
-            for(int i=0;i<22;i++){
-                Thread.Sleep(22);
+            if(closing)return null;
+            for(int i=0;i<60;i++){
+                if(i>0)Thread.Sleep(8);
                 var hwnd=Flyout(pid);
                 if(hwnd==0 || !GetWindowRect(hwnd,out var r))continue;
                 if(r.Right-r.Left<20||r.Bottom-r.Top<20)continue;
@@ -51,7 +52,16 @@ internal static class TrayFlyout {
                     int y=Math.Max(desk.Top+offset,top-height-offset);
                     if(Flyout(pid)!=hwnd)break;
                     SetWindowPos(hwnd,0,x,y,0,0,SWP_NOACTIVATE|SWP_NOZORDER|1|0x4000);
-                    if(pass==0){Thread.Sleep(130);if(!GetWindowRect(hwnd,out r))break;}
+                    if(pass==0){
+                        // Wait only for actual DPI/position changes; same-DPI opens settle quickly.
+                        for(int step=0;step<8;step++){
+                            if(step>0)Thread.Sleep(4);
+                            if(!GetWindowRect(hwnd,out var next))return false;
+                            r=next;
+                            if(next.Left==x && next.Top==y)break;
+                        }
+                        if(r.Left==x && r.Top==y && r.Right-r.Left==width && r.Bottom-r.Top==height)break;
+                    }
                 }
                 return true;
             }
@@ -59,8 +69,8 @@ internal static class TrayFlyout {
         }
         return false;
     }
-    public static async Task<bool> Show(Desk desk,int center,int top){
-        if(Environment.TickCount64-Interlocked.Read(ref last)<250 || Interlocked.CompareExchange(ref opening,1,0)!=0)return true;
+    public static async Task<bool?> Show(Desk desk,int center,int top){
+        if(Environment.TickCount64-Interlocked.Read(ref last)<250 || Interlocked.CompareExchange(ref opening,1,0)!=0)return null;
         try{
             Interlocked.Exchange(ref last,Environment.TickCount64);
             return await Task.Run(()=>Toggle(desk,center,top));

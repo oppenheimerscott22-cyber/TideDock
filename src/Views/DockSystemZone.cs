@@ -62,7 +62,9 @@ internal sealed class DockSystemZone : IDisposable
             time=t;date=d;day=now.ToString("yyyy年M月d日 dddd",Chinese);changed=true;
         }
         nint hwnd=GetForegroundWindow();
-        uint tid=hwnd==0 ? 0 : GetWindowThreadProcessId(hwnd,out _);
+        uint owner=0;
+        uint tid=hwnd==0 ? 0 : GetWindowThreadProcessId(hwnd,out owner);
+        if(owner==Environment.ProcessId)tid=0;
         if(tid!=0) {
             long hkl=GetKeyboardLayout(tid).ToInt64();
             if(hkl!=0 && hkl!=currentLayout) {
@@ -132,7 +134,7 @@ internal sealed class DockSystemZone : IDisposable
         Part.Input=>(languageName==""?"输入法":languageName)+" · 切换输入法",
         Part.Network=>state.NetworkName+" · 快速设置",
         Part.Volume=>(state.Volume<0?"声音":state.Mute?"已静音":"音量 "+state.Volume+"%")+" · 快速设置",
-        Part.Battery=>$"电量 {battery}% · "+(charging?"正在充电":plugged?"已接电源":"使用电池"),
+        Part.Battery=>$"电量 {battery}% · "+(charging?"正在充电":plugged?"已接电源":"使用电池")+" · 系统设置",
         Part.Clock=>day+" · 通知中心",
         _=>""
     };
@@ -196,17 +198,45 @@ internal sealed class DockSystemZone : IDisposable
         dc.DrawText(f,new Point(cx-f.Width*.5,cy-f.Height*.5));
     }
 
-    public void Click(double localX,double width,bool rightClick) {
+    [DllImport("user32.dll")]static extern int GetKeyboardLayoutList(int count,[Out] nint[] layouts);
+    [DllImport("user32.dll")]static extern bool PostMessageW(nint hwnd,uint message,nint key,nint param);
+    System.Windows.Forms.ContextMenuStrip? languages;
+    void ChooseInput(){
+        var target=GetForegroundWindow();
+        uint tid=GetWindowThreadProcessId(target,out uint owner);
+        if(tid==0 || owner==Environment.ProcessId)return;
+        nint active=GetKeyboardLayout(tid);
+        var layouts=new nint[64];
+        int n=GetKeyboardLayoutList(layouts.Length,layouts);
+        languages?.Dispose();
+        var menu=languages=new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("输入法 · 选择后切换"){Enabled=false});
+        foreach(nint h in layouts.Take(n).Distinct()){
+            string caption;
+            try{caption=CultureInfo.GetCultureInfo((int)((long)h&65535)).DisplayName;}
+            catch(CultureNotFoundException){caption=$"键盘 {(long)h&65535:X4}";}
+            var option=new System.Windows.Forms.ToolStripMenuItem(caption){Checked=h==active,Tag=true};
+            option.Click+=(_,_)=>{
+                if(GetWindowThreadProcessId(target,out uint pid)!=tid || owner!=pid || !IsWindowVisible(target))return;
+                SetForegroundWindow(target);
+                if(GetKeyboardLayout(tid)!=h)PostMessageW(target,0x0050,0,h);
+            };
+            menu.Items.Add(option);
+        }
+        GlassMenu.Show(menu);
+    }
+    public void Click(double localX,double width,bool rightClick,(Native.Desk Screen,int X,int BarY) anchor) {
         var part=Hit(localX,width);
         if(part==null)return;
         if(rightClick){openMenu();return;}
         switch(part){
             case Part.Tray:openTray();break;
-            case Part.Input:Shortcut(0x20);break;
+            case Part.Input:ChooseInput();break;
             case Part.Network:
             case Part.Volume:Shortcut(0x41);break;
-            case Part.Clock:Shortcut(0x4e);break;
+            case Part.Clock:if(!App.Present(2))Shortcut(0x4e);break;
             case Part.Battery:
+                if(App.Present(3,anchor))break;
                 try{Process.Start(new ProcessStartInfo("ms-settings:powersleep"){UseShellExecute=true});}
                 catch{openMenu();}
                 break;
@@ -223,7 +253,13 @@ internal sealed class DockSystemZone : IDisposable
     }
     [DllImport("user32.dll")]static extern uint SendInput(uint n,Key[] data,int size);
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    internal static void NativeNotification(){
+        if(new[]{0x5b,0x5c,0x10,0x11,0x12}.Any(v=>GetAsyncKeyState(v)<0))return;
+        Key K(ushort code,uint flags)=>new(){Type=1,Code=code,Flags=flags};
+        SendInput(4,[K(0x5b,1),K(0x4e,0),K(0x4e,2),K(0x5b,3)],40);
+    }
     internal static void StartMenu(){
+        if(App.Present(1))return;
         if(GetAsyncKeyState(0x5b)<0 || GetAsyncKeyState(0x5c)<0 || GetAsyncKeyState(0x11)<0 || GetAsyncKeyState(0x12)<0)return;
         SendInput(2,[new Key{Type=1,Code=0x5b,Flags=1},new Key{Type=1,Code=0x5b,Flags=3}],40);
     }
@@ -294,5 +330,5 @@ internal sealed class DockSystemZone : IDisposable
         void SetChannelVolumeLevel();void SetChannelVolumeLevelScalar();void GetChannelVolumeLevel();
         void GetChannelVolumeLevelScalar();void SetMute();void GetMute([MarshalAs(UnmanagedType.Bool)]out bool mute);
     }
-    public void Dispose(){disposed=true;labels.Clear();}
+    public void Dispose(){disposed=true;if(languages!=null){GlassMenu.Dismiss(languages);languages.Dispose();}labels.Clear();}
 }

@@ -1,0 +1,381 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using Windows.UI;
+
+namespace TidePanel;
+
+public partial class Program : Application {
+    Window? window;
+    [STAThread]
+    static void Main(string[] args){
+        if(!args.Contains("--dock")){
+            string exe=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","TideDock.exe"));
+            if(File.Exists(exe))Process.Start(exe,"--settings");
+            return;
+        }
+        AppDomain.CurrentDomain.UnhandledException+=(_,e)=>Log((Exception)e.ExceptionObject);
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        Application.Start(_=>{
+            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+            try{new Program();}catch(Exception ex){Log(ex);Environment.Exit(2);}
+        });
+    }
+    public Program(){
+        InitializeComponent();
+        UnhandledException+=(_,e)=>Log(e.Exception);
+    }
+    internal static void Log(Exception ex){
+        try{var dir=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","data"));Directory.CreateDirectory(dir);File.AppendAllText(Path.Combine(dir,"settings-error.log"),ex+"\n");}catch{}
+    }
+    protected override void OnLaunched(LaunchActivatedEventArgs args){
+        try{window=new Panel();window.Activate();}
+        catch(Exception ex){Log(ex);Environment.Exit(1);}
+    }
+}
+
+sealed partial class Panel : Window {
+    readonly NavigationView nav=new(){
+        PaneDisplayMode=NavigationViewPaneDisplayMode.Left,OpenPaneLength=218,
+        IsSettingsVisible=false,IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,
+        IsPaneToggleButtonVisible=false,IsPaneOpen=true,AlwaysShowHeader=false
+    };
+    readonly StackPanel page=new(){Spacing=9,MaxWidth=880,HorizontalAlignment=HorizontalAlignment.Stretch};
+    readonly ScrollViewer scroll=new(){HorizontalScrollMode=ScrollMode.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+    readonly Dictionary<string,ToggleSwitch> toggles=new();
+    readonly Dictionary<string,Slider> sliders=new();
+    readonly Dictionary<string,bool> states=new();
+    readonly Dictionary<string,string> counts=new();
+    readonly Dictionary<string,TextBlock> origins=new();
+    int blocked;
+    static int SurfaceKey(string name)=>name switch{"资源管理器"=>1,"开始与搜索"=>2,"通知与日历"=>4,"Windows 设置"=>8,_=>0};
+    readonly TextBlock status=Text("",13),saved=Text("正在连接潮汐坞…",12),heading=Text("",27),sub=Text("",14);
+    readonly Button pause=new(){HorizontalAlignment=HorizontalAlignment.Stretch};
+    readonly StreamWriter writer=new(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
+    readonly StreamReader reader=new(Console.OpenStandardInput(),Encoding.UTF8);
+    static readonly string[] titles=["常规设置","任务栏交互","多屏与联动","玻璃与兼容","桌面与系统","维护与恢复"];
+    static readonly string[] intros=["关闭设置后，潮汐坞仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐坞自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐坞 2.7.0   ·   WinUI 3   ·   Windows 11 x64   ·   MIT"];
+    TextBlock? summary;
+    Button? strip;
+    int seq,zoom=20,delay=335;
+    bool syncing,closed;
+    string overview="";
+    static TextBlock Text(string s,double pt)=>new(){Text=s,FontSize=pt,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
+    static FontIcon Glyph(string code,int pt=17)=>new(){Glyph=code,FontSize=pt};
+    static Brush Resource(string name)=>(Brush)Application.Current.Resources[name];
+    static void Name(DependencyObject o,string title)=>AutomationProperties.SetName(o,title);
+    public Panel(){
+        Title="潮汐坞 · 设置中心";
+        SystemBackdrop=new MicaBackdrop();
+        var area=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
+        var scale=GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this))/96.0;
+        var w=Math.Min((int)(970*scale),area.Width-24);var h=Math.Min((int)(690*scale),area.Height-28);
+        AppWindow.MoveAndResize(new RectInt32(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h));
+        if(AppWindow.Presenter is OverlappedPresenter p){
+            p.PreferredMinimumWidth=Math.Min(w,(int)(720*scale));
+            p.PreferredMinimumHeight=Math.Min(h,(int)(490*scale));
+        }
+        var brand=new StackPanel{Orientation=Orientation.Horizontal,Spacing=11,Margin=new Thickness(18,20,12,23)};
+        var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,".."));
+        string logoPath=Path.Combine(root,"TideDock.png");
+        string iconPath=Path.Combine(root,"TideDock.ico");
+        if(File.Exists(iconPath))AppWindow.SetIcon(iconPath);
+        if(File.Exists(logoPath)){
+            var logo=new Image{Width=36,Height=36,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(logoPath))};
+            brand.Children.Add(logo);
+        }
+        var title=Text("潮汐坞",20);title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;brand.Children.Add(title);
+        var version=Text("2.3",12);version.Opacity=.68;brand.Children.Add(version);
+        nav.PaneHeader=brand;
+        string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F"];
+        for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
+        var foot=new StackPanel{Spacing=12,Margin=new Thickness(16,12,16,19)};
+        pause.Click+=(_,_)=>Send("pause");foot.Children.Add(status);foot.Children.Add(pause);nav.PaneFooter=foot;
+        var body=new Grid{Padding=new Thickness(29,22,16,16),RowSpacing=12};
+        body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        var top=new StackPanel{Spacing=5,Margin=new Thickness(0,0,12,6)};
+        heading.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+        sub.Opacity=.75;top.Children.Add(heading);top.Children.Add(sub);body.Children.Add(top);
+        page.Margin=new Thickness(0,0,14,0);scroll.Content=page;Grid.SetRow(scroll,1);body.Children.Add(scroll);
+        var bottom=new Grid{Margin=new Thickness(0,0,13,0)};
+        bottom.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        bottom.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        var hot=Text("Ctrl + Alt + F10   暂停接管",12);hot.Opacity=.66;Grid.SetColumn(hot,1);
+        bottom.Children.Add(saved);bottom.Children.Add(hot);Grid.SetRow(bottom,2);body.Children.Add(bottom);
+        nav.Content=body;
+        nav.SelectionChanged+=(_,e)=>{if(e.SelectedItem is NavigationViewItem it)Build((int)it.Tag);};
+        // Let Windows own caption hit-testing; only the title strip is draggable.
+        var shell=new Grid();
+        shell.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        shell.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        if(AppWindowTitleBar.IsCustomizationSupported()){
+            ExtendsContentIntoTitleBar=true;
+            var drag=new Grid{Height=34,Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent)};
+            var caption=Text("潮汐坞  ·  设置中心",12);
+            caption.Margin=new Thickness(19,0,150,0);caption.Opacity=.75;
+            drag.Children.Add(caption);shell.Children.Add(drag);SetTitleBar(drag);
+            void Colors(){
+                var t=AppWindow.TitleBar;
+                t.ButtonBackgroundColor=Microsoft.UI.Colors.Transparent;
+                t.ButtonInactiveBackgroundColor=Microsoft.UI.Colors.Transparent;
+                t.ButtonForegroundColor=shell.ActualTheme==ElementTheme.Dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black;
+                t.ButtonInactiveForegroundColor=Microsoft.UI.Colors.Gray;
+            }
+            shell.ActualThemeChanged+=(_,_)=>Colors();
+            shell.Loaded+=(_,_)=>Colors();
+        }
+        Grid.SetRow(nav,1);shell.Children.Add(nav);
+        Content=shell;nav.IsEnabled=false;
+        uint noBorder=0xFFFFFFFE;
+        DwmSetWindowAttribute(WinRT.Interop.WindowNative.GetWindowHandle(this),34,ref noBorder,4);
+        nav.SelectedItem=nav.MenuItems[0];Build(0);
+        Closed+=(_,_)=>{closed=true;writer.Dispose();};
+        var queue=DispatcherQueue;
+        _=Task.Run(async ()=>{
+            try{
+                while(await reader.ReadLineAsync() is string line){
+                    var frame=JsonSerializer.Deserialize<JsonElement>(line);
+                    if(!queue.TryEnqueue(()=>{if(!closed)try{Receive(frame);}catch(Exception ex){Program.Log(ex);Environment.Exit(3);}}))return;
+                }
+            }catch(IOException){}
+            finally{queue.TryEnqueue(()=>{if(!closed)Close();});}
+        });
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetDpiForWindow(nint hwnd);
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(nint hwnd,int key,ref uint value,int size);
+    void Send(string op,string name="",object? value=null){
+        if(syncing||closed)return;
+        try{writer.WriteLine(JsonSerializer.Serialize(new{id=++seq,op,name,value}));}
+        catch(IOException){Close();}
+    }
+    void Receive(JsonElement m){
+        if(m.GetProperty("activate").GetBoolean()){
+            if(AppWindow.Presenter is OverlappedPresenter p&&p.State==OverlappedPresenterState.Minimized)p.Restore();
+            Activate();
+        }
+        if(m.GetProperty("acknowledged").GetInt32()<seq)return;
+        nav.IsEnabled=true;
+        bool paused=m.GetProperty("paused").GetBoolean();
+        int monitors=m.GetProperty("monitors").GetInt32();
+        status.Text=paused?"已暂停 · 系统任务栏":monitors==0?"正在连接显示器":$"运行中    /    {monitors} 台显示器";
+        pause.Content=paused?"恢复运行":"暂停接管";
+        overview=paused?"正在使用 Windows 任务栏":$"{monitors} 台显示器    ·    {m.GetProperty("slots").GetInt32()} 个应用位    ·    {m.GetProperty("groups").GetInt32()} 个窗口组";
+        saved.Text=m.GetProperty("notice").GetString()??"";
+        saved.Foreground=Resource(m.GetProperty("noticeError").GetBoolean()?"SystemFillColorCriticalBrush":"AccentTextFillColorPrimaryBrush");
+        foreach(var pair in m.GetProperty("switches").EnumerateObject())states[pair.Name]=pair.Value.GetBoolean();
+        if(m.TryGetProperty("excluded",out var list)){
+            var next=list.EnumerateArray().Select(x=>x.GetString()??"").ToArray();
+            if(!excluded.SequenceEqual(next)){excluded=next;DrawExclusions();}
+        }
+        if(m.TryGetProperty("blocked",out var mask))blocked=mask.GetInt32();
+        if(m.TryGetProperty("shell",out var values)){
+            counts.Clear();
+            foreach(var p in values.EnumerateObject())counts[p.Name]=p.Value.GetString()??"";
+        }
+        zoom=m.GetProperty("zoom").GetInt32();delay=m.GetProperty("delay").GetInt32();
+        Sync();
+    }
+    void Sync(){
+        syncing=true;
+        try{
+            if(summary!=null)summary.Text=overview;
+            if(strip!=null)strip.IsEnabled=pause.Content as string=="暂停接管";
+            foreach(var (key,t) in toggles){
+                bool locked=(blocked&SurfaceKey(key))!=0;
+                t.IsOn=!locked && states.GetValueOrDefault(key);
+                t.IsEnabled=!locked;
+                if(origins.TryGetValue(key,out var info)){
+                    var owner=locked?(counts.Count>0?"暂不可用":"配置待核对"):t.IsOn?"背景已开启":"背景未开启";
+                    info.Text=counts.TryGetValue(key,out var stat)?owner+"    /    "+stat:owner;
+                }
+            }
+            foreach(var (key,s) in sliders){
+                s.IsEnabled=states.GetValueOrDefault(key=="zoom"?"独立图标放大":"窗口星群");
+                s.Value=key=="zoom"?zoom:delay;
+            }
+        }finally{syncing=false;}
+    }
+    Button ActionButton(string title,string op){
+        var b=new Button{Content=title,MinWidth=103,VerticalAlignment=VerticalAlignment.Center};
+        b.Click+=(_,_)=>Send(op);return b;
+    }
+    void Card(string icon,string title,string desc,FrameworkElement input,UIElement? lower=null){
+        var grid=new Grid{ColumnSpacing=17};
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        grid.Children.Add(Glyph(icon,19));
+        var labels=new StackPanel{Spacing=3,VerticalAlignment=VerticalAlignment.Center};
+        labels.Children.Add(Text(title,15));var explain=Text(desc,12.5);explain.Opacity=.72;labels.Children.Add(explain);
+        Grid.SetColumn(labels,1);grid.Children.Add(labels);
+        Grid.SetColumn(input,2);grid.Children.Add(input);
+        var stack=new StackPanel{Spacing=7};stack.Children.Add(grid);
+        if(lower!=null)stack.Children.Add(lower);
+        page.Children.Add(new Border{Padding=new Thickness(18,15,17,15),Background=Resource("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush=Resource("CardStrokeColorDefaultBrush"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Child=stack});
+    }
+    void Option(string icon,string name,string desc,string? title=null,string? param=null){
+        var t=new ToggleSwitch{IsOn=states.GetValueOrDefault(name),VerticalAlignment=VerticalAlignment.Center,MinWidth=0,OffContent="关",OnContent="开"};
+        Name(t,title??name);
+        t.Toggled+=(_,_)=>{if(!syncing){states[name]=t.IsOn;Send("set",name,t.IsOn);}};
+        toggles.Add(name,t);
+        Grid? line=null;
+        if(param!=null){
+            bool z=param=="zoom";
+            var s=new Slider{Minimum=z?5:150,Maximum=z?35:900,StepFrequency=5,SmallChange=5,LargeChange=z?5:50,Value=z?zoom:delay};
+            Name(s,z?"最大放大比例":"预览等待时间");
+            var value=Text("",14);value.Foreground=Resource("AccentTextFillColorPrimaryBrush");
+            value.MinWidth=80;value.TextAlignment=TextAlignment.Right;
+            void Update()=>value.Text=z?$"{s.Value:0} %":$"{s.Value:0} 毫秒";
+            Update();
+            s.ValueChanged+=(_,_)=>{
+                Update();if(syncing)return;
+                if(z)zoom=(int)s.Value;else delay=(int)s.Value;
+                Send(param,value:(int)s.Value);
+            };
+            sliders.Add(param,s);
+            line=new Grid{Margin=new Thickness(35,0,0,0),ColumnSpacing=10};
+            line.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            line.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            Grid.SetColumn(value,1);line.Children.Add(s);line.Children.Add(value);
+        }
+        if(SurfaceKey(name)!=0){
+            var info=Text("",12);
+            info.Margin=new Thickness(36,0,0,1);info.Foreground=Resource("AccentTextFillColorPrimaryBrush");
+            origins[name]=info;
+            Card(icon,title??name,desc,t,info);
+        }else Card(icon,title??name,desc,t,line);
+    }
+    void Overview(){
+        var stack=new StackPanel{Spacing=8};
+        var label=Text("T I D E D O C K     /     WINDOWS 11",11);
+        label.Foreground=new SolidColorBrush(Color.FromArgb(255,161,236,233));stack.Children.Add(label);
+        summary=Text(overview,20);summary.Foreground=new SolidColorBrush(Microsoft.UI.Colors.White);stack.Children.Add(summary);
+        var dock=new StackPanel{Orientation=Orientation.Horizontal,Spacing=20};
+        foreach(char c in "\uE80F\uE8B7\uE774\uE8A5\uE8D6\uE713"){
+            var g=Glyph(c.ToString(),16);g.Foreground=new SolidColorBrush(Microsoft.UI.Colors.White);dock.Children.Add(g);
+        }
+        stack.Children.Add(new Border{Child=dock,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(18,11,18,11),
+            Margin=new Thickness(0,7,0,0),CornerRadius=new CornerRadius(24),Background=new SolidColorBrush(Color.FromArgb(90,9,20,29)),
+            BorderThickness=new Thickness(1),BorderBrush=new SolidColorBrush(Color.FromArgb(76,214,255,255))});
+        var bg=new LinearGradientBrush{StartPoint=new Windows.Foundation.Point(0,0),EndPoint=new Windows.Foundation.Point(1,0.5)};
+        bg.GradientStops.Add(new GradientStop{Color=Color.FromArgb(255,30,87,97),Offset=0});
+        bg.GradientStops.Add(new GradientStop{Color=Color.FromArgb(255,28,39,61),Offset=1});
+        page.Children.Add(new Border{Background=bg,Padding=new Thickness(22,19,18,20),CornerRadius=new CornerRadius(12),Margin=new Thickness(0,0,0,4),Child=stack});
+    }
+    string[] excluded=[];
+    StackPanel? rows;
+    Button? manager;
+    void DrawExclusions(){
+        if(rows==null || manager==null)return;
+        manager.Content=$"管理 ({excluded.Length})";
+        rows.Children.Clear();
+        if(excluded.Length==0)rows.Children.Add(Text("暂无自定义排除项",13));
+        foreach(string name in excluded){
+            var line=new Grid{ColumnSpacing=8};
+            line.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            line.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            var remove=new Button{Content="移除"};Name(remove,"移除 "+name);
+            remove.Click+=(_,_)=>Send("include",name);
+            Grid.SetColumn(remove,1);line.Children.Add(Text(name,14));line.Children.Add(remove);rows.Children.Add(line);
+        }
+    }
+    void Exclusions(){
+        var body=new StackPanel{Spacing=9,Visibility=Visibility.Collapsed};
+        manager=new Button{MinWidth=103};
+        Name(manager,"管理应用排除名单");
+        manager.Click+=(_,_)=>body.Visibility=body.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+        body.Children.Add(Text("文档保护：WPS、Office 仅在标题区背后绘制，不改纸张和文字。标准对话框保持原样。",13));
+        var tools=new Grid{ColumnSpacing=6};
+        tools.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        tools.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        tools.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        var entry=new TextBox{PlaceholderText="程序名，如 example.exe",MaxLength=512};
+        Name(entry,"排除程序名");
+        var add=new Button{Content="添加"};var choose=new Button{Content="选择 EXE"};
+        void Exclude(string file){
+            string exe=Path.GetFileName(file.Trim().Trim('"'));
+            if(exe.Length<5 || exe.Length>255 || !exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) ||
+                exe.IndexOfAny(Path.GetInvalidFileNameChars())>=0){saved.Text="请输入有效的 .exe 程序名";return;}
+            Send("exclude",exe);entry.Text="";
+        }
+        add.Click+=(_,_)=>Exclude(entry.Text);
+        entry.KeyDown+=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Enter){e.Handled=true;Exclude(entry.Text);}};
+        choose.Click+=async (_,_)=>{
+            choose.IsEnabled=false;
+            try{
+                var picker=new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));
+                picker.FileTypeFilter.Add(".exe");
+                var file=await picker.PickSingleFileAsync();
+                if(!closed && file!=null)Exclude(file.Name);
+            }catch{if(!closed)saved.Text="选择器不可用，请直接输入程序名";}
+            finally{if(!closed)choose.IsEnabled=true;}
+        };
+        Grid.SetColumn(add,1);Grid.SetColumn(choose,2);
+        tools.Children.Add(entry);tools.Children.Add(add);tools.Children.Add(choose);
+        body.Children.Add(tools);rows=new StackPanel{Spacing=6};body.Children.Add(rows);
+        Card("\uE71D","应用排除名单","按程序名匹配，优先于全局和逐应用设置。右键坞中的应用可单独开关毛玻璃。",manager,body);
+        DrawExclusions();
+    }
+    void Build(int i){
+        rows=null;manager=null;
+        page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
+        heading.Text=titles[i];sub.Text=intros[i];
+        switch(i){
+        case 0:
+            Overview();
+            Option("\uE7E8","登录时启动","登录 Windows 时在后台启动，不弹出设置。");
+            Option("\uE7F4","副屏自适应","每块屏幕单独排布，只显示本屏运行窗口。");
+            Option("\uE91B","托盘玻璃","为隐藏图标面板加上玻璃背景。");
+            break;
+        case 1:
+            Option("\uE71E","独立图标放大","鼠标接近图标时的最大放大比例。","悬停放大","zoom");
+            Option("\uE8B9","窗口星群","指针停留多久后显示运行中的窗口。","窗口预览","delay");
+            Option("\uE962","液态焦点","让高亮轮廓随指针在相邻图标间移动。");
+            Card("\uE777","恢复交互参数","仅将放大比例和等待时间恢复为 20% 和 335 毫秒。",ActionButton("恢复默认","reset"));
+            break;
+        case 2:
+            Option("\uE7F4","副屏自适应","启用时按屏幕分配运行窗口，关闭时各屏展示相同的窗口列表。");
+            Option("\uE71B","应用状态联动","在图标上显示播放、消息和任务活动提示。");
+            Option("\uE945","本地智能体状态读取","读取本机 Codex、Claude Code、WorkBuddy 会话日志及可用的 Antigravity 标签，判断任务是否活跃。");
+            break;
+        case 3:
+            Option("\uE91B","托盘玻璃","隐藏图标错位或点击异常时可关闭，不影响底部胶囊。");
+            Option("\uE8B7","文件窗口对比度修复","为资源管理器、打开和另存为对话框触发重绘，在深色模式下添加暗衬。");
+            Option("\uE790","全局应用毛玻璃","默认关闭。右键坞中图标可单独开启。自绘窗口优先用系统材质，分层窗口在背后模糊。文档正文和不透明区域保持原样。");
+            Exclusions();
+            Option("\uE8EF","弹出与收拢动效","最小化时向图标收拢，还原时平滑弹出。跟随系统动画开关。");
+            break;
+        case 4:
+            Card("\uE8B7","文件","坞中左键打开文件面板，Shift + 单击切换原生窗口。",ActionButton("打开","files"));
+            Card("\uE80F","开始","搜索应用、打开最近使用的程序。",ActionButton("打开","start"));
+            Card("\uE7E7","通知与日历面板","媒体、日历和快捷设置，Win + N 查看原生通知。",ActionButton("打开","notifications"));
+            Card("\uE713","系统设置面板","分类浏览，具体设置由 Windows 打开。",ActionButton("打开","system"));
+            Option("\uECA5","双击桌面空白处","双击空白处隐藏或显示图标，双击文件仍由系统打开。");
+            Option("\uE8B7","资源管理器","原生亚克力，仅处理文件夹窗口，不改打开和另存为对话框。");
+            Option("\uE80F","开始与搜索","独立面板玻璃 · 模糊 25，圆角 15。悬停和按下样式由原控件提供。");
+            Option("\uE7E7","通知与日历","通知、日历、媒体分区绘制，保留面板间隙。");
+            Option("\uE713","Windows 设置","内容区按浅色和深色切换底色与边线，不改导航布局。");
+            break;
+        case 5:
+            strip=ActionButton("切换 8 秒","strip");
+            Card("\uE7C4","临时使用系统任务栏","8 秒后自动返回潮汐坞。",strip);
+            Card("\uECA5","桌面图标","切换 Windows 桌面图标的显示与隐藏，不删除文件。",ActionButton("切换显隐","icons"));
+            Card("\uE7E8","退出并恢复 Windows 任务栏","本次退出不改变登录启动设置。",ActionButton("退出潮汐坞","quit"));
+            break;
+        }
+        Sync();scroll.ChangeView(null,0,null,true);
+    }
+}

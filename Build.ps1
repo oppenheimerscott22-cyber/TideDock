@@ -1,18 +1,20 @@
-param([switch]$GlassOnly)
+#requires -Version 7.6
+param([switch]$Setup,[switch]$Test)
 $ErrorActionPreference='Stop'
-$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-$install=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if(!$install){throw 'Install the Visual Studio C++ tools and the Windows SDK first.'}
-$here=$PSScriptRoot
-& (Join-Path $install 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-Push-Location $here
-try {
-    New-Item -Type Directory -Path '.\out' -Force | Out-Null
-    $options=@('/nologo','/std:c++20','/O2','/MT','/EHsc','/utf-8','/DUNICODE','/D_UNICODE','/permissive-','/guard:cf')
-    & cl @options /LD TideGlass.cpp /Foout\TideGlass.obj /Feout\TideGlass.dll windowsapp.lib d2d1.lib dwmapi.lib CoreMessaging.lib /link /IMPLIB:out\TideGlass.lib /guard:cf
-    if($LASTEXITCODE){throw "Glass build failed: $LASTEXITCODE"}
-    if(!$GlassOnly){
-        & cl @options TideGuard.cpp /Foout\TideGuard.obj /Feout\TideGuard.exe user32.lib /link /SUBSYSTEM:WINDOWS /guard:cf
-        if($LASTEXITCODE){throw "Guard build failed: $LASTEXITCODE"}
+Set-Location $PSScriptRoot
+& .\src\Native\Build.ps1
+foreach($project in 'src\TideDock.csproj','src\Settings\TideDock.Settings.csproj'){
+    $dest=if($project -match 'Settings'){'app\Settings'}else{'app'}
+    dotnet publish $project -c Release -r win-x64 --self-contained true -p:DebugType=None -o $dest
+    if($LASTEXITCODE){throw "Failed to build $project"}
+}
+if($Test){
+    foreach($script in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1){
+        pwsh -NoProfile -STA -File $script.FullName
+        if($LASTEXITCODE){throw $script.Name}
     }
-} finally {Pop-Location}
+}
+if($Setup){
+    & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "$PSScriptRoot\TideDock.iss"
+    if($LASTEXITCODE){throw 'ISCC failed'}
+}

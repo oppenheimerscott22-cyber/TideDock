@@ -15,9 +15,11 @@ namespace TideDock.Views;
 
 // A composited backdrop independent of the WPF ink. All coordinates passed to
 // Place are physical; the same host-backdrop shader is used by the taskbar.
-internal sealed class GlassPane(float blur=5,float? rim=null):IDisposable {
+internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,uint tint=0,bool shell=false):IDisposable {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
+    [DllImport("TideGlass.dll")]static extern int GlassShell(nint hwnd,int w,int h,float scale,float blur,out nint result);
+    [DllImport("TideGlass.dll")]static extern int GlassTint(nint glass,uint argb);
     [DllImport("TideGlass.dll")]static extern int GlassCard(nint window,int w,int h,float scale,float blur,float rim,out nint result);
     [DllImport("TideGlass.dll")]static extern int GlassFrame(nint glass,int w,int h,float scale,float radius);
     [DllImport("TideGlass.dll")]static extern void GlassClose(nint glass);
@@ -29,9 +31,10 @@ internal sealed class GlassPane(float blur=5,float? rim=null):IDisposable {
         if(failed||w<8||h<8||foreground==0)return false;
         try{
             if(back==0){
-                back=CreateWindowExW(0x082000A8,"STATIC","TideDock · Card glass",0x80000000,x,y,w,h,0,0,0,0);
+                back=CreateWindowExW(topmost?0x082000A8u:0x082000A0u,"STATIC","TideDock · Card glass",0x80000000,x,y,w,h,0,0,0,0);
                 if(back==0)throw new IOException("popup backdrop host");
-                Marshal.ThrowExceptionForHR(GlassCard(back,w,h,(float)scale,blur,rim??blur,out glass));
+                Marshal.ThrowExceptionForHR(shell?GlassShell(back,w,h,(float)scale,blur,out glass):GlassCard(back,w,h,(float)scale,blur,rim??blur,out glass));
+                if(tint!=0)Marshal.ThrowExceptionForHR(GlassTint(glass,tint));
             }
             if(w!=oldWidth || h!=oldHeight || scale!=oldScale || radius!=oldRadius){
                 Marshal.ThrowExceptionForHR(GlassFrame(glass,w,h,(float)scale,(float)radius));
@@ -123,9 +126,9 @@ internal sealed class CardWindow:Window {
         Left=x/s;Top=y/s;
         if(!placed){new WindowInteropHelper(this).EnsureHandle();placed=true;}
         SetWindowPos(handle,-1,x,y,width,height,SWP_NOACTIVATE);
+        if(!pane.Place(handle,x,y,width,height,s,s*corner))card.Background=CardSkin.Flat;
         if(!IsVisible)Show();
         SetWindowPos(handle,-1,x,y,width,height,SWP_NOACTIVATE|0x40);
-        if(!pane.Place(handle,x,y,width,height,s,s*corner))card.Background=CardSkin.Flat;
         if(input)Activate();
     }
 }
@@ -223,7 +226,9 @@ internal static class GlassMenu {
             row.MouseLeave+=(_,_)=>{if(selected==slot)Highlight(-1);};
             row.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;Run(item);};
         }
+        bool keyboard=false;
         window.PreviewKeyDown+=(_,e)=>{
+            keyboard=true;
             if(e.Key==Key.Escape){e.Handled=true;Dismiss();return;}
             if(rows.Count==0)return;
             if(e.Key is Key.Up or Key.Down or Key.Home or Key.End){
@@ -242,10 +247,21 @@ internal static class GlassMenu {
         // A notification-area click can leave the OS in the foreground.
         // If focus was denied, dismiss on the next outside click as well.
         var guard=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
+        long outside=0;
+        bool entered=false;
+        var previous=point;
         guard.Tick+=(_,_)=>{
             if(window!=active){guard.Stop();return;}
-            if(!window.IsMouseOver && (Forms.Control.MouseButtons!=Forms.MouseButtons.None||
-                (Keyboard.IsKeyDown(Key.Escape))))Dismiss();
+            var pt=Forms.Cursor.Position;
+            bool inside=GetWindowRect(new WindowInteropHelper(window).Handle,out var r)
+                && pt.X>=r.Left && pt.X<r.Right && pt.Y>=r.Top && pt.Y<r.Bottom;
+            if(previous!=pt){keyboard=false;previous=pt;}
+            if(inside){outside=0;entered=true;}
+            else if(outside==0)outside=Environment.TickCount64;
+            if(Keyboard.IsKeyDown(Key.Escape) || !inside &&
+               (Forms.Control.MouseButtons!=Forms.MouseButtons.None ||
+                (!keyboard && Environment.TickCount64-outside>(entered?550:2200)) ||
+                (!window.IsActive && Environment.TickCount64-outside>950)))Dismiss();
         };
         window.Closed+=(_,_)=>guard.Stop();guard.Start();
     }

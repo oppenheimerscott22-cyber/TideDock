@@ -61,7 +61,7 @@ struct Glass {
     Compositor compositor{nullptr};
     Desktop::DesktopWindowTarget target{nullptr};
     ContainerVisual base{nullptr};
-    SpriteVisual main{nullptr},edge{nullptr};
+    SpriteVisual main{nullptr},edge{nullptr},wash{nullptr};
     CompositionRoundedRectangleGeometry whole{nullptr},inside{nullptr};
     SpriteVisual pane(float blur,float saturation,CompositionRoundedRectangleGeometry& shape){
         auto c=compositor;
@@ -86,9 +86,10 @@ struct Glass {
             geom.Size({w-margin*2,h-margin*2});geom.CornerRadius({r,r});
         };
         place(edge,whole,0);
-        place(main,inside,3.f*scale);
+        if(main)place(main,inside,3.f*scale);
+        if(wash)wash.Size({w,h});
     }
-    void init(HWND hwnd,int w,int h,float scale,float blur=3.f,float border=25.f,float saturation=1.2f){
+    void init(HWND hwnd,int w,int h,float scale,float blur=3.f,float border=25.f,float saturation=1.2f,bool single=false){
         if(!ws::DispatcherQueue::GetForCurrentThread()){
             DispatcherQueueOptions opts{sizeof(DispatcherQueueOptions),DQTYPE_THREAD_CURRENT,DQTAT_COM_STA};
             check_hresult(CreateDispatcherQueueController(opts,reinterpret_cast<ABI::Windows::System::IDispatcherQueueController**>(put_abi(queue))));
@@ -98,10 +99,20 @@ struct Glass {
         auto desktop=compositor.as<ABI::Windows::UI::Composition::Desktop::ICompositorDesktopInterop>();
         check_hresult(desktop->CreateDesktopWindowTarget(hwnd,TRUE,reinterpret_cast<ABI::Windows::UI::Composition::Desktop::IDesktopWindowTarget**>(put_abi(target))));
         base=compositor.CreateContainerVisual();
-        edge=pane(border*scale,1.f,whole);
-        main=pane(blur*scale,saturation,inside);
+        edge=pane(single?blur:border*scale,1.f,whole);
+        if(!single)main=pane(blur*scale,saturation,inside);
         resize(w,h,scale);
         target.Root(base);
+    }
+    void tint(unsigned argb){
+        if(!wash){
+            wash=compositor.CreateSpriteVisual();
+            wash.Size(base.Size());
+            wash.Clip(compositor.CreateGeometricClip(whole));
+            base.Children().InsertAtTop(wash);
+        }
+        wash.Brush(compositor.CreateColorBrush(winrt::Windows::UI::Color{
+            BYTE(argb>>24),BYTE(argb>>16),BYTE(argb>>8),BYTE(argb)}));
     }
     ~Glass(){
         try{if(target){target.Root(nullptr);target.Close();}}catch(...){}
@@ -122,6 +133,19 @@ extern "C" __declspec(dllexport) HRESULT GlassCard(HWND hwnd,int w,int h,float s
         p->init(hwnd,w,h,scale,blur,edge,1.f);
         *result=p.release();return S_OK;
     }catch(...){return to_hresult();}
+}
+extern "C" __declspec(dllexport) HRESULT GlassShell(HWND hwnd,int w,int h,float scale,float blur,Glass** result) noexcept {
+    if(!result || !(blur>0.f && blur<=60.f))return E_INVALIDARG;
+    *result=nullptr;
+    try{
+        auto p=std::make_unique<Glass>();
+        p->init(hwnd,w,h,scale,blur,blur,1.f,true);
+        *result=p.release();return S_OK;
+    }catch(...){return to_hresult();}
+}
+extern "C" __declspec(dllexport) HRESULT GlassTint(Glass* p,unsigned argb) noexcept {
+    if(!p)return E_INVALIDARG;
+    try{p->tint(argb);return S_OK;}catch(...){return to_hresult();}
 }
 extern "C" __declspec(dllexport) HRESULT GlassResize(Glass* p,int w,int h,float scale) noexcept {
     try{p->resize(w,h,scale);return S_OK;}catch(...){return to_hresult();}

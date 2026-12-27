@@ -1,0 +1,427 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using TideDock.Services;
+using TideDock.Native;
+using TideDock.Views;
+using Forms=System.Windows.Forms;
+using Gdi=System.Drawing;
+
+namespace TideDock;
+
+internal sealed class App : Application {
+    const string Single=@"Local\TideDock.2026";
+    const string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    static readonly string Home=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","data"));
+    static readonly string Config=Path.Combine(Home,"settings.json");
+    System.Diagnostics.Process? panel;
+    readonly Dictionary<string,(Forms.ToolStripMenuItem Item, Action<bool> Set)> switches=new();
+    internal sealed class Settings {
+        public int ZoomPercent {get;set;}=20;
+        public int PreviewDelay {get;set;}=335;
+        public void Normalize(){
+            ZoomPercent=Math.Clamp(ZoomPercent,5,35);
+            PreviewDelay=Math.Clamp(PreviewDelay,150,900);
+        }
+        public bool Focus {get;set;}=true;
+        public bool Lens {get;set;}=true;
+        public bool Windows {get;set;}=true;
+        public bool Links {get;set;}=true;
+        public bool Adaptive {get;set;}=true;
+        public bool FileRepair {get;set;}=false;
+        public bool ShellGlass {get;set;}
+        public bool DesktopDoubleClick {get;set;}
+        public bool ExplorerSurface {get;set;}
+        public bool StartSurface {get;set;}
+        public bool NoticeSurface {get;set;}
+        public bool SettingsSurface {get;set;}
+        public bool Motion {get;set;}=true;
+        public string[] FrostApps {get;set;}=[];
+        public bool GlobalFrost {get;set;}
+        public string[] FrostExcluded {get;set;}=[];
+        public bool AgentFeed {get;set;}
+        public bool TrayMaterial {get;set;}=true;
+    }
+    Settings prefs=new();
+    Forms.NotifyIcon? tray;
+    Forms.ContextMenuStrip menu=new();
+    Action? prepareMenu;
+    Gdi.Icon? icon;
+    readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
+    readonly List<(EventWaitHandle Signal, RegisteredWaitHandle Reg)> commands=new();
+    CancellationTokenSource? running;
+    TideDesktop? dock;
+    AgentSample[] others=[];
+    bool codex,agy;
+    string state="";
+    public static void Log(string s){
+        try{
+            Directory.CreateDirectory(Home);
+            var p=Path.Combine(Home,"dock.log");
+            if(new FileInfo(p) is {Exists:true,Length:>98304})File.WriteAllText(p,"");
+            File.AppendAllText(p,$"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {s}\r\n");
+        }catch{}
+    }
+    [STAThread]
+    public static void Main(string[] args){
+        string cmd=args.FirstOrDefault()??"";
+        using var singleton=new Mutex(true,Single,out bool first);
+        if(!first || cmd is "--quit" or "--pause" or "--resume" or "--tray"){
+            if(EventWaitHandle.TryOpenExisting(Single+(Array.IndexOf(PageArgs,cmd)>=0?cmd:(cmd switch{"--quit"=>".exit","--pause"=>".pause","--resume"=>".resume","--tray"=>".tray","--strip"=>".strip",_=>".menu"})),out var ev)){
+                using(ev)ev.Set();
+            }
+            return;
+        }
+        try{new App{ShutdownMode=ShutdownMode.OnExplicitShutdown}.Run();}
+        catch(Exception e){Log("startup "+e.GetType().Name);}
+        finally{singleton.ReleaseMutex();}
+    }
+    static Gdi.Icon Logo(){
+        try{return new Gdi.Icon(Path.Combine(AppContext.BaseDirectory,"TideDock.ico"),32,32);}
+        catch{return Gdi.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??(Gdi.Icon)Gdi.SystemIcons.Application.Clone();}
+    }
+    void Command(string suffix,Action callback){
+        var sync=new EventWaitHandle(false,EventResetMode.AutoReset,Single+suffix);
+        var reg=ThreadPool.RegisterWaitForSingleObject(sync,(_,_)=>{if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(callback);},null,-1,false);
+        commands.Add((sync,reg));
+    }
+    readonly DispatcherTimer deferred=new(){Interval=TimeSpan.FromMilliseconds(250)};
+    void Save(){
+        deferred.Stop();
+        try{
+            Directory.CreateDirectory(Home);
+            File.WriteAllText(Config+".tmp",JsonSerializer.Serialize(prefs,new JsonSerializerOptions{WriteIndented=true}));
+            File.Move(Config+".tmp",Config,true);
+            Notice("更改已保存");
+        }catch(Exception e){Log("save "+e.GetType().Name);Notice("保存失败 · 请检查目录权限或磁盘空间",true);}
+    }
+    int RequestedSurfaces=>(prefs.ExplorerSurface?1:0)|(prefs.StartSurface?2:0)|(prefs.NoticeSurface?4:0)|(prefs.SettingsSurface?8:0);
+    long nextBridge;
+    void RefreshThemes(){
+        if(!ShellThemes.Current.Refresh() || dock==null)return;
+        dock.Surfaces=RequestedSurfaces & ~ShellThemes.Current.Blocked;
+        dock.Invalidate();
+    }
+    void Apply(){
+        if(dock==null)return;
+        dock.ZoomPercent=prefs.ZoomPercent;dock.PreviewDelay=prefs.PreviewDelay;
+        dock.Focus=prefs.Focus;dock.Previews=prefs.Windows;dock.Links=prefs.Links;
+        dock.Lens=prefs.Lens;dock.Adaptive=prefs.Adaptive;
+        dock.Frost.SetPolicy(prefs.GlobalFrost,prefs.FrostApps??[],prefs.FrostExcluded??[]);
+        dock.FileRepair=prefs.FileRepair;dock.Motion=prefs.Motion;
+        dock.DesktopDoubleClick=prefs.DesktopDoubleClick;
+        dock.Surfaces=RequestedSurfaces & ~ShellThemes.Current.Blocked;
+        TrayGlass.Enabled=prefs.TrayMaterial;
+        if(!prefs.TrayMaterial)TrayGlass.Close();
+        dock.Invalidate();
+    }
+    internal static void FrostOption(Forms.ContextMenuStrip model,nint h){
+        if(Current is not App app || AppFrost.Identify(h) is not string path)return;
+        var exe=Path.GetFileName(path);
+        bool global=app.prefs.GlobalFrost;
+        var excluded=app.prefs.FrostExcluded??[];
+        if(excluded.Contains(exe,StringComparer.OrdinalIgnoreCase)){
+            model.Items.Add(new Forms.ToolStripMenuItem("毛玻璃已排除 · 在设置中管理"){Enabled=false});
+            return;
+        }
+        var item=new Forms.ToolStripMenuItem("此应用毛玻璃"){
+            Checked=global||(app.prefs.FrostApps??[]).Contains(path,StringComparer.OrdinalIgnoreCase),Tag=true};
+        item.Click+=(_,_)=>{
+            if(!string.Equals(AppFrost.Identify(h),path,StringComparison.OrdinalIgnoreCase)||global!=app.prefs.GlobalFrost)return;
+            if(global){app.EditExclusion(exe,true);return;}
+            var set=new HashSet<string>(app.prefs.FrostApps??[],StringComparer.OrdinalIgnoreCase);
+            if(!set.Remove(path))set.Add(path);
+            app.prefs.FrostApps=set.ToArray();app.Save();app.Apply();
+        };
+        model.Items.Add(item);
+    }
+    void EditExclusion(string input,bool add){
+        var name=Path.GetFileName(input.Trim().Trim('"'));
+        if(name.Length<5 || name.Length>255 || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+           !name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)){
+            Notice("请填写程序名，例如 example.exe",true);return;
+        }
+        var names=new SortedSet<string>(prefs.FrostExcluded??[],StringComparer.OrdinalIgnoreCase);
+        if(add)names.Add(name);else names.Remove(name);
+        prefs.FrostExcluded=names.ToArray();
+        Apply();Save();
+    }
+    void Toggle(string caption,Func<bool> get,Action<bool> set){
+        var item=new Forms.ToolStripMenuItem(caption){Checked=get(),Tag=true};
+        void Change(bool value){
+            try{set(value);item.Checked=get();Save();Apply();}
+            catch(Exception ex){Log("toggle "+ex.GetType().Name);Notice("更改失败 · 请检查系统权限",true);}
+            SyncPanel();
+        }
+        item.Click+=(_,_)=>Change(!get());
+        switches.Add(caption,(item, Change));
+        menu.Items.Add(item);
+    }
+    static bool Automatic(){
+        using var k=Registry.CurrentUser.OpenSubKey(StartupKey);
+        return k?.GetValue("TideDock") is string s && s.Contains(Environment.ProcessPath!,StringComparison.OrdinalIgnoreCase);
+    }
+    static void SetStartup(bool opt){
+        using var k=Registry.CurrentUser.CreateSubKey(StartupKey);
+        if(opt)k.SetValue("TideDock","\""+Environment.ProcessPath+"\"");
+        else if(Automatic())k.DeleteValue("TideDock",false);
+    }
+    protected override void OnStartup(StartupEventArgs e){
+        base.OnStartup(e);
+        try{if(File.Exists(Config))prefs=JsonSerializer.Deserialize<Settings>(File.ReadAllText(Config))??new();}catch(JsonException){Log("using default settings");}
+        deferred.Tick+=(_,_)=>Save();
+        prefs.Normalize();
+        if(prefs.ShellGlass){
+            prefs.ExplorerSurface=prefs.StartSurface=prefs.NoticeSurface=prefs.SettingsSurface=true;
+            prefs.ShellGlass=false;
+        }
+        icon=Logo();
+        menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
+        var info=new Forms.ToolStripMenuItem("潮汐坞  ·  正在识别屏幕"){Enabled=false};
+        var pause=new Forms.ToolStripMenuItem("暂停动效");
+        pause.Click+=(_,_)=>{if(dock==null)StartDock();else PauseDock();};
+        var icons=new Forms.ToolStripMenuItem();
+        icons.Click+=(_,_)=>TideDock.Native.ShellAdapter.ToggleIcons();
+        prepareMenu=()=>{
+            icons.Text=TideDock.Native.ShellAdapter.IconsVisible()?"隐藏桌面图标":"显示桌面图标";
+            info.Text=dock==null?"潮汐坞  ·  已暂停":$"潮汐坞  ·  {dock.Monitors} 屏  /  {dock.Groups} 组窗口";
+            pause.Text=dock==null?"恢复运行":"暂停全部";
+        };
+        menu.Items.Add(info);menu.Items.Add("打开设置中心",null,(_,_)=>ShowSettings());menu.Items.Add(new Forms.ToolStripSeparator());
+        string[] pages=["文件","开始与搜索","通知与日历","系统设置"];
+        for(int i=0;i<pages.Length;i++){
+            int index=i;
+            menu.Items.Add(pages[i],null,(_,_)=>Present(index));
+            Command(PageArgs[i],()=>Present(index));
+        }
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Toggle("液态焦点",()=>prefs.Focus,v=>prefs.Focus=v);
+        Toggle("独立图标放大",()=>prefs.Lens,v=>prefs.Lens=v);
+        Toggle("窗口星群",()=>prefs.Windows,v=>prefs.Windows=v);
+        Toggle("应用状态联动",()=>prefs.Links,v=>prefs.Links=v);
+        Toggle("副屏自适应",()=>prefs.Adaptive,v=>prefs.Adaptive=v);
+        Toggle("全局应用毛玻璃",()=>prefs.GlobalFrost,v=>prefs.GlobalFrost=v);
+        Toggle("托盘玻璃",()=>prefs.TrayMaterial,v=>prefs.TrayMaterial=v);
+        Toggle("文件窗口对比度修复",()=>prefs.FileRepair,v=>prefs.FileRepair=v);
+        Toggle("双击桌面空白处",()=>prefs.DesktopDoubleClick,v=>prefs.DesktopDoubleClick=v);
+        int firstSurface=menu.Items.Count;
+        Toggle("资源管理器",()=>prefs.ExplorerSurface,v=>prefs.ExplorerSurface=v);
+        Toggle("开始与搜索",()=>prefs.StartSurface,v=>prefs.StartSurface=v);
+        Toggle("通知与日历",()=>prefs.NoticeSurface,v=>prefs.NoticeSurface=v);
+        Toggle("Windows 设置",()=>prefs.SettingsSurface,v=>prefs.SettingsSurface=v);
+        for(int i=firstSurface;i<menu.Items.Count;i++)menu.Items[i].Available=false;
+        Toggle("弹出与收拢动效",()=>prefs.Motion,v=>prefs.Motion=v);
+        Toggle("本地智能体状态读取",()=>prefs.AgentFeed,v=>{
+            prefs.AgentFeed=v;
+            if(dock!=null){StopFeeds();StartFeeds();}
+        });
+        menu.Items.Add(icons);
+        menu.Items.Add("切换到 Windows 任务栏 8 秒",null,(_,_)=>dock?.ShowStrip());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
+        menu.Items.Add("退出并恢复 Windows 任务栏",null,(_,_)=>Quit());
+        tray=new Forms.NotifyIcon{Icon=icon,Text="潮汐坞 · TideDock",Visible=true};
+        tray.MouseClick+=(_,a)=>{if(a.Button==Forms.MouseButtons.Left)ShowSettings();else if(a.Button==Forms.MouseButtons.Right)OpenMenu();};
+        Command(".strip",OpenMenu);
+        Command(".tray",()=>dock?.OpenTray());
+        Command(".menu",ShowSettings);Command(".exit",Quit);Command(".pause",PauseDock);Command(".resume",StartDock);
+        SystemEvents.DisplaySettingsChanged+=Display;
+        timer.Tick+=(_,_)=>Report();timer.Start();
+        StartDock();
+        Log("started");
+        if(e.Args.Contains("--settings"))ShowSettings();
+        int page=Array.IndexOf(PageArgs,e.Args.FirstOrDefault());
+        if(page>=0)Present(page);
+    }
+    static readonly string[] PageArgs=["--files","--start","--notifications","--system"];
+    Panels.DesktopPanel? surface;
+    internal static bool Present(int index,(Desk Screen,int X,int BarY)? anchor=null){
+        if(Current is not App a || a.dock==null)return false;
+        try{
+            GlassMenu.Dismiss();
+            Desk d;
+            if(anchor.HasValue)d=anchor.Value.Screen;
+            else{
+                var pt=Forms.Cursor.Position;
+                var list=Desk.List();
+                d=list.FirstOrDefault(x=>pt.X>=x.X&&pt.X<x.Right&&pt.Y>=x.Top&&pt.Y<x.Bottom,list[0]);
+            }
+            if(a.surface==null){
+                var panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification());
+                panel.Closed+=(_,_)=>{if(a.surface==panel)a.surface=null;};
+                a.surface=panel;
+            }
+            a.surface.Present(index,d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY);
+            return true;
+        }catch(Exception ex){Log("desktop panel "+ex);a.surface?.Close();a.surface=null;return false;}
+    }
+    string lastFrame="",notice="设置自动保存到本机";
+    bool noticeError;
+    int acknowledged;
+    void Notice(string message,bool error=false){notice=message;noticeError=error;SyncPanel();}
+    Task panelWrite=Task.CompletedTask;
+    static async Task SendFrame(Task prior,System.Diagnostics.Process proc,string frame){
+        try{await prior.ConfigureAwait(false);await proc.StandardInput.WriteLineAsync(frame).ConfigureAwait(false);}
+        catch(Exception ex){Log("settings send "+ex.GetType().Name);}
+    }
+    void SyncPanel(bool activate=false){
+        if(panel is not {HasExited:false} proc)return;
+        string frame=JsonSerializer.Serialize(new {
+            activate,notice,noticeError,acknowledged,paused=dock==null,excluded=prefs.FrostExcluded??[],
+            monitors=dock?.Monitors??0,slots=dock?.Slots??0,groups=dock?.Groups??0,
+            zoom=prefs.ZoomPercent,delay=prefs.PreviewDelay,
+            shell=ShellThemes.Current.Counts,blocked=ShellThemes.Current.Blocked,
+            switches=switches.ToDictionary(x=>x.Key,x=>x.Value.Item.Checked)
+        });
+        if(frame==lastFrame&&!activate)return;
+        lastFrame=frame;
+        panelWrite=SendFrame(panelWrite,proc,frame);
+    }
+    void PanelCommand(string line){
+        try{
+            using var doc=JsonDocument.Parse(line);
+            var m=doc.RootElement;
+            acknowledged=m.GetProperty("id").GetInt32();
+            switch(m.GetProperty("op").GetString()){
+            case "set":
+                string key=m.GetProperty("name").GetString()??"";
+                if(ShellThemes.Bit(key)!=0){
+                    RefreshThemes();
+                    if((ShellThemes.Current.Blocked & ShellThemes.Bit(key))!=0 && m.GetProperty("value").GetBoolean()){
+                        Notice("原主题仍在接管，已阻止重复叠加。",true);break;
+                    }
+                }
+                if(switches.TryGetValue(key,out var sw)
+                    && sw.Item.Checked!=m.GetProperty("value").GetBoolean())sw.Set(m.GetProperty("value").GetBoolean());
+                break;
+            case "zoom":case "delay":case "reset":
+                if(m.GetProperty("op").GetString()=="zoom")prefs.ZoomPercent=m.GetProperty("value").GetInt32();
+                else if(m.GetProperty("op").GetString()=="delay")prefs.PreviewDelay=m.GetProperty("value").GetInt32();
+                else {prefs.ZoomPercent=20;prefs.PreviewDelay=335;}
+                prefs.Normalize();Apply();deferred.Stop();deferred.Start();
+                break;
+            case "pause":if(dock==null)StartDock();else PauseDock();break;
+            case "exclude":case "include":
+                EditExclusion(m.GetProperty("name").GetString()??"",m.GetProperty("op").GetString()=="exclude");break;
+            case "files":Present(0);break;
+            case "start":Present(1);break;
+            case "notifications":Present(2);break;
+            case "system":Present(3);break;
+            case "icons":TideDock.Native.ShellAdapter.ToggleIcons();break;
+            case "strip":dock?.ShowStrip();break;
+            case "quit":Quit();return;
+            }
+            SyncPanel();
+        }catch(Exception ex){Log("settings command "+ex.GetType().Name);}
+    }
+    void ShowSettings(){
+        try{
+            GlassMenu.Dismiss();
+            RefreshThemes();
+            switches["登录时启动"].Item.Checked=Automatic();
+            if(panel is {HasExited:false}){SyncPanel(true);return;}
+            var dir=Path.Combine(AppContext.BaseDirectory,"Settings");
+            var utf8=new System.Text.UTF8Encoding(false);
+            var proc=new System.Diagnostics.Process{
+                StartInfo=new System.Diagnostics.ProcessStartInfo(Path.Combine(dir,"TideDock.Settings.exe"),"--dock"){
+                    WorkingDirectory=dir,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
+                    StandardInputEncoding=utf8,StandardOutputEncoding=utf8,CreateNoWindow=true
+                },EnableRaisingEvents=true
+            };
+            proc.OutputDataReceived+=(_,e)=>{
+                if(e.Data is string line&&!Dispatcher.HasShutdownStarted)
+                    Dispatcher.BeginInvoke(new Action(()=>{if(panel==proc)PanelCommand(line);}));
+            };
+            proc.Exited+=(_,_)=>{
+                if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{
+                    if(panel==proc){
+                        panel=null;
+                        if(deferred.IsEnabled)Save();
+                        if(proc.ExitCode!=0){Log("WinUI exited "+proc.ExitCode);OpenMenu();}
+                    }
+                    proc.Dispose();
+                }));
+            };
+            proc.Start();panel=proc;acknowledged=0;panelWrite=Task.CompletedTask;
+            proc.BeginOutputReadLine();
+            SyncPanel(true);
+        }catch(Exception ex){Log("settings "+ex);OpenMenu();}
+    }
+    void OpenMenu(){
+        try{prepareMenu?.Invoke();GlassMenu.Show(menu);}
+        catch(Exception ex){GlassMenu.Dismiss();Log("menu fallback "+ex.Message);menu.Show(Forms.Cursor.Position);}
+    }
+    void Display(object? s,EventArgs e){if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>dock?.Invalidate()));}
+    void Report(){
+        if((panel!=null || RequestedSurfaces!=0) && Environment.TickCount64>=nextBridge){
+            nextBridge=Environment.TickCount64+3500;
+            RefreshThemes();
+        }
+        SyncPanel();
+        string value=dock==null?"paused":$"monitors={dock.Monitors} slots={dock.Slots} groups={dock.Groups} agents={dock.Working} globalFrost={prefs.GlobalFrost} frostMode={dock.Frost.Mode} motion={dock.MotionAttached} pop={WindowCue.Openings}/{WindowCue.Closings} panels=integrated preview={dock.PreviewOpen} gesture={dock.GestureActive} surfaces={dock.Surfaces} guarded={ShellThemes.Current.Blocked} {dock.Report}";
+        if(state!=value){
+            state=value;
+            try{
+                Directory.CreateDirectory(Home);
+                File.WriteAllText(Path.Combine(Home,"status.txt"),$"{DateTime.Now:s}  {value}");
+            }catch{}
+        }
+        if(tray!=null)tray.Text=dock==null?"潮汐坞 · 已暂停":$"潮汐坞 · {dock.Monitors} 屏 / {dock.Groups} 组窗口";
+    }
+    void Changed(bool done=false){
+        AgentSample[] rows=agy?[..others,new AgentSample("Antigravity","",default,-1)]:others;
+        dock?.Activity(codex,done,rows);
+    }
+    void StartDock(){
+        if(dock!=null)return;
+        dock=new TideDesktop(OpenMenu,PauseDock);Apply();
+        StartFeeds();Report();
+    }
+    void StopFeeds(){
+        running?.Cancel();running=null;codex=agy=false;others=[];Changed();
+    }
+    void StartFeeds(){
+        if(!prefs.AgentFeed)return;
+        running=new();
+        var token=running.Token;
+        void OnUI(Action action){
+            if(token.IsCancellationRequested || Dispatcher.HasShutdownStarted)return;
+            Dispatcher.BeginInvoke(new Action(()=>{if(!token.IsCancellationRequested)action();}));
+        }
+        _=Task.Run(()=>new IslandTaskFeed().Watch(data=>OnUI(()=>{
+            codex=data.Running.Length!=0;Changed(data.Finished.Length>0);
+        }),token),token);
+        _=Task.Run(()=>new AgentActivityFeed().Watch(data=>OnUI(()=>{others=data;Changed();}),token),token);
+        // The existing Antigravity notification belongs to the island. Read its
+        // published app tag only; do not claim its pipe or change global hooks.
+        _=Task.Run(async ()=>{
+            try{
+                while(!token.IsCancellationRequested){
+                    bool on=DockLayout.AntigravityTag();
+                    OnUI(()=>{if(agy!=on){agy=on;Changed();}});
+                    await Task.Delay(on?1150:2400,token);
+                }
+            }catch(OperationCanceledException){}
+        },token);
+        Report();
+    }
+    void Quit(){try{PauseDock();}finally{Shutdown();}}
+    void PauseDock(){
+        GlassMenu.Dismiss();
+        surface?.Close();surface=null;
+        StopFeeds();
+        dock?.Dispose();dock=null;codex=agy=false;others=[];Report();
+    }
+    protected override void OnExit(ExitEventArgs e){
+        if(deferred.IsEnabled)Save();
+        try{panel?.StandardInput.Close();}catch{}
+        timer.Stop();SystemEvents.DisplaySettingsChanged-=Display;
+        foreach(var c in commands){c.Reg.Unregister(null);c.Signal.Dispose();}
+        PauseDock();
+        if(tray!=null){tray.Visible=false;tray.Dispose();}
+        menu.Dispose();icon?.Dispose();
+        Log("exited");base.OnExit(e);
+    }
+}

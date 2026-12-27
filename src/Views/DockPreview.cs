@@ -79,6 +79,7 @@ internal sealed class DockPreview : IDisposable
     readonly DispatcherTimer _gesture=new(){Interval=TimeSpan.FromMilliseconds(16)};
     public bool IsOpen { get; private set; }
     public bool IsDragging => _pressed;
+    public bool Stale => IsOpen && (_windows.Length==0 || _windows.Any(t=>!t.Alive || !IsWindowVisible(t.Handle)));
     public nint SelectedWindow => IsOpen && _windows[_current].Alive ? _windows[_current].Handle : 0;
     nint Handle => _source?.Handle??0;
 
@@ -148,6 +149,7 @@ internal sealed class DockPreview : IDisposable
         }
     }
     void Rise(object? sender,EventArgs args) {
+        if(!IsOpen || !_animating || _disposed)return;
         double t=Math.Clamp((Environment.TickCount64-_start)/165d,0,1);
         Place(_strip.X,_strip.Y+_strip.Px(9*Math.Pow(1-t,3)));
         if(t>=1)EndRise();
@@ -399,10 +401,10 @@ internal sealed class DockPreview : IDisposable
     public void Hide(){
         _gesture.Stop();EndRise();
         _drag=_pressed=false;
+        foreach(var pane in _panes)pane.Hide();
         if(!IsOpen)return;
         IsOpen=false;
         if(Handle!=0)ShowWindow(Handle,SW_HIDE);
-        foreach(var pane in _panes)pane.Hide();
         Unbind();
         _windows=[];
         using var clear=_visual.RenderOpen();
