@@ -74,12 +74,12 @@ public sealed partial class DesktopPanel {
         Put(grid,new Border{Background=Line},0,3);
         var foot=Put(grid,Pad(Box("* a a"),42,0,40,0),0,4);
         Put(foot,Btn(Label("\uE77B","我的账户"),"账户设置",()=>Open("ms-settings:yourinfo"),136,38,null,"StartDocked.NavigationPaneButton#UserTileButton > Grid > Border")).HorizontalAlignment=HorizontalAlignment.Left;
-        Put(foot,Tool("\uE713","设置面板",()=>ShowPage(3)),1);
+        Put(foot,Tool("\uE713","设置面板",()=>openPanel(3)),1);
         Put(foot,Btn(Glyph("\uE7E8"),"电源设置",()=>Open("ms-settings:powersleep"),40,36,null,"StartDocked.NavigationPaneButton#PowerButton > Grid > Border"),2);
         var data=new List<Entry>();bool all=false;Entry? first=null;
         void Run(Entry entry){
-            if(entry.Name=="设置"){ShowPage(3);return;}
-            if(entry.Name is "文件资源管理器" or "File Explorer"){ShowPage(0);return;}
+            if(entry.Name=="设置"){openPanel(3);return;}
+            if(entry.Name is "文件资源管理器" or "File Explorer"){openPanel(0);return;}
             Open(entry.Link);visited.Remove(entry);visited.Insert(0,entry);
             if(visited.Count>8)visited.RemoveAt(visited.Count-1);
         }

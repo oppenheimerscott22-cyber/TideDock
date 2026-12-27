@@ -61,7 +61,7 @@ sealed partial class Panel : Window {
     readonly StreamWriter writer=new(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     readonly StreamReader reader=new(Console.OpenStandardInput(),Encoding.UTF8);
     static readonly string[] titles=["常规设置","任务栏交互","多屏与联动","玻璃与兼容","桌面与系统","维护与恢复","顶部智能岛"];
-    static readonly string[] intros=["关闭设置后，潮汐桌面仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐桌面自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐桌面 3.0.0   ·   WinUI 3   ·   Windows 11 x64   ·   MIT","消息、天气、余额均为可选功能。可随时单独关闭，不影响任务栏。"];
+    static readonly string[] intros=["关闭设置后，潮汐桌面仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐桌面自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐桌面 3.0.1   ·   WinUI 3   ·   Windows 11 x64   ·   MIT","消息、天气、余额均为可选功能。可随时单独关闭，不影响任务栏。"];
     TextBlock? summary,islandInfo;
     string islandState="正在连接";
     bool ready;

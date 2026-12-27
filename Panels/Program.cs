@@ -27,7 +27,8 @@ public sealed partial class DesktopPanel:Window {
     readonly bool dark=Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0);
     readonly bool clear=!SystemParameters.HighContrast&&Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),1);
     long hideAt;
-    int page=-1;
+    readonly int page;
+    readonly Action<int> openPanel;
     bool dead,scheduled;
     Action<Key>? fileKey;
     nint handle;
@@ -162,9 +163,9 @@ public sealed partial class DesktopPanel:Window {
         foreach(var l in layers)l.Dispose();layers.Clear();stage.Children.Clear();
     }
     static readonly string[] Titles=["文件","开始","通知","设置"];
-    void ShowPage(int i){
-        if(dead||page==i)return;
-        page=i;Title="潮汐坞 · "+Titles[i];fileKey=null;reload=null;ReleaseLayers();
+    void BuildPanel(){
+        int i=page;
+        Title="潮汐坞 · "+Titles[i];fileKey=null;reload=null;ReleaseLayers();
         var area=SystemParameters.WorkArea;
         double maxW=Math.Max(640,area.Width-48), maxH=Math.Max(500,area.Height-48);
         double cx=IsLoaded?Left+Width/2:area.Left+area.Width/2,cy=IsLoaded?Top+Height/2:area.Top+area.Height/2;
@@ -174,16 +175,8 @@ public sealed partial class DesktopPanel:Window {
         Left=cx-Width/2;Top=cy-Height/2;
         var head=Box("a * a");
         var brand=Put(head,Row());
-        Put(brand,Pad(new Image{Source=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"TideDock.png"))),Width=25,Height=25},14,0,9,0));
-        Put(brand,Txt("潮汐坞",14,Ink,true));
-        var nav=Put(head,Row(),1);nav.HorizontalAlignment=HorizontalAlignment.Center;
-        string[] signs=["\uE8B7","\uE80F","\uE7E7","\uE713"];
-        for(int j=0;j<4;j++){
-            int k=j;
-            var contents=Label(signs[j],Titles[j],j==i);
-            Put(nav,Pad(Btn(contents,Titles[j],()=>ShowPage(k),86,34,i==j?Hover:null),2,0,2,0));
-            if(i==j)Put(contents,new Border{Background=Accent,Width=20,Height=2,CornerRadius=new(1),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(3,0,0,0)},1);
-        }
+        Put(brand,Pad(new Image{Source=new BitmapImage(new Uri(Path.Combine(Path.GetDirectoryName(typeof(DesktopPanel).Assembly.Location)??AppContext.BaseDirectory,"TideDock.png"))),Width=25,Height=25},14,0,9,0));
+        Put(brand,Txt(Titles[i],14,Ink,true));
         var sys=Put(head,Row(),2);Put(sys,Tool("\uE921","最小化",()=>WindowState=WindowState.Minimized,44));Put(sys,Tool("\uE8BB","关闭",Close,44));
         var top=Put(stage,Pane(head,book.Frost(IslandFinish.Corner)));
         top.Height=48;top.VerticalAlignment=VerticalAlignment.Top;
@@ -201,7 +194,9 @@ public sealed partial class DesktopPanel:Window {
         ArrangeGlass();
     }
     readonly Action openNotifications;
-    public DesktopPanel(int index,Action nativeNotifications){
+    public DesktopPanel(int index,Action nativeNotifications,Action<int> openPanel){
+        if((uint)index>=Titles.Length)throw new ArgumentOutOfRangeException(nameof(index));
+        page=index;this.openPanel=openPanel;
         openNotifications=nativeNotifications;
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/TideDock.Panels;component/Scroll.xaml",UriKind.Relative)});
         Background=Clear;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;
@@ -232,10 +227,9 @@ public sealed partial class DesktopPanel:Window {
             if(page==0&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key is Key.T or Key.W or Key.Tab or Key.L or Key.F){
                 fileKey?.Invoke(e.Key);e.Handled=true;
             }
-            if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key>=Key.D1&&e.Key<=Key.D4){ShowPage(e.Key-Key.D1);e.Handled=true;}
-            else if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Close();e.Handled=true;}
+            if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Close();e.Handled=true;}
         };
-        ShowPage(index);
+        BuildPanel();
     }
     // Screen coordinates are physical pixels, including on monitors left of the primary.
     internal static Int32Rect BatteryBounds(int left,int top,int width,int barY,double dpi,int clickX,double designW,double designH){
@@ -247,10 +241,10 @@ public sealed partial class DesktopPanel:Window {
         return new Int32Rect(x,barY-gap-h,w,h);
     }
     int placement;
-    public void Present(int index,int left,int top,int width,int height,double dpi,int? clickX=null,int? barY=null){
+    public void Present(int left,int top,int width,int height,double dpi,int? clickX=null,int? barY=null){
         if(dead)return;
         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
-        ShowPage(index);
+        int index=page;
         double z=Math.Min(1,Math.Min((width/dpi-48)/stage.Width,(height/dpi-90)/stage.Height));
         Width=Math.Round(stage.Width*z);Height=Math.Round(stage.Height*z);
         int w=(int)Math.Round(Width*dpi),h=(int)Math.Round(Height*dpi);

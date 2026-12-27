@@ -14,7 +14,7 @@
     <SelfContained>true</SelfContained>
     <ApplicationManifest>..\app.manifest</ApplicationManifest>
     <PublishTrimmed>false</PublishTrimmed>
-    <Version>3.0.0</Version>
+    <Version>3.0.1</Version>
     <ApplicationIcon>..\TideDock.ico</ApplicationIcon>
     <Product>TideDock · 设置中心</Product>
   </PropertyGroup>

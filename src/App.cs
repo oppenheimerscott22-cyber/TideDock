@@ -286,9 +286,9 @@ internal sealed class App : Application {
         if(page>=0)Present(page);
     }
     static readonly string[] PageArgs=["--files","--start","--notifications","--system"];
-    Panels.DesktopPanel? surface;
+    readonly Panels.DesktopPanel?[] surfaces=new Panels.DesktopPanel?[PageArgs.Length];
     internal static bool Present(int index,(Desk Screen,int X,int BarY)? anchor=null){
-        if(Current is not App a || a.dock==null)return false;
+        if(Current is not App a || a.dock==null || (uint)index>=PageArgs.Length)return false;
         try{
             GlassMenu.Dismiss();
             Desk d;
@@ -298,14 +298,15 @@ internal sealed class App : Application {
                 var list=Desk.List();
                 d=list.FirstOrDefault(x=>pt.X>=x.X&&pt.X<x.Right&&pt.Y>=x.Top&&pt.Y<x.Bottom,list[0]);
             }
-            if(a.surface==null){
-                var panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification());
-                panel.Closed+=(_,_)=>{if(a.surface==panel)a.surface=null;};
-                a.surface=panel;
+            var panel=a.surfaces[index];
+            if(panel==null){
+                panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification(),destination=>Present(destination));
+                panel.Closed+=(_,_)=>{if(a.surfaces[index]==panel)a.surfaces[index]=null;};
+                a.surfaces[index]=panel;
             }
-            a.surface.Present(index,d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY);
+            panel.Present(d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY);
             return true;
-        }catch(Exception ex){Log("desktop panel "+ex);a.surface?.Close();a.surface=null;return false;}
+        }catch(Exception ex){Log("desktop panel "+ex);a.surfaces[index]?.Close();a.surfaces[index]=null;return false;}
     }
     string lastFrame="",notice="设置自动保存到本机";
     bool noticeError;
@@ -466,7 +467,8 @@ internal sealed class App : Application {
     void Quit(){try{PauseDock();}finally{Shutdown();}}
     void PauseDock(){
         GlassMenu.Dismiss();
-        surface?.Close();surface=null;
+        foreach(var window in surfaces)window?.Close();
+        Array.Clear(surfaces);
         StopFeeds();
         dock?.Dispose();dock=null;codex=agy=false;others=[];Report();
     }

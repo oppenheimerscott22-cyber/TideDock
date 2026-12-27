@@ -1,4 +1,4 @@
-#define ProductVersion "3.0.0"
+#define ProductVersion "3.0.1"
 #define Cache GetEnv("USERPROFILE") + "\.nuget\packages\"
 #if !FileExists("app\Island\AI-Island.exe") || !FileExists("app\Island\AI-Island.dll") || !FileExists("app\Island\System.Management.dll") || !FileExists("app\TideDock.Panels.dll") || !FileExists("app\Settings\TideDock.Settings.exe") || !FileExists("app\Settings\TideDock.Settings.pri") || !FileExists("app\Settings\App.xbf") || !FileExists("app\TideGuard.exe") || !FileExists("app\TideGlass.dll") || !FileExists("app\TideDock.exe") || !FileExists("app\coreclr.dll")
   #error Build native modules and publish the self-contained x64 application first.
