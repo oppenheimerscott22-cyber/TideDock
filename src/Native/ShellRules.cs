@@ -7,6 +7,12 @@ namespace TideDock.Native;
 // Pure, local interpreter for TideDock's shell theme snapshot. Never loads XAML,
 // instantiates classes by name, runs scripts, or reads a control's text.
 internal sealed class ShellRules {
+    // Keep the imported blur, shape and opacity of individual controls. Only
+    // adjust the neutral glass brush itself, not a second window or scrim.
+    internal static uint ThemeTint(uint argb,bool dark)=>argb switch{
+        0x25323232u or 0x3A232323u=>dark?0xA6101114u:0xA6F6F7F9u,
+        _=>argb
+    };
     internal readonly record struct Part(string Kind,string Name,int Index,string Group) {
         static readonly Regex Format=new(@"^([\w.*]+)(?:#([\w.-]+))?(?:\[(\d+)\])?(?:@(\w+))?$",RegexOptions.CultureInvariant);
         public static Part Parse(string text){

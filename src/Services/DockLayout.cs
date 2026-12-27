@@ -66,6 +66,7 @@ internal static class DockLayout
         if(s.StartsWith("microsoft.windowsterminal") || s is "windowsterminal" or "终端")return "terminal";
         if(s is "微信" or "weixin" or "wechat" || s.Contains("tencent.wechat"))return "wechat";
         if(s is "microsoft.windows.explorer" or "文件资源管理器" or "explorer")return "explorer";
+        if(IsSettingsId(s))return "systemsettings";
         if(s is "wallpaper engine" or "wallpaperui" or "wallpaper32" or "wallpaper64" or "kristjanskutta.wallpaperengine")return "wallpaper";
         if(s is "msedge" or "microsoft edge")return "msedge";
         if(s is "google chrome" or "chrome")return "chrome";
@@ -81,6 +82,7 @@ internal static class DockLayout
     }
 
     readonly record struct Candidate(nint Hwnd,nint Monitor,string Key,double? Progress);
+    internal static bool IsSettingsId(string id)=>string.Equals(id,"windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",StringComparison.OrdinalIgnoreCase);
     internal static DockBar[] Scan(bool adaptive=true){
         nint previous=SetThreadDpiAwarenessContext(-4);
         try {

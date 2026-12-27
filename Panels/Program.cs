@@ -35,7 +35,17 @@ public sealed partial class DesktopPanel:Window {
     readonly Grid stage=new();
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
     readonly TextBlock message=new();
-    readonly bool dark=Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0);
+    bool dark;
+    internal static string ThemeKey(int index)=>index is 1 or 2?"SystemUsesLightTheme":"AppsUseLightTheme";
+    bool SystemDark(){
+        try{return Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",ThemeKey(page),1),0);}
+        catch{return dark;}
+    }
+    void ApplyTheme(bool night){
+        if(dead||night==dark)return;
+        dark=night;UpdateInk();
+        foreach(var layer in layers)layer.UpdateTheme(dark);
+    }
     readonly bool clear=!SystemParameters.HighContrast&&Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),1);
     long hideAt;
     readonly int page;
@@ -43,20 +53,39 @@ public sealed partial class DesktopPanel:Window {
     bool dead,scheduled;
     Action<Key>? fileKey;
     nint handle;
-    Brush Ink=>dark?Brushes.White:B("#0B1017");
-    Brush Soft=>dark?B("#EDF3FA"):B("#27313D");
-    Brush Line=>dark?B("#22FFFFFF"):B("#16000000");
+    readonly SolidColorBrush Ink=new(),Soft=new(),Line=new(),Hover=new(),Accent=new();
+    readonly SolidColorBrush folderInk=new(),dateInk=new(),selection=new();
+    readonly SolidColorBrush liquidFace=new(),hit=new();
     // Shared per window, not across windows. Live search and recycled rows keep
     // their bindings, scroll offsets, selected item and caret on a mode change.
     readonly SolidColorBrush card=new(),fieldFill=new(),selectedTab=new();
     Brush Card=>card;
     void UpdateInk(){
         bool classic=clear&&!liquid;
+        // Keep references stable for already-realized controls and recycled rows.
+        bool plainStart=page==1 && !dark;
+        Ink.Color=Solid(dark?"#FFFFFF":plainStart?"#080B10":"#0B1017");
+        Soft.Color=Solid(dark?"#EDF3FA":plainStart?"#1D2530":"#27313D");
+        Line.Color=Solid(dark?"#22FFFFFF":"#16000000");
+        Hover.Color=Solid(dark?"#16FFFFFF":"#10000000");
+        Accent.Color=Solid(dark?"#96EBFF":"#004762");
+        folderInk.Color=Solid(dark?"#FFDA83":"#784604");
+        dateInk.Color=Solid(dark?"#10212B":"#FFFFFF");
+        selection.Color=Solid(dark?"#17689D":"#A0DDF5");
+        // Non-zero alpha only on interactive targets: layered windows pass
+        // fully transparent pixels through to the desktop, even over buttons.
+        hit.Color=classic?Color.FromArgb(1,0,0,0):Colors.Transparent;
+        var veil=dark?"#85070709":"#A2FFFFFF";
+        liquidFace.Color=Solid(clear?veil:dark?"#1C222A":"#F6F6F6");
+        // On light Start, render glyphs directly: neither the one-pixel white
+        // halo nor a white drop shadow should soften small strokes.
+        if(classic && !plainStart)Resources["GlassInk"]=InkEdge.For(dark);else Resources.Remove("GlassInk");
+        if(plainStart)Resources.Remove("TitleInk");
+        else Resources["TitleInk"]=classic?InkEdge.For(dark):dark?black:white;
         string panel=dark?"#12FFFFFF":"#65FFFFFF";
         string field=dark?"#0BFFFFFF":"#17FFFFFF";
         if(classic){
             if(page==2)panel="#00000000";
-            if(page==3)panel=dark?"#09FFFFFF":"#55FFFFFF";
             if(page==1){
                 var search=book.Get("Start","Border#TaskbarSearchBackground");
                 field=Attr(search["Background"],"TintColor","#15000000");
@@ -73,8 +102,6 @@ public sealed partial class DesktopPanel:Window {
     }
     Grid? albumBase;
     Brush? albumGradient;
-    Brush Hover=>dark?B("#16FFFFFF"):B("#10000000");
-    Brush Accent=>B(dark?"#96EBFF":"#004762");
     static readonly FontFamily Symbols=new("Segoe Fluent Icons, Segoe MDL2 Assets");
     static readonly FontFamily Body=new("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
     static readonly SolidColorBrush Clear=Brushes.Transparent;
@@ -102,22 +129,29 @@ public sealed partial class DesktopPanel:Window {
         effect.Freeze();return effect;
     }
     static readonly DropShadowEffect black=Shadow(Colors.Black),white=Shadow(Colors.White);
-    TextBlock Txt(string s,double size=14,Brush? color=null,bool bold=false)=>new(){Text=s,FontFamily=Body,FontSize=Math.Max(12.5,size),
-        Effect=bold||size>=16?(dark?black:white):null,Foreground=color??Ink,VerticalAlignment=VerticalAlignment.Center,FontWeight=bold?FontWeights.SemiBold:FontWeights.Medium,TextTrimming=TextTrimming.CharacterEllipsis};
-    TextBlock Glyph(string s,double size=16,Brush? color=null){var t=Txt(s,size,color);t.FontFamily=Symbols;t.FontWeight=FontWeights.Normal;t.Effect=null;t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
-    static ScrollViewer Scroll(UIElement p)=>new(){Content=p,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,PanningMode=PanningMode.VerticalOnly};
+    TextBlock Txt(string s,double size=14,Brush? color=null,bool bold=false){
+        var t=new TextBlock{Text=s,FontFamily=Body,FontSize=Math.Max(12.5,size),
+            Foreground=color??Ink,VerticalAlignment=VerticalAlignment.Center,FontWeight=bold?FontWeights.SemiBold:FontWeights.Medium,TextTrimming=TextTrimming.CharacterEllipsis};
+        t.SetResourceReference(EffectProperty,bold||size>=16?"TitleInk":"GlassInk");
+        return t;
+    }
+    TextBlock Glyph(string s,double size=16,Brush? color=null){var t=Txt(s,size,color);t.FontFamily=Symbols;t.FontWeight=FontWeights.Normal;t.SetResourceReference(EffectProperty,"GlassInk");t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
+    ScrollViewer Scroll(UIElement p)=>new(){Content=p,Background=hit,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,PanningMode=PanningMode.VerticalOnly};
     static readonly ControlTemplate Plain=MakeTemplate();
     static ControlTemplate MakeTemplate(){
         var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);
         presenter.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Stretch);
-        return new ControlTemplate(typeof(Button)){VisualTree=presenter};
+        var surface=new FrameworkElementFactory(typeof(Border));
+        surface.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Button.BackgroundProperty));
+        surface.AppendChild(presenter);
+        return new ControlTemplate(typeof(Button)){VisualTree=surface};
     }
     const string StartRow="ListViewItem > Grid#ContentBorder";
     const string StartTile="Border#ContentBorder > Grid#DroppedFlickerWorkaroundWrapper > Border";
     Button Btn(UIElement child,string label,Action action,double width=0,double height=36,Brush? normal=null,string? reveal=null){
         var wrap=Tile(child,normal,6,0,Clear);
-        var b=new Button{Template=Plain,Content=wrap,Height=height,Focusable=true,Cursor=Cursors.Hand};
+        var b=new Button{Template=Plain,Background=hit,Content=wrap,Height=height,Focusable=true,Cursor=Cursors.Hand};
         if(width>0)b.Width=width;
         AutomationProperties.SetName(b,label);
         if(label!=""){
@@ -136,6 +170,7 @@ public sealed partial class DesktopPanel:Window {
             wrap.BorderBrush=b.IsKeyboardFocused?Accent:Clear;
             wrap.Background=state=="Normal"?normal??Clear:state=="Pressed"?Card:Hover;
             if(reveal!=null){
+                radial.GradientStops[0].Color=edge.GradientStops[0].Color=dark?Colors.White:Colors.Gray;
                 var r=book.Get("Start",reveal,state,dark);
                 if(r.TryGetValue("CornerRadius",out var radius))wrap.CornerRadius=new(Number(radius));
                 if(r.TryGetValue("Background",out var bg)&&bg.Contains("RevealBorderBrush")){
@@ -160,8 +195,10 @@ public sealed partial class DesktopPanel:Window {
     }
     TextBox Field(Panel parent,string hint,int col=0,int row=0,string initial="",double radius=7){
         var g=Box("36 * 32");Put(g,Glyph("\uE721",15,Soft));
-        var f=new TextBox{Template=(ControlTemplate)FindResource("GlassEdit"),Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=B(dark?"#17689D":"#A0DDF5"),SelectionOpacity=.92,
+        var f=new TextBox{Template=(ControlTemplate)FindResource("GlassEdit"),Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=selection,SelectionOpacity=.92,
             VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,Padding=new(0),FocusVisualStyle=null};
+        f.SetResourceReference(EffectProperty,"GlassInk");
+        g.Background=hit;
         AutomationProperties.SetName(f,hint);
         var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;
         Put(g,f,1);
@@ -182,12 +219,10 @@ public sealed partial class DesktopPanel:Window {
         return f;
     }
     Border Pane(UIElement content,Spec spec){
-        // Keep the ink opaque. A neutral reading layer replaces the island sheen.
-        var veil=dark?(page==3?"#9409090B":"#85070709"):(page==3?"#80FFFFFF":"#A2FFFFFF");
-        var edge=page==3?B(dark?"#19000000":"#0F000000"):Line;
-        var p=Tile(content,B(clear?veil:dark?"#1C222A":"#F6F6F6"),spec.Radius,0,clear?edge:null);
+        var edge=Line;
+        var p=Tile(content,liquidFace,spec.Radius,0,clear?edge:null);
         if(clear){
-            var layer=new Material(p,spec,dark);
+            var layer=new Material(p,spec);
             layer.Finish(liquid);layers.Add(layer);
         }
         return p;
@@ -213,10 +248,10 @@ public sealed partial class DesktopPanel:Window {
     void ReleaseLayers(){
         foreach(var l in layers)l.Dispose();layers.Clear();stage.Children.Clear();
     }
-    static readonly string[] Titles=["文件","开始","通知","设置"];
+    static readonly string[] Titles=["文件","开始","通知"];
     // Only the free space in the first row is a drag target.
     void DragGrip(Grid row,int moveColumn){
-        var grip=Put(row,new Border{Background=Clear,Cursor=Cursors.SizeAll,MinWidth=32},moveColumn);
+        var grip=Put(row,new Border{Background=hit,Cursor=Cursors.SizeAll,MinWidth=32},moveColumn);
         grip.MouseLeftButtonDown+=(_,e)=>{
             if(e.LeftButton==MouseButtonState.Pressed&&Mouse.LeftButton==MouseButtonState.Pressed){
                 e.Handled=true;DragMove();
@@ -238,10 +273,14 @@ public sealed partial class DesktopPanel:Window {
         if(outsideSince==0)outsideSince=now;
         return now-outsideSince>=180;
     }
+    Int32Rect? startAnchor;
+    internal static bool OverStart(Int32Rect button,int panelBottom,int x,int y)=>
+        x>=button.X && x<button.X+button.Width && y>=Math.Min(panelBottom,button.Y) && y<button.Y+button.Height;
     void WatchPointer(){
         if(dead||!IsVisible||WindowState!=WindowState.Normal||handle==0||
            !GetCursorPos(out var p)||!GetWindowRect(handle,out var r))return;
         bool inside=p.X>=r.L&&p.X<r.R&&p.Y>=r.T&&p.Y<r.B;
+        if(startAnchor is {} button && OverStart(button,r.B,p.X,p.Y))inside=true;
         bool busy=Mouse.Captured!=null||Mouse.LeftButton==MouseButtonState.Pressed||
             Mouse.RightButton==MouseButtonState.Pressed||Mouse.MiddleButton==MouseButtonState.Pressed;
         if(LeaveDue(inside,busy,Environment.TickCount64))Hide();
@@ -257,7 +296,7 @@ public sealed partial class DesktopPanel:Window {
         stage.Width=w;stage.Height=h;Width=Math.Round(w*zoom);Height=Math.Round(h*zoom);
         Left=cx-Width/2;Top=cy-Height/2;
         FrameworkElement view;
-        try{view=i switch{0=>FilesPage(),1=>StartPage(),2=>NotificationsPage(),_=>SettingsPage()};}
+        try{view=i switch{0=>FilesPage(),1=>StartPage(),2=>NotificationsPage(),_=>throw new ArgumentOutOfRangeException(nameof(i))};}
         catch(Exception ex){
             foreach(var layer in layers)layer.Dispose();layers.Clear();
             view=Pane(Pad(Txt("该面板未能加载 · "+ex.GetType().Name),30,30,30,30),book.Frost(8));
@@ -271,7 +310,7 @@ public sealed partial class DesktopPanel:Window {
     readonly Action openNotifications;
     public DesktopPanel(int index,Action nativeNotifications,Action<int> openPanel){
         if((uint)index>=Titles.Length)throw new ArgumentOutOfRangeException(nameof(index));
-        page=index;this.openPanel=openPanel;UpdateInk();
+        page=index;dark=SystemDark();this.openPanel=openPanel;UpdateInk();
         openNotifications=nativeNotifications;
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/TideDock.Panels;component/Scroll.xaml",UriKind.Relative)});
         Background=Clear;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;
@@ -285,7 +324,7 @@ public sealed partial class DesktopPanel:Window {
         Loaded+=(_,_)=>LayoutGlass();
         IsVisibleChanged+=(_,_)=>{
             entered=false;outsideSince=0;
-            if(IsVisible){timer.Start();leaveWatch.Start();ArrangeGlass();}
+            if(IsVisible){ApplyTheme(SystemDark());timer.Start();leaveWatch.Start();ArrangeGlass();}
             else{leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
         };
         leaveWatch.Tick+=(_,_)=>WatchPointer();
@@ -299,6 +338,7 @@ public sealed partial class DesktopPanel:Window {
         DpiChanged+=(_,_)=>ArrangeGlass();SizeChanged+=(_,_)=>ArrangeGlass();
         Closed+=(_,_)=>{dead=true;leaveWatch.Stop();timer.Stop();ReleaseLayers();};
         timer.Tick+=(_,_)=>{
+            ApplyTheme(SystemDark());
             if(Environment.TickCount64>hideAt)message.Visibility=Visibility.Collapsed;
             if(page==2&&WindowState!=WindowState.Minimized)RefreshMedia();
         };
@@ -312,7 +352,7 @@ public sealed partial class DesktopPanel:Window {
         BuildPanel();
     }
     // Screen coordinates are physical pixels, including on monitors left of the primary.
-    internal static Int32Rect BatteryBounds(int left,int top,int width,int barY,double dpi,int clickX,double designW,double designH){
+    public static Int32Rect BatteryBounds(int left,int top,int width,int barY,double dpi,int clickX,double designW,double designH){
         int margin=(int)Math.Round(16*dpi),gap=(int)Math.Round(10*dpi);
         int roomW=Math.Max(1,width-2*margin),roomH=Math.Max(1,barY-gap-top-margin);
         double factor=Math.Min(dpi,Math.Min(roomW/designW,roomH/designH));
@@ -321,8 +361,11 @@ public sealed partial class DesktopPanel:Window {
         return new Int32Rect(x,barY-gap-h,w,h);
     }
     int placement;
-    public void Present(int left,int top,int width,int height,double dpi,int? clickX=null,int? barY=null){
+    public void Present(int left,int top,int width,int height,double dpi,int? clickX=null,int? barY=null,
+        Int32Rect? startButton=null,bool passive=false){
         if(dead)return;
+        startAnchor=page==1?startButton:null;
+        ShowActivated=!passive;
         entered=false;outsideSince=0;
         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
         int index=page;
@@ -332,12 +375,13 @@ public sealed partial class DesktopPanel:Window {
         int x=left+(width-w)/2,y=top+(height-h)/2;
         if(index==1){x=left+Math.Min((width-w)/2,(int)(140*dpi));y=top+height-h-(int)(82*dpi);}
         if(index==2){x=left+width-w-(int)(22*dpi);y=top+height-h-(int)(82*dpi);}
-        if(index==3 && clickX.HasValue && barY.HasValue){
+        if(startAnchor.HasValue && clickX.HasValue && barY.HasValue){
             var bounds=BatteryBounds(left,top,width,barY.Value,dpi,clickX.Value,stage.Width,stage.Height);
             x=bounds.X;y=bounds.Y;w=bounds.Width;h=bounds.Height;
             Width=w/dpi;Height=h/dpi;
         }
         if(!IsVisible){Left=x/dpi;Top=y/dpi;Show();}
+        if(startAnchor.HasValue)entered=true;
         int ticket=++placement;
         bool changed=Math.Abs(VisualTreeHelper.GetDpi(this).DpiScaleX-dpi)>.01;
         SetWindowPos(handle,0,x,y,w,h,0x10);
@@ -349,7 +393,8 @@ public sealed partial class DesktopPanel:Window {
             SetWindowPos(handle,0,x,y,w,h,0x14);
             UpdateLayout();LayoutGlass();
         });
-        UpdateLayout();LayoutGlass();Activate();
+        UpdateLayout();LayoutGlass();
+        if(!passive)Activate();
     }
     [DllImport("user32.dll")]static extern bool SetWindowPos(nint h,nint after,int x,int y,int w,int height,uint flags);
 }

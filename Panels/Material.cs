@@ -10,17 +10,11 @@ namespace TideDock.Panels;
 
 internal sealed class StyleBook {
     readonly Dictionary<string,ShellRules> sheets=[];
-    internal readonly Dictionary<int,string> nav=[];
     public StyleBook(){
         using var stream=typeof(StyleBook).Assembly.GetManifestResourceStream("TideDock.Panels.Style")!;
         using var doc=JsonDocument.Parse(stream);
         foreach(var item in doc.RootElement.EnumerateObject()){
-            sheets[item.Name]=new(item.Value);
-            if(item.Name=="Settings")foreach(var rule in item.Value.GetProperty("Controls").EnumerateArray()){
-                var path=rule.GetProperty("Selector").GetString()!;
-                var m=Regex.Match(path,@"SettingsNavigationViewItem\[(\d+)\].*PointerStates.*#Icon$");
-                if(m.Success)nav[int.Parse(m.Groups[1].Value)]=path;
-            }
+            if(item.Name!="Settings")sheets[item.Name]=new(item.Value);
         }
     }
     internal Dictionary<string,string> Get(string sheet,string path,string state="Normal",bool dark=true,IReadOnlyDictionary<string,string>? vars=null)=>
@@ -32,10 +26,9 @@ internal sealed class StyleBook {
     internal static uint Hex(string val)=>Convert.ToUInt32(val.TrimStart('#'),16);
     internal static double Number(string val)=>double.Parse(val,System.Globalization.CultureInfo.InvariantCulture);
     internal static string Data(string markup)=>Attr(markup,"Data");
-    internal readonly record struct Spec(float Blur,uint Tint,double Radius);
+    internal readonly record struct Spec(float Blur,uint Tint,double Radius,bool Acrylic=false);
+    internal Spec ExplorerGlass()=>new(25,0x3A232323u,8,true);
     internal Spec Frost(double radius)=>new(25,0x3A232323u,radius);
-    // StoreFrame's tint is already drawn by Grid#ContentGrid. Do not apply it twice.
-    internal Spec SettingsGlass()=>new(25,0,8);
     internal Spec Glass(string sheet,string id){
         var d=Get(sheet,id);
         // Use the embedded theme's neutral brush, not the dock's reflective finish.
@@ -47,7 +40,7 @@ internal sealed class StyleBook {
 }
 
 // The only HWNDs changed by this renderer are the preview's own backplates.
-internal sealed class Material(System.Windows.Controls.Border target,StyleBook.Spec spec,bool night):IDisposable {
+internal sealed class Material(System.Windows.Controls.Border target,StyleBook.Spec spec):IDisposable {
     [DllImport("TideGlass.dll")]static extern int GlassCreate(nint h,int w,int height,float scale,out nint p);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
@@ -57,6 +50,24 @@ internal sealed class Material(System.Windows.Controls.Border target,StyleBook.S
     [DllImport("TideGlass.dll")]static extern int GlassFrame(nint p,int w,int h,float scale,float radius);
     [DllImport("TideGlass.dll")]static extern int GlassTint(nint p,uint argb);
     [DllImport("TideGlass.dll")]static extern void GlassClose(nint p);
+    [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint window,int key,ref int value,int size);
+    [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(nint window,int key,out int value,int size);
+    [DllImport("dwmapi.dll")]static extern int DwmExtendFrameIntoClientArea(nint window,ref Margins area);
+    [StructLayout(LayoutKind.Sequential)]struct Margins{public int Left,Right,Top,Bottom;}
+    bool acrylic;
+    // Translucent Explorer11 requests DWMSBT_TRANSIENTWINDOW. This is our own
+    // unpainted backplate, never Explorer's HWND. Fall back to the saved accent
+    // only if the compositor declines the requested material.
+    bool TryAcrylic(bool dark){
+        int type=3,mode=dark?1:0,rounded=2;
+        var area=new Margins{Left=-1,Right=-1,Top=-1,Bottom=-1};
+        if(DwmSetWindowAttribute(hwnd,20,ref mode,4)<0 ||
+           DwmExtendFrameIntoClientArea(hwnd,ref area)<0 ||
+           DwmSetWindowAttribute(hwnd,38,ref type,4)<0 ||
+           DwmGetWindowAttribute(hwnd,38,out int actual,4)<0 || actual!=type)return false;
+        DwmSetWindowAttribute(hwnd,33,ref rounded,4);
+        return true;
+    }
     nint hwnd,glass;
     float previousScale;
     bool liquid,initialized;
@@ -68,24 +79,29 @@ internal sealed class Material(System.Windows.Controls.Border target,StyleBook.S
         edge.Freeze();return edge;
     }
     readonly Brush normalEdge=target.BorderBrush;
-    readonly Brush reading=target.Background;
-    // Bound the worst-case luminance of a white/black wallpaper before ink.
-    // No screenshot, sampling, whole-window opacity or per-frame work.
-    static Brush Guard(uint tint,bool dark){
-        double a=(tint>>24)/255d;
-        double channel=(tint&255)/255d;
-        double exposed=dark?1-a+a*channel:1-a*channel;
-        byte cover=(byte)Math.Clamp(Math.Ceiling(255*(1-(dark?.385:.345)/Math.Max(.01,exposed))),0,255);
-        var brush=new SolidColorBrush(dark?Color.FromArgb(cover,0,0,0):Color.FromArgb(cover,255,255,255));
-        brush.Freeze();return brush;
+    readonly Brush liquidFill=target.Background;
+    uint appliedTint;
+    void Tint(bool dark){
+        uint color=liquid?0x14090909u:ShellRules.ThemeTint(spec.Tint,dark);
+        if(glass==0 || color==appliedTint)return;
+        Marshal.ThrowExceptionForHR(GlassTint(glass,color));
+        appliedTint=color;
     }
-    readonly Brush classic=Guard(spec.Tint,night);
+    internal void UpdateTheme(bool dark){
+        if(failed){Fallback(dark);return;}
+        if(!acrylic){
+            try{Tint(dark);}catch{Dispose();Fallback(dark);}
+            return;
+        }
+        int mode=dark?1:0;
+        DwmSetWindowAttribute(hwnd,20,ref mode,4);
+    }
     public void Finish(bool value){
         if(initialized&&liquid==value)return;
         initialized=true;
         Dispose();failed=false;liquid=value;
         target.BorderBrush=value?rim:spec.Radius==15?Brushes.Transparent:normalEdge;
-        target.Background=value?reading:classic;
+        target.Background=value?liquidFill:Brushes.Transparent;
     }
     bool failed;
     public bool Live=>hwnd!=0&&!failed;
@@ -101,18 +117,32 @@ internal sealed class Material(System.Windows.Controls.Border target,StyleBook.S
                 hwnd=CreateWindowExW(0x082000A0,"STATIC","TideDock · Preview",0x80000000,x,y,w,h,0,0,0,0);
                 if(hwnd==0)throw new InvalidOperationException();
                 previousScale=scale;
-                Marshal.ThrowExceptionForHR(liquid?GlassCreate(hwnd,w,h,scale,out glass):
-                    GlassShell(hwnd,w,h,scale,Math.Clamp(spec.Blur,1f,60f),out glass));
-                Marshal.ThrowExceptionForHR(GlassTint(glass,liquid?0x14090909u:spec.Tint));
+                if(!liquid && spec.Acrylic){
+                    acrylic=TryAcrylic(dark);
+                    if(!acrylic){
+                        DestroyWindow(hwnd);
+                        hwnd=CreateWindowExW(0x082000A0,"STATIC","TideDock · Preview",0x80000000,x,y,w,h,0,0,0,0);
+                        if(hwnd==0)throw new InvalidOperationException();
+                    }
+                }
+                if(!acrylic){
+                    Marshal.ThrowExceptionForHR(liquid?GlassCreate(hwnd,w,h,scale,out glass):
+                        GlassShell(hwnd,w,h,scale,Math.Clamp(spec.Blur,1f,60f),out glass));
+                    Tint(dark);
+                }
             }
             if(glass!=0)Marshal.ThrowExceptionForHR(GlassFrame(glass,w,h,scale,(float)spec.Radius*scale));
             if(!SetWindowPos(hwnd,front,x,y,w,h,0x250))throw new InvalidOperationException();
         }catch{
-            Dispose();failed=true;
-            if(target is System.Windows.Controls.Border panel)panel.Background=dark?new SolidColorBrush(Color.FromRgb(30,32,36)):Brushes.White;
+            Dispose();Fallback(dark);
         }
     }
+    void Fallback(bool dark){
+        failed=true;
+        target.Background=dark?new SolidColorBrush(Color.FromRgb(30,32,36)):Brushes.White;
+    }
     public void Dispose(){
+        acrylic=false;appliedTint=0;
         if(glass!=0){GlassClose(glass);glass=0;}
         if(hwnd!=0)DestroyWindow(hwnd);
         hwnd=0;

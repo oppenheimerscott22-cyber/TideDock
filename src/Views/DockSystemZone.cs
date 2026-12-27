@@ -129,6 +129,11 @@ internal sealed class DockSystemZone : IDisposable
         return null;
     }
     internal string ActionId(double x,double w)=>Hit(x,w)?.ToString()??"";
+    internal double AnchorX(double w){
+        Arrange(w);
+        for(int i=0;i<count;i++)if(cells[i].Kind==Part.Battery)return (cells[i].Start+cells[i].End)/2;
+        return w/2;
+    }
     public string Hint(double localX,double width)=>Hit(localX,width) switch {
         Part.Tray=>"显示隐藏的图标",
         Part.Input=>(languageName==""?"输入法":languageName)+" · 切换输入法",
@@ -225,7 +230,7 @@ internal sealed class DockSystemZone : IDisposable
         }
         GlassMenu.Show(menu);
     }
-    public void Click(double localX,double width,bool rightClick,(Native.Desk Screen,int X,int BarY) anchor) {
+    public void Click(double localX,double width,bool rightClick) {
         var part=Hit(localX,width);
         if(part==null)return;
         if(rightClick){openMenu();return;}
@@ -236,9 +241,7 @@ internal sealed class DockSystemZone : IDisposable
             case Part.Volume:Shortcut(0x41);break;
             case Part.Clock:if(!App.Present(2))Shortcut(0x4e);break;
             case Part.Battery:
-                if(App.Present(3,anchor))break;
-                try{Process.Start(new ProcessStartInfo("ms-settings:powersleep"){UseShellExecute=true});}
-                catch{openMenu();}
+                if(!App.OpenSettingsUri(power:true) && !App.OpenSettingsUri())openMenu();
                 break;
         }
     }

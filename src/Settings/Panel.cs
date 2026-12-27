@@ -117,6 +117,7 @@ sealed partial class Panel : Window {
         nav.PaneHeader=brand;
         string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
+        nav.FooterMenuItems.Add(new NavigationViewItem{Icon=Glyph("\uE946"),Content="关于",Tag=titles.Length});
         var foot=new StackPanel{Spacing=12,Margin=new Thickness(16,12,16,19)};
         pause.Click+=(_,_)=>Send("pause");foot.Children.Add(status);foot.Children.Add(pause);nav.PaneFooter=foot;
         var body=new Grid{Padding=new Thickness(29,22,16,16),RowSpacing=12};
@@ -365,6 +366,18 @@ sealed partial class Panel : Window {
         rows=null;manager=null;
         islandInfo=null;fontPicker=null;islandButtons.Clear();
         page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
+        if(i==titles.Length){
+            heading.Text="关于潮汐桌面";
+            sub.Text="Tide Desktop   ·   Windows 11 x64   ·   WinUI 3";
+            const string repo="https://github.com/oppenheimerscott22-cyber/TideDock";
+            static HyperlinkButton Link(string text,string url)=>new(){Content=text,NavigateUri=new Uri(url)};
+            Card("\uE7F4","潮汐桌面  1.0","潮汐坞与顶部智能岛可独立开关，无需 Windhawk。",Link("访问官网","https://oppenheimerscott22-cyber.github.io/TideDock/"));
+            Card("\uE896","版本与下载","查看更新说明、安装包和校验文件。",Link("查看版本",repo+"/releases/latest"));
+            Card("\uE943","开源项目","MIT 许可证  ·  © 2026 TideDock contributors",Link("查看源码",repo));
+            Card("\uE939","反馈问题","提交问题时请附上复现步骤，并遮挡截图中的个人信息。",Link("问题反馈",repo+"/issues"));
+            Sync();scroll.ChangeView(null,0,null,true);
+            return;
+        }
         heading.Text=titles[i];sub.Text=intros[i];
         switch(i){
         case 0:
@@ -398,12 +411,12 @@ sealed partial class Panel : Window {
             Card("\uE8B7","文件","坞中左键打开文件面板，Shift + 单击切换原生窗口。",ActionButton("打开","files"));
             Card("\uE80F","开始","搜索应用、打开最近使用的程序。",ActionButton("打开","start"));
             Card("\uE7E7","通知与日历面板","媒体、日历和快捷设置，Win + N 查看原生通知。",ActionButton("打开","notifications"));
-            Card("\uE713","系统设置面板","分类浏览，具体设置由 Windows 打开。",ActionButton("打开","system"));
+            Card("\uE713","Windows 原生设置","直接打开系统设置首页。点击坞中的电池可直达电源和电池。",ActionButton("打开","system"));
             Option("\uECA5","双击桌面空白处","双击空白处隐藏或显示图标，双击文件仍由系统打开。");
             Option("\uE8B7","资源管理器","原生亚克力，仅处理文件夹窗口，不改打开和另存为对话框。");
             Option("\uE80F","开始与搜索","在原生开始和搜索的可透区域绘制背景，保留系统控件。");
             Option("\uE7E7","通知与日历","通知、日历、媒体分区绘制，保留面板间隙。");
-            Option("\uE713","Windows 设置","内容区按浅色和深色切换底色与边线，不改导航布局。");
+            Option("\uE713","Windows 设置","只请求系统自带的亚克力背景，不覆盖窗口。关闭后沿用 Windows 默认材质。");
             break;
         case 6:
             Option("\uE7F4","顶部智能岛","沿用原有玻璃与液态分裂动效。");

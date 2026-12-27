@@ -44,7 +44,7 @@ public sealed partial class DesktopPanel {
         Put(frame,new Border{Background=Line},1);
         var fileView=Put(frame,Box("*","36 *"),2);
         var head=Put(fileView,Box("* 182 125 90"));
-        var list=Put(fileView,new ListBox{Background=Clear,BorderThickness=new(0),HorizontalContentAlignment=HorizontalAlignment.Stretch,Foreground=Ink},0,1);
+        var list=Put(fileView,new ListBox{Background=hit,BorderThickness=new(0),HorizontalContentAlignment=HorizontalAlignment.Stretch,Foreground=Ink},0,1);
         AutomationProperties.SetName(list,"当前文件夹内容");
         ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
@@ -60,7 +60,7 @@ public sealed partial class DesktopPanel {
                 if(cell.DataContext is not Item data)return;
                 var line=Put(cell,Box("* 182 125 90"));
                 var title=Put(line,Box("34 *"));
-                Put(title,Glyph(data.Folder?"\uE8B7":"\uE8A5",17,data.Folder?B(dark?"#FFDA83":"#784604"):Accent));
+                Put(title,Glyph(data.Folder?"\uE8B7":"\uE8A5",17,data.Folder?folderInk:Accent));
                 Put(title,Pad(Txt(data.Name,13.5),0,0,10,0),1);
                 Put(line,Txt(data.Stamp,13,Soft),1);Put(line,Txt(data.Type,13,Soft),2);Put(line,Txt(data.Size,13,Soft),3);
             }
@@ -154,6 +154,6 @@ public sealed partial class DesktopPanel {
         foreach(var drive in DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed))Place("\uEDA2","本地磁盘 ("+drive.Name[..2]+")",drive.Name);
         string[] columns=["名称","修改日期","类型","大小"];
         for(int i=0;i<4;i++){int col=i;Put(head,Btn(Pad(Txt(columns[i],13,Ink,true),8,0,0,0),columns[i],()=>{reverse=sort==col&&!reverse;sort=col;Paint();},0,32),i);}
-        Load();return Pane(root,book.Frost(8));
+        Load();return Pane(root,book.ExplorerGlass());
     }
 }

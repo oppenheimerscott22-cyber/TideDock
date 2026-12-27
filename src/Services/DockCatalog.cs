@@ -21,7 +21,7 @@ internal sealed class DockCatalog : IDisposable
     sealed record Entry(string Id,string Key,string Label,BitmapSource? Icon,string Target);
     sealed record ProcessInfo(uint Pid,string Name,string Path,string AppId);
     sealed record WindowInfo(nint Handle,nint Screen,Entry App,double? Progress,long Sequence);
-    readonly Dictionary<nint,(uint Pid,long Sequence,ProcessInfo Info)> windows=new();
+    readonly Dictionary<nint,(uint Owner,uint Pid,long Sequence,ProcessInfo Info)> windows=new();
     readonly Dictionary<string,Entry> cache=new(CI);
     readonly Dictionary<string,long> order=new(CI);
     readonly List<Entry> pins=new();
@@ -155,6 +155,39 @@ internal sealed class DockCatalog : IDisposable
         }catch(Exception){ /* leave the last complete pin list on a transient shell failure */ }
     }
 
+    [StructLayout(LayoutKind.Sequential,Pack=4)]
+    struct PropertyKey { public Guid Format; public uint Id; }
+    [StructLayout(LayoutKind.Explicit,Size=24)]
+    struct Variant {
+        [FieldOffset(0)] public ushort Type;
+        [FieldOffset(8)] public nint Text;
+    }
+    [ComImport,InterfaceType(ComInterfaceType.InterfaceIsIUnknown),Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    interface IPropertyStore {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index,out PropertyKey key);
+        [PreserveSig] int GetValue(in PropertyKey key,out Variant value);
+    }
+    [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(nint hwnd,in Guid iid,[MarshalAs(UnmanagedType.Interface)]out IPropertyStore? store);
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref Variant value);
+    // During a cold start the minimized UWP child may already be detached.
+    // Use the frame's AppUserModelID, never a localized caption or host executable.
+    internal static string FrameAppId(nint h){
+        IPropertyStore? store=null;
+        Variant value=default;
+        try{
+            var iid=typeof(IPropertyStore).GUID;
+            if(SHGetPropertyStoreForWindow(h,iid,out store)<0 || store==null)return "";
+            var key=new PropertyKey{Format=new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"),Id=5};
+            if(store.GetValue(key,out value)<0 || value.Type!=31 || value.Text==0)return "";
+            var id=Marshal.PtrToStringUni(value.Text)??"";
+            return Packaged(id)?id:"";
+        }catch(COMException){return "";}
+        finally{
+            PropVariantClear(ref value);
+            if(store!=null)Marshal.ReleaseComObject(store);
+        }
+    }
     static ProcessInfo Inspect(uint pid)
     {
         string path="",name="",appId="";
@@ -189,7 +222,9 @@ internal sealed class DockCatalog : IDisposable
                 FileVersionInfo.GetVersionInfo(info.Path).FileDescription?.Trim() is { Length: >0 and <100 } caption)
                 label=caption;
         }catch(Exception){}
+        if(key=="systemsettings")label=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh"?"设置":"Settings";
         var icon=info.AppId!=""?ShellIcon(@"shell:AppsFolder\"+info.AppId):null;
+        if(key=="systemsettings" && icon==null)icon=ShellIcon(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),@"ImmersiveControlPanel\SystemSettings.exe"));
         icon??=WindowIcon(hwnd);
         if(icon==null && info.Path!="" && !info.Path.StartsWith(@"\\"))icon=ShellIcon(info.Path);
         return cache[id]=new(id,key,label,icon,target);
@@ -214,12 +249,19 @@ internal sealed class DockCatalog : IDisposable
                 if(GetWindowTextLengthW(h)==0 && !IsIconic(h) && (ex&WS_EX_APPWINDOW)==0)return true;
                 GetWindowThreadProcessId(h,out uint pid);
                 if(pid==0 || pid==Environment.ProcessId)return true;
+                uint owner=pid;
+                bool known=windows.TryGetValue(h,out var row) && row.Owner==owner;
                 if(cls=="ApplicationFrameWindow"){
                     var child=FindWindowExW(h,0,"Windows.UI.Core.CoreWindow",null);
                     if(child!=0 && GetWindowThreadProcessId(child,out uint childPid)!=0 && childPid!=0)pid=childPid;
+                    else if(known && IsIconic(h))pid=row.Pid;
                 }
-                if(!windows.TryGetValue(h,out var row) || row.Pid!=pid)
-                    windows[h]=row=(pid,++sequence,Inspect(pid));
+                if(!known || row.Pid!=pid){
+                    var info=Inspect(pid);
+                    if(cls=="ApplicationFrameWindow" && pid==owner && info.AppId=="" && FrameAppId(h) is {Length:>0} id)
+                        info=info with{AppId=id};
+                    windows[h]=row=(owner,pid,known?row.Sequence:++sequence,info);
+                }
                 seen.Add(h);
                 if(CI.Equals(row.Info.Name,"explorer") && cls is not ("CabinetWClass" or "ExploreWClass" or "OperationStatusWindow"))return true;
                 var app=Identify(row.Info,h);

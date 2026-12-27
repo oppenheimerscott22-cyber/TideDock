@@ -21,19 +21,25 @@ internal sealed class TrayGlass:IDisposable {
     [DllImport("user32.dll")]static extern int SetWindowRgn(nint h,nint rgn,bool draw);
     [DllImport("gdi32.dll")]static extern nint CreateRectRgn(int l,int t,int r,int b);
     [DllImport("gdi32.dll")]static extern bool DeleteObject(nint o);
+    [DllImport("gdi32.dll")]static extern int CombineRgn(nint dst,nint a,nint b,int mode);
+    [DllImport("user32.dll")]static extern bool GetCursorPos(out POINT pt);
     static TrayGlass? current;
+    static (nint Window,int Width,int Height,double Scale,Rect[]? Cells) lastGrid;
     internal static bool Enabled=true;
     static int generation;
     readonly nint tray;
     readonly RECT box;
     readonly GlassPane glass;
-    readonly DispatcherTimer watch=new(){Interval=TimeSpan.FromMilliseconds(55)};
+    readonly DispatcherTimer watch=new(){Interval=TimeSpan.FromMilliseconds(16)};
     HwndSource? ink;
     readonly double scale;
     bool ownsRegion;
     TrayLens? lens;
     long nextCheck;
     bool reading;
+    Rect hover=Rect.Empty;
+    int misses;
+    readonly long opened=Environment.TickCount64;
     static nint ShellPopup(){
         var h=FindWindowW("TopLevelWindowForOverflowXamlIsland",null);
         var bar=FindWindowW("Shell_TrayWnd",null);
@@ -49,34 +55,42 @@ internal sealed class TrayGlass:IDisposable {
     public static void Close(){generation++;current?.Dispose();current=null;}
     public static async Task Attach(Func<bool> alive,Func<(bool Focus,bool Lens,int Zoom)> style){
         Close();
-        long started=Environment.TickCount64;
         int ticket=generation;
         try{
             nint h=ShellPopup();
             if(!Enabled || h==0 || !IsWindowVisible(h) || SystemParameters.HighContrast ||
                 Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),0))return;
-            // The shell translates the icon grid vertically while opening.
-            // Paint the complete glass first, without waiting for UI Automation.
+            // Leave the original flyout alone until the icon grid has settled.
             for(int attempt=0;attempt<4;attempt++){
                 if(attempt>0)await Task.Delay(16);
                 if(ticket!=generation || !alive() || !IsWindowVisible(h) || !GetWindowRect(h,out var r))return;
                 if(r.Right-r.Left<36 || r.Bottom-r.Top<36)continue;
                 var host=current=new TrayGlass(h,r);
-                if(!host.Valid() || !host.Show()){
+                if(!host.Valid() || !host.RegionFree()){
                     host.Dispose();current=null;continue;
                 }
-                long first=Environment.TickCount64-started;
                 host.lens=new TrayLens(h,r,host.scale,style);
-                host.nextCheck=Environment.TickCount64+210;
+                // Reuse only confirmed geometry of this exact popup. Re-read it
+                // after the shell slide, including changes within the last row.
+                if(lastGrid.Window==h && lastGrid.Width==r.Right-r.Left && lastGrid.Height==r.Bottom-r.Top &&
+                   lastGrid.Scale==host.scale && lastGrid.Cells is {Length:>0} cached){
+                    host.lens.Cells=cached;
+                    if(!host.Show()||!host.SyncMask(true)){lastGrid=default;Close();return;}
+                    App.Log($"tray cached mask={cached.Length} elapsed={Environment.TickCount64-host.opened}ms");
+                    host.nextCheck=Environment.TickCount64+275;
+                }
                 host.watch.Tick+=(_,_)=>{
                     if(current!=host){host.watch.Stop();return;}
                     if(!alive() || !Enabled || SystemParameters.HighContrast || !host.Valid() ||
                         GetDpiForWindow(h)!=Math.Round(host.scale*96) || GetAsyncKeyState(27)<0){Close();return;}
-                    host.lens.Poll();
+                    if(host.ownsRegion){
+                        if(!host.SyncMask(false)){Close();return;}
+                        host.lens.Poll();
+                    }
                     if(!host.reading && Environment.TickCount64>=host.nextCheck)host.ReadButtons();
                 };
                 host.watch.Start();
-                App.Log($"tray continuous glass={first}ms, {r.Right-r.Left}x{r.Bottom-r.Top}");
+                if(!host.ownsRegion)host.ReadButtons();
                 return;
             }
         }catch(Exception e){if(ticket==generation)Close();App.Log("tray glass: "+e.GetType().Name);}
@@ -102,16 +116,46 @@ internal sealed class TrayGlass:IDisposable {
         ink.RootVisual=art;
         if(!SetWindowPos(ink.Handle,tray,x,y,w,h,SWP_NOACTIVATE|0x40) ||
            !glass.Place(ink.Handle,x,y,w,h,scale,radius) || !Valid())return false;
-        // One continuous region, never split or cut out individual buttons.
-        int edge=(int)Math.Round(4*scale),curve=(int)Math.Round(30*scale);
-        if(box.Right-box.Left<edge*2+1||box.Bottom-box.Top<edge*2+1)return false;
-        var initial=CreateRoundRectRgn(edge,edge,box.Right-box.Left-edge+1,box.Bottom-box.Top-edge+1,curve,curve);
-        if(initial==0)return false;
+        return true;
+    }
+    // Keep the native icon cores, not the opaque panel between them.
+    internal static nint IconRegion(Rect[] cells,Rect hot,double dpi){
+        var all=CreateRectRgn(0,0,0,0);
+        if(all==0)return 0;
         try{
-            if(!Valid() || !RegionFree() || !SetPropW(tray,Marker,Environment.ProcessId))return false;
-            if(SetWindowRgn(tray,initial,true)==0){RemovePropW(tray,Marker);return false;}
-            initial=0;ownsRegion=true;return true;
-        }finally{if(initial!=0)DeleteObject(initial);}
+            foreach(var b in cells){
+                bool focus=b==hot;
+                int side=(int)Math.Round(focus?b.Width:16*dpi);
+                int x=(int)Math.Round(b.Left+(b.Width-side)/2),y=(int)Math.Round(b.Top+(b.Height-side)/2);
+                int curve=(int)Math.Round((focus?12:3)*dpi);
+                var part=CreateRoundRectRgn(x,y,x+side+1,y+side+1,curve,curve);
+                if(part==0)return 0;
+                try{if(CombineRgn(all,all,part,2)==0)return 0;}
+                finally{DeleteObject(part);}
+            }
+            var result=all;all=0;return result;
+        }finally{if(all!=0)DeleteObject(all);}
+    }
+    bool SyncMask(bool force){
+        if(lens==null || lens.Cells.Length==0)return false;
+        if(ownsRegion && GetPropW(tray,Marker)!=Environment.ProcessId)return false;
+        Rect hot=Rect.Empty;
+        if(GetCursorPos(out var pt))
+            foreach(var b in lens.Cells)
+                if(b.Contains(pt.X-box.Left,pt.Y-box.Top)){hot=b;break;}
+        if(!force && hot==hover)return true;
+        var mask=IconRegion(lens.Cells,hot,scale);
+        if(mask==0)return false;
+        try{
+            if(!Valid())return false;
+            if(!ownsRegion && (!RegionFree() || !SetPropW(tray,Marker,Environment.ProcessId)))return false;
+            if(SetWindowRgn(tray,mask,true)==0){
+                if(!ownsRegion)RemovePropW(tray,Marker);
+                return false;
+            }
+            mask=0;ownsRegion=true;hover=hot;
+            return true;
+        }finally{if(mask!=0)DeleteObject(mask);}
     }
     internal static bool Aligned(Rect[] cells,int w,int h,double dpi){
         if(cells.Length is 0 or >100 || w<20 || h<20 || w>2200 || h>2200 || dpi<1 || dpi>4)return false;
@@ -130,7 +174,7 @@ internal sealed class TrayGlass:IDisposable {
         }
         return true;
     }
-    // Read hit bounds only for hover, never to clip or delay the background.
+    // Only geometry, no screen capture and no app names.
     async void ReadButtons(){
         reading=true;
         try{
@@ -150,12 +194,23 @@ internal sealed class TrayGlass:IDisposable {
             });
             if(current!=this || lens==null || !Valid())return;
             if(Aligned(items,box.Right-box.Left,box.Bottom-box.Top,scale)){
-                lens.Cells=items;
+                misses=0;
+                lastGrid=(tray,box.Right-box.Left,box.Bottom-box.Top,scale,items);
+                if(!items.SequenceEqual(lens.Cells)){
+                    bool first=!ownsRegion;
+                    lens.Cells=items;
+                    if((first&&!Show())||!SyncMask(true)){App.Log("tray native fallback: mask unavailable");Close();return;}
+                    App.Log($"tray icon mask={items.Length} {box.Right-box.Left}x{box.Bottom-box.Top} elapsed={Environment.TickCount64-opened}ms");
+                }
                 nextCheck=Environment.TickCount64+1600;
                 lens.Poll();
-            }else{lens.Cells=[];nextCheck=Environment.TickCount64+85;}
-        }catch{nextCheck=Environment.TickCount64+650;}
+            }else Retry(items.Length);
+        }catch{if(current==this)Retry(-1);}
         finally{reading=false;}
+    }
+    void Retry(int count){
+        if(ownsRegion||ink!=null||++misses>=10){lastGrid=default;App.Log($"tray native fallback: grid={count}");Close();return;}
+        nextCheck=Environment.TickCount64+45;
     }
     bool RegionFree(){
         if(GetPropW(tray,Marker)!=0)return false;

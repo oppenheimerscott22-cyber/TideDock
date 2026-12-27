@@ -252,7 +252,7 @@ internal sealed class App : Application {
             pause.Text=dock==null?"恢复底部坞":"暂停底部坞";
         };
         menu.Items.Add(info);menu.Items.Add("打开设置中心",null,(_,_)=>ShowSettings());menu.Items.Add(new Forms.ToolStripSeparator());
-        string[] pages=["文件","开始与搜索","通知与日历","系统设置"];
+        string[] pages=["文件","开始与搜索","通知与日历","Windows 设置"];
         for(int i=0;i<pages.Length;i++){
             int index=i;
             menu.Items.Add(pages[i],null,(_,_)=>Present(index));
@@ -321,9 +321,29 @@ internal sealed class App : Application {
         if(page>=0)Present(page);
     }
     static readonly string[] PageArgs=["--files","--start","--notifications","--system"];
-    readonly Panels.DesktopPanel?[] surfaces=new Panels.DesktopPanel?[PageArgs.Length];
-    internal static bool Present(int index,(Desk Screen,int X,int BarY)? anchor=null){
-        if(Current is not App a || a.dock==null || (uint)index>=PageArgs.Length)return false;
+    // Keep --system for existing shortcuts. It has no custom window slot.
+    readonly Panels.DesktopPanel?[] surfaces=new Panels.DesktopPanel?[3];
+    static long lastSettingsRequest;
+    static bool lastSettingsPower;
+    internal static bool OpenSettingsUri(bool power=false){
+        try{
+            var app=Current as App;
+            var anchor=app?.dock?.SettingsAnchor();
+            GlassMenu.Dismiss();
+            if(app?.surfaces[1] is {IsVisible:true} start)start.Hide();
+            long now=Environment.TickCount64;
+            if(lastSettingsRequest!=0 && lastSettingsPower==power && now-lastSettingsRequest<350)return true;
+            var origin=Win32.GetForegroundWindow();
+            using var request=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                power?"ms-settings:powersleep":"ms-settings:"){UseShellExecute=true});
+            lastSettingsRequest=now;lastSettingsPower=power;
+            if(anchor is {} at)ShellAdapter.AnchorSettings(at.Screen,at.X,at.BarY,origin,power);
+            return true;
+        }catch(Exception ex){Log("Windows settings: "+ex.GetType().Name);return false;}
+    }
+    internal static bool Present(int index,(Desk Screen,int X,int BarY)? anchor=null,Int32Rect? startButton=null,bool passive=false){
+        if(index==3)return OpenSettingsUri();
+        if(Current is not App a || a.dock==null || (uint)index>=a.surfaces.Length)return false;
         try{
             GlassMenu.Dismiss();
             Desk d;
@@ -339,7 +359,7 @@ internal sealed class App : Application {
                 panel.Closed+=(_,_)=>{if(a.surfaces[index]==panel)a.surfaces[index]=null;};
                 a.surfaces[index]=panel;
             }
-            panel.Present(d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY);
+            panel.Present(d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY,startButton,passive);
             return true;
         }catch(Exception ex){Log("desktop panel "+ex);a.surfaces[index]?.Close();a.surfaces[index]=null;return false;}
     }

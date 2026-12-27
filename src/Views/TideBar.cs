@@ -46,6 +46,23 @@ internal sealed class TideBar:IDisposable
     bool showing,enabled,disposed,dirty=true,sysDirty=true,previewed,wasMoving;
     long hover,leave,completed,pressTime,frameTime,tipSince;
     bool suppressTip,blockCard;
+    bool startShown;
+    internal static bool CanHoverStart(int slot,long elapsed,bool shown,bool blocked,bool down)=>
+        slot==0 && elapsed>=250 && !shown && !blocked && !down;
+    bool StartDown()=>GetAsyncKeyState(1)<0||GetAsyncKeyState(2)<0||GetAsyncKeyState(4)<0||GetAsyncKeyState(27)<0;
+    bool PresentStart(bool passive){
+        var button=new Int32Rect(left,top,d.Px(Pad+pitch),h);
+        return App.Present(1,(d,left+d.Px(Center(0)),top),button,passive);
+    }
+    void QueueStart(){
+        startShown=suppressTip=true;
+        tooltip.Hide();
+        front.Dispatcher.BeginInvoke(new Action(()=>{
+            if(disposed||!showing||!startShown||selected!=0||blockCard||GlassMenu.IsOpen||StartDown()||
+                !GetCursorPos(out var pt)||!Near(pt)||WindowFromPoint(pt)!=front.Handle||Hit((pt.X-left)/s)!=0)return;
+            PresentStart(true);
+        }));
+    }
     POINT blockedAt;
     string pressId="";
     double mouse=-1;
@@ -56,6 +73,11 @@ internal sealed class TideBar:IDisposable
     long layoutStart;
     Forms.ContextMenuStrip? context;
     public Desk Display=>d;
+    internal (Desk Screen,int X,int BarY)? SettingsAnchor(POINT p){
+        if(!showing || disposed || p.X<d.X || p.X>=d.Right || p.Y<d.Top || p.Y>=d.Bottom)return null;
+        int x=Near(p)?p.X:left+d.Px(sys+system.AnchorX(tw));
+        return (d,x,top);
+    }
     public bool IsPreview=>preview.IsOpen;
     public bool HasGlass=>glass!=0;
     public int Groups=>apps.Count(a=>a.Windows.Length>1);
@@ -188,6 +210,7 @@ internal sealed class TideBar:IDisposable
     int Hit(double x)=>x<Pad?0:x>=sys?-2:Math.Clamp((int)((x-Pad)/pitch),0,slots);
     DockApp? At(int slot)=>slot>0 && slot<=slots?apps[first+slot-1]:null;
     void Leave(){
+        startShown=false;
         selected=-1;pressed=-1;previewed=false;mouse=-1;leave=0;suppressTip=false;tooltip.Hide();
         preview.Hide();dirty=sysDirty=true;
     }
@@ -227,6 +250,7 @@ internal sealed class TideBar:IDisposable
             var x=(p.X-left)/s;
             pick=Hit(x);
             if(selected!=pick){
+                startShown=false;
                 suppressTip=false;
                 preview.Hide();previewed=false;tooltip.Hide();
                 selected=pick;hover=now;dirty=sysDirty=true;
@@ -238,7 +262,9 @@ internal sealed class TideBar:IDisposable
             mouse=x;
             DockApp? item=At(pick);
             if(GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0)hover=now;
-            if(!blockCard && Previews && !previewed && item!=null && item.Windows.Length>0 && now-hover>=PreviewDelay){
+            if(pick==0 && CanHoverStart(pick,now-hover,startShown,blockCard,StartDown())){
+                QueueStart();
+            }else if(!blockCard && Previews && !previewed && item!=null && item.Windows.Length>0 && now-hover>=PreviewDelay){
                 preview.Show(item.Windows,left+d.Px(Center(pick)),top,d.X,d.Right);
                 previewed=true;
             }else if(!blockCard && !preview.IsOpen && now-hover>=(Previews && item?.Windows.Length>0?Math.Max(560,PreviewDelay+60):560) && !suppressTip && !tooltip.IsOpen){
@@ -453,11 +479,14 @@ internal sealed class TideBar:IDisposable
             if(slot==-2){
                 if(msg==0x208)return 0;
                 if(x>=sys+tw)openMenu();
-                else system.Click(x-sys,tw,msg==0x205,(d,left+unchecked((short)lp),top));
+                else system.Click(x-sys,tw,msg==0x205);
             }else if(msg==0x205){
                 if(item!=null)AppMenu(item);else openMenu();
             }else if(slot==0){
-                if(msg==0x202)DockSystemZone.StartMenu();
+                if(msg==0x202){
+                    startShown=suppressTip=true;
+                    if(!PresentStart(false))DockSystemZone.StartMenu();
+                }
             }else if(item!=null){
                 if(msg==0x202 && item.Key=="explorer" && GetAsyncKeyState(0x10)>=0 && App.Present(0))return 0;
                 if(msg==0x202 && item.Key=="systemsettings" && item.Windows.Length==0 && App.Present(3))return 0;

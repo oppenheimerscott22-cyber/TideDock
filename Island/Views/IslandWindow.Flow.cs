@@ -33,8 +33,9 @@ public partial class IslandWindow
         if(_tracking==enabled)return;
         _tracking=enabled;
         if(!enabled){
-            _flowStop.Cancel();_working=[];_other=[];_rates=[];
-            _shown=null;_waiting.Clear();_rateExpiry.Stop();RefreshFlow();return;
+            _working=[];_other=[];_rates=[];
+            _shown=null;_waiting.Clear();_rateExpiry.Stop();RefreshFlow();
+            _flowStop.Cancel();return;
         }
         if(_flowStop.IsCancellationRequested)_flowStop=new();
         var token=_flowStop.Token;
@@ -177,7 +178,8 @@ public partial class IslandWindow
         double limit=Math.Max(600,Math.Floor((work.Right-work.Left)*96.0/Math.Max(96u,dpi))-32);
         int capacity=Math.Max(1,(int)((limit-286)/222));
         var others=_other.GroupBy(x=>x.App).OrderBy(x=>x.Key switch{"WorkBuddy"=>0,"Antigravity"=>1,_=>2}).ToArray();
-        bool codex=_shown!=null || _working.Length>1 || (_working.Length>0 && (_other.Length>0 || _noticeUntil>clock));
+        // The first active root task gets a capsule, even before token data arrives.
+        bool codex=_shown!=null || _working.Length!=0;
         int total=others.Length+(codex?1:0);
         var page=Page(total,capacity,_shown!=null,_round);
         double next=double.PositiveInfinity;

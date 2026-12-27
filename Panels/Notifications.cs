@@ -115,7 +115,7 @@ public sealed partial class DesktopPanel {
             var start=month.AddDays(-(((int)month.DayOfWeek+6)%7));
             for(int n=0;n<42;n++){
                 var day=start.AddDays(n);bool chosen=day==selected;
-                var text=Txt(day.Day.ToString(),13.5,chosen?B(dark?"#FF10212B":"#FFFFFFFF"):day.Month==month.Month?Ink:Soft,chosen||day.Month==month.Month);
+                var text=Txt(day.Day.ToString(),13.5,chosen?dateInk:day.Month==month.Month?Ink:Soft,chosen||day.Month==month.Month);
                 text.TextAlignment=TextAlignment.Center;if(chosen)text.Effect=null;else if(day.Month!=month.Month)text.Opacity=.88;
                 var dot=Tile(text,chosen?Accent:Clear,17,0,day==DateTime.Today?Accent:null);dot.Width=dot.Height=32;
                 Put(dates,Btn(dot,day.ToShortDateString(),()=>{selected=day;month=new(day.Year,day.Month,1);Draw();},0,36));

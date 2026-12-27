@@ -59,7 +59,13 @@ try {
     $first=Poll
     Check ($first.Running.Count -eq 1 -and $first.Samples[0].Speed -eq 10) 'single thread, no subagents'
     ShowActivity $first
-    Check (@(Cells).Count -eq 0) 'single Codex retains default glass'
+    $single=@(Cells)
+    Check ($single.Count -eq 1 -and $single[0].App -eq 'Codex' -and $single[0].Thread -eq $id1) 'first work splits independently'
+    Check ($single[0].Summary -eq 'A' -and $single[0].Rate -eq '10 tok/s' -and $win.FindName('Card').Width -eq 600) 'single Codex expanded model and rate'
+    Value '_rates' ([Array]::CreateInstance($ag.Assembly.GetType('AI_Island.Services.AgentSample'),0))
+    Render
+    Check ((Cells).Rate -eq '— tok/s' -and (Cells).Thread -eq $id1) 'do not wait for token samples'
+    ShowActivity $first
     AddLog $two $id2
     Emit $two @{type='turn_context';payload=@{model='A'}}
     UsageLine $two 100 1

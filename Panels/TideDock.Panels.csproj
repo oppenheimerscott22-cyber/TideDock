@@ -8,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Panels.json" LogicalName="TideDock.Panels.Style"/>
+    <Resource Include="InkEdge.ps" />
+    <!-- Retain the former implementation as source only for rollback. -->
+    <Compile Remove="Settings.cs" />
     <Compile Include="..\src\Views\IslandFinish.cs" Link="IslandFinish.cs"/>
     <Compile Include="..\src\Native\ShellRules.cs" Link="ShellRules.cs"/>
   </ItemGroup>

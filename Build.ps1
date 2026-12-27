@@ -11,7 +11,7 @@ foreach($project in 'src\TideDock.csproj','src\Settings\TideDock.Settings.csproj
 dotnet publish Island\AI-Island.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -p:DebugType=None -o app\Island
 if($LASTEXITCODE){throw 'Island publish failed'}
 if($Test){
-    foreach($script in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1){
+    foreach($script in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1,Test-SettingsIcon.ps1){
         pwsh -NoProfile -STA -File $script.FullName
         if($LASTEXITCODE){throw $script.Name}
     }

@@ -3,35 +3,63 @@
 <title>潮汐桌面 · Tide Desktop — Windows 11 下载</title>
 <meta name="description" content="开源的 Windows 11 x64 桌面工具。顶部岛显示 AI 任务，底部坞管理多屏窗口。免费获取安装包、校验值和源代码。">
 <link rel="icon" href="TideDock.png">
-<style>
-*{box-sizing:border-box}html{color-scheme:dark;background:#07101c;color:#f6f9ff;font:16px/1.75 "Segoe UI","Microsoft YaHei",sans-serif}body{margin:0;background:radial-gradient(ellipse 48% 25% at 75% 12%,#0d3959,transparent)}main{width:min(1152px,91%);margin:auto}a{color:#90efe8;text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:3px solid #ffe081;outline-offset:4px}nav,footer,.logo,.buttons{display:flex;align-items:center;gap:18px;flex-wrap:wrap}nav,footer{padding:21px 0;border-bottom:1px solid #ffffff20}.logo{font-size:19px;gap:10px;margin-right:auto;color:white;font-weight:700}.logo img{width:38px}.hero{display:grid;grid-template-columns:45% 55%;align-items:center;padding:80px 0 74px}h1,h2,h3,p{margin:0}h1{font-size:clamp(44px,5.6vw,80px);line-height:1.22;letter-spacing:-.035em;margin:15px 0 23px}h1 em{font-style:normal;color:#87efe7}p,li{color:#c4d3e6}.intro{font-size:18px;max-width:26em;padding-right:20px}.buttons{margin:28px 0 13px}.download{font-weight:700;background:#90efe8;color:#042023;padding:13px 25px;border-radius:30px}.download:hover{background:#b9fff9;text-decoration:none}small,.meta{font-size:14px;color:#a6bbd2}.badge{font:bold 14px/1.5 Consolas,monospace;color:#8be7ee;letter-spacing:.09em}
-.screen{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 20% 96%,#28b0c4,transparent 65%),linear-gradient(156deg,#172848,#05236c 60%,#066bb5);aspect-ratio:1.5;border-radius:23px;border:1px solid #ffffff55;box-shadow:0 30px 70px #0005;display:flex;justify-content:space-around;flex-direction:column;align-items:center}
-.screen:before,.screen:after{content:"";width:145%;height:64%;border-radius:50%;position:absolute;bottom:-24%;transform:rotate(-18deg);box-shadow:0 -8px 48px #7fffee82,inset 0 18px 42px #8ff7ff70;background:linear-gradient(#0c7699,#061736 75%);z-index:-1}.screen:after{bottom:-37%;transform:rotate(13deg);opacity:.8}
-.agent{display:flex;gap:9px;font-size:clamp(11px,1.16vw,17px)}.agent b,.dock{border-radius:99px;background:#041223b8;box-shadow:inset 0 1px 1px #ffffff57,0 8px 20px #03133250;border:1px solid #fff4;backdrop-filter:blur(16px)}.agent b{padding:.6em 1em}.agent span{color:#88ffe6;margin-left:.45em}.clock{font:300 clamp(50px,7vw,105px)/1.2 "Segoe UI",sans-serif;letter-spacing:-.04em}.dock{padding:11px 17px;display:flex;gap:10px}.dock i{font:600 clamp(16px,2vw,26px)/1.6 "Segoe UI",sans-serif;text-align:center;width:1.6em;border-radius:25%;background:linear-gradient(130deg,#03a6d8,#25328c);transition:transform .2s}.dock i:nth-child(2n){background:linear-gradient(135deg,#53ccb5,#006476)}.dock i:nth-child(3n){background:linear-gradient(135deg,#f2c882,#db6126)}.dock i:hover{transform:translateY(-12%) scale(1.18)}
-section{padding:48px 0;border-top:1px solid #ffffff24}h2{font-size:32px;margin-bottom:22px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 6%}h3{font-size:21px;margin-bottom:7px}details{padding:18px 0;border-top:1px solid #ffffff20}summary{cursor:pointer;font-weight:600;font-size:18px}details p{padding-top:12px}code{overflow-wrap:anywhere;color:#a6e9ff}footer{border:0;border-top:1px solid #ffffff20;padding-bottom:50px}footer a{overflow-wrap:anywhere}
-@media(max-width:850px){.hero,.grid{grid-template-columns:100%}.hero{padding:48px 0;gap:35px}.agent{font-size:clamp(10px,2.35vw,16px);gap:5px}.agent b{padding:.55em .68em}.dock{gap:7px;padding:8px 13px}.dock i{font-size:clamp(16px,4vw,26px)}nav{gap:12px}.logo{font-size:17px}.intro{padding:0}nav a{font-size:14px}.grid{gap:25px}}@media(prefers-reduced-motion:reduce){.dock i{transition:none}}
-</style></head>
-<body><main><nav><a class="logo" href="./"><img alt="" src="TideDock.png">潮汐桌面</a><a href="https://oppenheimerscott22-cyber.github.io/">项目站</a><a href="#install">安装</a><a href="https://github.com/oppenheimerscott22-cyber/TideDock">GitHub ↗</a></nav>
-<div class="hero"><div><div class="badge">TIDE DESKTOP &nbsp; / &nbsp; 1.0</div>
-<h1>上面看任务，<br><em>下面切窗口。</em></h1>
-<p class="intro">在顶部查看每个 AI 的进度，拖动底部预览就能把窗口送到副屏。岛和坞可以分开用，不依赖 Windhawk。</p>
-<div class="buttons"><a class="download" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0/TideDesktop-Setup-1.0-win-x64.exe">↓ 下载 Windows 版</a><a href="#install">安装与校验</a></div>
-<small>Windows 11 x64 · 161.4 MiB · 免费开源 · 未签名 EXE</small></div>
-<div><div class="screen" role="img" aria-label="顶部的三个任务胶囊和底部应用坞示意图"><div class="agent"><b>Codex <span>完成</span></b><b>WorkBuddy <span>运行中</span></b><b>Claude Code</b></div><div class="clock">09:41</div><div class="dock"><i>⊞</i><i>✦</i><i>▰</i><i>♫</i><i>✉</i><i>◈</i><i>⚙</i></div></div><div class="meta" style="text-align:center;margin-top:12px">布局示意 · 实际效果随系统和应用而异</div></div></div>
-<section id="features"><h2>你可以这样用</h2><div class="grid">
+<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css"><script defer src="tide.js"></script></head>
+<body id="top"><header><nav class="wrap"><a class="brand" href="#top"><img src="TideDock.png" width="34" height="34" alt="">潮汐桌面</a>
+<a href="#play">交互体验</a><a href="#glass">外观</a><a href="#install">安装</a><a class="home" href="/">项目站 ↗</a><button id="motion" aria-label="暂停背景动效" title="暂停背景动效">Ⅱ</button></nav><i id="progress"></i></header>
+<main>
+<section id="hero">
+<canvas id="current" aria-hidden="true"></canvas>
+<div class="lead">
+<div class="kicker"><b></b> TIDE DESKTOP &nbsp; / &nbsp; 1.0</div>
+<h1>潮汐桌面</h1>
+<p>在顶部看 AI 进度，在底部切换窗口。</p>
+<div class="actions"><a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.0/TideDesktop-Setup-1.0-win-x64.exe"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"/></svg>下载 Windows 版</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock">GitHub 源码 ↗</a></div>
+<small>Windows 11 x64 &nbsp; · &nbsp; 免费开源 &nbsp; · &nbsp; <a href="#install">未签名 EXE，查看校验</a></small>
+</div>
+<div class="demo">
+<div id="balloon" hidden role="status"></div>
+<div id="dock" aria-label="模拟应用坞"><button aria-label="开始" data-title="开始" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"/></svg></button>
+<button aria-label="文件" data-title="文件" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7V4h8l3 3h9v13H2z M2 9h20"/></svg></button>
+<button aria-label="浏览器" data-title="浏览器" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M15.8 8.2l-2 5.6-5.6 2 2-5.6z"/></svg></button>
+<button aria-label="终端" data-title="终端" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6l6 6-6 6 M12 18h7"/></svg></button>
+<button aria-label="通知与日历" data-title="通知与日历" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v15H3z M7 3v5m10-5v5M3 11h18M8 16h2"/></svg></button>
+<button aria-label="音乐" data-title="音乐" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12 M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></button>
+<button aria-label="电池" data-title="电池" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h17v10H2z M22 10v4M6 10v4m3-4v4m3-4v4"/></svg></button></div>
+<span>移近图标，或轻点打开预览</span></div>
+<div class="meta wrap"><span>OPPEN &nbsp; / &nbsp; DESKTOP</span><a href="#play" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 04</span></div>
+</section>
+<section id="play" class="wrap block"><div class="mark">01 &nbsp; / &nbsp; INTERACTION</div><h2>把任务和窗口分开。</h2>
+<div class="split"><div class="picker" role="group" aria-label="切换交互示意">
+<button aria-pressed="true"><b>智能岛</b><span>按应用分出胶囊。单个 Codex 任务也能展开，同一应用的多任务合并计数。点胶囊切换焦点。</span></button>
+<button aria-pressed="false"><b>自适应应用坞</b><span>应用增加时先延长胶囊，空间用完才缩图标。每块屏幕独立计算，拖动预览可以跨屏。</span></button>
+<button aria-pressed="false"><b>三个独立浮窗</b><span>开始、文件、通知与日历分别展开。点击电池直达 Windows「电源和电池」，Win + I 仍走原生入口。</span></button>
+</div>
+<div class="stage"><section><div id="agents"><button aria-pressed="true">Codex</button><button aria-pressed="false">WorkBuddy</button><button aria-pressed="false">Claude Code</button></div>
+<div id="readout" aria-live="polite"><strong>32 <small>tok/s</small></strong><p>Codex · 2 个任务</p></div><div class="bars" aria-hidden="true"></div></section>
+<section hidden><div id="mini"></div><label>打开的应用 <output for="count">8</output></label><input aria-label="打开的应用数量" id="count" type="range" min="3" max="21" value="8"></section>
+<section hidden><div id="panes"><button aria-pressed="true">开始</button><button aria-pressed="false">文件</button><button aria-pressed="false">通知</button><button aria-pressed="false">电池</button></div><div id="pane" aria-live="polite"><b>搜索应用</b><p>在开始图标上停留 250 毫秒，或单击立即展开。</p></div></section>
+<small>交互示意 · 非实时数据</small></div></div></section>
+<section id="glass" class="wrap block"><div class="mark">02 &nbsp; / &nbsp; APPEARANCE</div>
+<div class="gallery"><div><h2>玻璃有层次，<br>文字有对比。</h2><p>在液态玻璃和经典毛玻璃间切换。经典模式跟随系统或应用主题，局部增强字形对比，浅色开始菜单不加描边。智能岛还可以单独选字体。</p>
+<div id="tabs"><button aria-pressed="true">玻璃与兼容</button><button aria-pressed="false">顶部岛</button></div></div>
+<a id="shot" href="glass.png" aria-label="打开设置大图"><img loading="lazy" src="glass.png" alt="玻璃与兼容设置实机截图"><span>放大 ↗</span></a></div>
+<dialog><button aria-label="关闭大图">×</button><img alt="潮汐桌面设置截图"></dialog>
+</section>
+<section id="features" class="wrap block"><div class="mark">03 &nbsp; / &nbsp; TOOLKIT</div><h2>还有这些细节。</h2>
+<div class="grid">
 <article><h3>逐个点开 AI 任务</h3><p>Codex、WorkBuddy、Claude Code 各有胶囊。查看可用的模型、速率和完成提示。Antigravity 需另配本地事件源，缺少计数时不推算。</p></article>
 <article><h3>按屏幕管理窗口</h3><p>任务栏先伸长，再缩图标。悬停放大、滚轮浏览窗口组、拖动预览跨屏。放大倍率和预览等待时间都能调。</p></article>
-<article><h3>四个入口，四扇独立窗口</h3><p>文件可开七个目录标签；开始可搜索应用；通知与日历可控制媒体；点电池打开系统设置面板。开始和通知失去焦点会收起，文件和设置不用跟着切页。</p></article>
+<article><h3>文件与通知</h3><p>文件浮窗最多打开七个目录标签。通知与日历可控制媒体，Win + N 保留系统入口。移出或失焦收起，拖动中暂缓。</p></article>
 <article><h3>玻璃留在背景</h3><p>托盘图标靠近时抬起。右键给单个应用加毛玻璃，排除名单优先。WPS、Office 只尝试标题区，不透明的自绘内容可能看不到效果。</p></article>
 <article><h3>看用量，也看余额</h3><p>按模型查看输入、缓存、输出和估算费用，区分重置公告与个人额度。配置自己的凭据后可查 DeepSeek、阿里云余额和本地支出记录。</p></article>
 <article><h3>展开顶部岛</h3><p>查看时间、天气和性能趋势，管理备忘、导入 Excel 课表。微信与 QQ 消息预览、天气、账户查询和智能体联动需自行开启。</p></article>
 </div></section>
-<section><h2>在两种玻璃之间切换</h2><p>打开「设置中心 → 玻璃与兼容」。液态玻璃和经典毛玻璃可原位切换，四个面板各自保留位置，顶部岛和底栏保持原材质。顶部胶囊还可单独选字体。</p><div class="grid" style="margin-top:24px"><a href="glass.png"><img style="width:100%;border-radius:14px" loading="lazy" src="glass.png" alt="玻璃与兼容设置截图"></a><a href="island.png"><img style="width:100%;border-radius:14px" loading="lazy" src="island.png" alt="顶部岛字体与功能设置截图"></a></div></section>
-<section id="install"><h2>安装与校验</h2>
-<p>适用 Windows 11 x64。已包含 .NET 和 Windows App SDK 运行文件。升级前请退出原有套件和旧版独立岛，安装时可选桌面快捷方式及登录自启。</p>
-<p style="margin:18px 0"><a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.0">GitHub 下载与版本说明 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0/SHA256SUMS.txt">校验文件 ↗</a></p>
-<details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-1.0-win-x64.exe</code>。SHA-256 应为：</p><code>B9AFDCAC636597776359E936E0ED967D1282F80C51C3BC3900FAB77B70B7C29C</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
+<section id="install" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; DOWNLOAD</div><h2>安装与校验</h2>
+<a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.0/TideDesktop-Setup-1.0-win-x64.exe">下载潮汐桌面 1.0　↓</a>
+<p>适用 Windows 11 x64。已包含 .NET 和 Windows App SDK 运行文件。设置中心的「关于」页可查看更新、访问源码或提交反馈。升级前请退出原有套件和旧版独立岛，安装时可选桌面快捷方式及登录自启。</p>
+<p style="margin:18px 0"><a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.0.0">GitHub 下载与版本说明 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.0/SHA256SUMS.txt">校验文件 ↗</a></p>
+<details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-1.0-win-x64.exe</code>。SHA-256 应为：</p><button id="copy">复制 SHA-256</button><code id="hash">6591EDF066F3A416E600FD9E7D745F23B8D3D5FC9990E63AEDF01AFB4681DC25</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
 <details><summary>如何恢复 Windows 任务栏？</summary><p>按 Ctrl + Alt + F10 暂停底部接管，或从开始菜单选择「退出潮汐桌面并恢复任务栏」。升级及卸载前请先退出。双击桌面空白处切换图标显隐需先在设置开启。</p></details>
 <details><summary>换一台电脑，哪些功能需要额外条件？</summary><p>本地 OCR 需要语言支持，消息和媒体控制取决于相应客户端。部分额度需要 CLI 或本地记录。温度、磁盘寿命取决于硬件及驱动。高对比度、系统动画和透明度设置可能影响外观。</p></details></section>
-<section id="privacy"><h2>隐私与数据</h2><p>本网站不设置分析脚本。软件将设置、课表和账本保存在本机。启用智能体联动后读取本地会话状态，可能显示任务摘要。消息预览使用通知和窗口画面，默认在本机识别。云端截图识别另行授权后会将微信、QQ 窗口截图发送给 DeepSeek，可能包含聊天内容并产生费用。</p><p style="margin-top:16px">天气自动定位可用公网 IP 估计地区；天气、重置公告及云余额查询会联系相应外部服务。后台联网选项初始关闭，主动打开功能页可能发起查询。可在设置中关闭服务，退出后自行管理本地配置。公开反馈请勿附带密钥、聊天或日志原文。</p></section>
-<footer><span>潮汐桌面 · MIT</span><a href="https://github.com/oppenheimerscott22-cyber/TideDock">开源仓库</a><a href="https://github.com/oppenheimerscott22-cyber/TideDock/issues">反馈问题</a><a href="#privacy">隐私说明</a></footer></main></body></html>
+<section class="wrap block" id="privacy"><h2>隐私与数据</h2><p>本网站不设置分析脚本。软件将设置、课表和账本保存在本机。启用智能体联动后读取本地会话状态，可能显示任务摘要。消息预览使用通知和窗口画面，默认在本机识别。云端截图识别另行授权后会将微信、QQ 窗口截图发送给 DeepSeek，可能包含聊天内容并产生费用。</p><p style="margin-top:16px">天气自动定位可用公网 IP 估计地区；天气、重置公告及云余额查询会联系相应外部服务。后台联网选项初始关闭，主动打开功能页可能发起查询。可在设置中关闭服务，退出后自行管理本地配置。公开反馈请勿附带密钥、聊天或日志原文。</p></section>
+</main><footer class="wrap"><span>潮汐桌面 · MIT</span><a href="https://github.com/oppenheimerscott22-cyber/TideDock">开源仓库</a><a href="https://github.com/oppenheimerscott22-cyber/TideDock/issues">反馈问题</a><a href="#privacy">隐私说明</a><a href="#top">回到顶部 ↑</a></footer></body></html>

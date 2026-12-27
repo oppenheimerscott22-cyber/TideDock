@@ -19,6 +19,7 @@ internal sealed class TideDesktop:IDisposable {
     readonly DesktopLease lease=new();
     readonly FileSurface fileSurface=new();
     readonly ShellAdapter adapter=new();
+    readonly ShellAdapter settingsMaterial=new();
     internal readonly AppFrost Frost=new();
     public bool LiquidGlass {set{adapter.LiquidGlass=value;Frost.LiquidGlass=value;}}
     readonly DesktopGesture gesture=new();
@@ -37,6 +38,11 @@ internal sealed class TideDesktop:IDisposable {
     public bool PreviewOpen=>bars.Any(b=>b.IsPreview);
     public int Monitors=>bars.Count;
     public void OpenTray()=>bars.FirstOrDefault(b=>b.Display.Primary)?.OpenTray();
+    internal (Desk Screen,int X,int BarY)? SettingsAnchor(){
+        if(!disposed && GetCursorPos(out var p))
+            foreach(var b in bars)if(b.SettingsAnchor(p) is {} at)return at;
+        return null;
+    }
     public int Slots=>bars.Sum(b=>b.Count);
     public int Working=>busy.Count;
     public int ZoomPercent=20,PreviewDelay=335;
@@ -79,7 +85,7 @@ internal sealed class TideDesktop:IDisposable {
         gesture.Configure(keyWindow.Handle,DesktopDoubleClick);
         WatchMotion(Motion);
         WatchForeground(FileRepair || Frost.Active || Surfaces!=0);
-        adapter.Dispose();
+        adapter.Dispose();settingsMaterial.Dispose();
         nextScan=nextHealth=0;
         foreach(var b in bars){Configure(b);b.Invalidate();}
         Animate();
@@ -123,7 +129,8 @@ internal sealed class TideDesktop:IDisposable {
         if(peekUntil!=0)fg=0;
         bool explorer=(Surfaces&1)!=0 && DockLayout.Class(fg)=="CabinetWClass";
         if(peekUntil!=0)Frost.Dispose();else Frost.Tick(fg,now);
-        adapter.Tick(Surfaces!=0?fg:0,now,Surfaces);
+        adapter.Tick((Surfaces&7)!=0?fg:0,now,Surfaces&7);
+        settingsMaterial.TickSettings(fg,now,peekUntil==0 && (Surfaces&8)!=0);
         fileSurface.Tick(FileRepair && !explorer?fg:0,now);
     }
     void WatchForeground(bool on){
@@ -219,7 +226,7 @@ internal sealed class TideDesktop:IDisposable {
                 // Return the desktop to Explorer, then reacquire on the next good frame.
                 if(ready){lease.Send('S');ready=false;}
                 foreach(var b in bars)b.Dispose();
-                bars.Clear();peekUntil=0;Frost.Dispose();adapter.Dispose();
+                bars.Clear();peekUntil=0;Frost.Dispose();adapter.Dispose();settingsMaterial.Dispose();
                 lastScan=AwakeMs();nextScan=Environment.TickCount64+450;
                 return;
             }
@@ -256,7 +263,7 @@ internal sealed class TideDesktop:IDisposable {
         if(disposed)return;disposed=true;
         pulse.Stop();pulse.Tick-=Tick;StopFrame();
         TrayGlass.Close();
-        WatchForeground(false);WatchMotion(false);Frost.Dispose();gesture.Dispose();adapter.Dispose();fileSurface.Dispose();
+        WatchForeground(false);WatchMotion(false);Frost.Dispose();gesture.Dispose();adapter.Dispose();settingsMaterial.Dispose();fileSurface.Dispose();
         lease.Dispose();
         UnregisterHotKey(keyWindow.Handle,1806);keyWindow.RemoveHook(Key);keyWindow.Dispose();
         foreach(var b in bars)try{b.Dispose();}catch(Exception e){App.Log("release "+e.Message);}

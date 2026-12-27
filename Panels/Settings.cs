@@ -29,9 +29,9 @@ public sealed partial class DesktopPanel {
         DragGrip(header,1);
         var rail=Put(layout,new StackPanel(),0,1);
         var column=Box("*","a *");
-        var panel=Put(layout,Tile(column,B(Attr(values["Background"],"Color")),0),1,1);
+        var panel=Put(layout,Tile(column,settingsFill,0),1,1);
         panel.CornerRadius=new(Number(values["CornerRadius"].Split(',')[0]),0,8,0);
-        panel.BorderBrush=B(Attr(values["BorderBrush"],"Color"));panel.BorderThickness=new(1,1,0,0);
+        panel.BorderBrush=settingsLine;panel.BorderThickness=new(1,1,0,0);
         var heading=Put(column,Pad(Txt("",27,Ink,true),38,22,0,17));
         var body=new StackPanel{Margin=new(38,0,38,22)};
         var viewer=Put(column,Scroll(body),0,1);
@@ -47,7 +47,7 @@ public sealed partial class DesktopPanel {
                     var v=d["Content"];Brush brush=active?Accent:s=="Normal"?Soft:Ink;
                     if(v.StartsWith("<Viewbox",StringComparison.Ordinal)){
                         var shape=new System.Windows.Shapes.Path{Data=Geometry.Parse(Data(v)),Fill=brush,Stretch=Stretch.Uniform,Width=Number(Attr(v,"Width","20")),Height=Number(Attr(v,"Height","20"))};
-                        Put(icon,shape);
+                        shape.SetResourceReference(EffectProperty,"GlassInk");Put(icon,shape);
                     }else Put(icon,Glyph(v,19,brush));
                 }
                 string name=Sections[j-1].Label;

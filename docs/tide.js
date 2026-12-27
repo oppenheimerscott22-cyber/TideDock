@@ -1,0 +1,127 @@
+'use strict';
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+let paused=reduce.matches,active=true,raf=0,last=0,time=0,x=0,y=0,tx=0,ty=0,W,H;
+const hero=$('#hero'),canvas=$('#current'),ctx=canvas.getContext('2d');
+function resize(){
+ const d=Math.min(1.6,devicePixelRatio);
+ W=hero.clientWidth;H=hero.clientHeight;
+ canvas.width=W*d;canvas.height=H*d;ctx.setTransform(d,0,0,d,0,0);draw()
+}
+// Two crossing curtains of light. The pointer pulls the wave crest, not the page.
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ const base=H*(W<540?.635:.659),amp=Math.min(H*.125,W*.164),step=Math.max(W/158,6);
+ const bands=[
+  ['#0737e4','#459bff','#083f96','#6389ff','#113bab'],
+  ['#196ca9','#57fffb','#a5efff','#3182ff','#a1dcff']
+ ];
+ ctx.globalCompositeOperation='lighter';
+ for(let b=0;b<2;b++){
+  const grad=ctx.createLinearGradient(0,0,W,0);
+  bands[b].forEach((c,i)=>grad.addColorStop(i/4,c));
+  ctx.strokeStyle=grad;
+  const lines=W<650?38:68;
+  for(let k=0;k<lines;k++){
+   const f=k/(lines-1),phase=time*.68+.84*f;
+   ctx.beginPath();
+   for(let i=-step;i<W+step;i+=step){
+    const u=i/W,r=u-.5;
+    const sway=Math.cos(phase+r*4.5+b)*.27;
+    const bend=Math.sin(6.4*r+f*1.45+time*.35+3.4*b)+.38*Math.sin(11*r+time*.45-f*1.7+b);
+    const pull=Math.exp(-17*(r-x)*(r-x))*y;
+    const z=base+amp*(bend*(.17+Math.abs(r)*1.85)+sway+f*.88-.29+pull*.78+.16*b);
+    ctx.lineTo(i,z)
+   }
+   ctx.lineWidth=k===0?1.5:.84;
+   ctx.globalAlpha=(b?.48:.68)*(1-f)**1.6+.035;ctx.stroke()
+  }
+ }
+ ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1
+}
+function tick(t){
+ raf=0;if(paused||!active||document.hidden)return;
+ if(t-last>=31){time+=Math.min(65,t-last)*.001;last=t;x+=(tx-x)*.1;y+=(ty-y)*.1;draw()}
+ raf=requestAnimationFrame(tick)
+}
+function play(){
+ cancelAnimationFrame(raf);document.body.classList.toggle('paused',paused);
+ $('#motion').textContent=paused?'▶':'Ⅱ';
+ $('#motion').title=paused?'播放背景动效':'暂停背景动效';
+ $('#motion').setAttribute('aria-label',$('#motion').title);
+ if(!paused&&active&&!document.hidden)raf=requestAnimationFrame(tick)
+}
+$('#motion').onclick=()=>{paused=!paused;play()};
+new ResizeObserver(resize).observe(hero);
+new IntersectionObserver(([e])=>{active=e.isIntersecting;play()}).observe(hero);
+document.addEventListener('visibilitychange',play);
+hero.onpointermove=e=>{tx=e.clientX/W-.5;ty=(e.clientY-hero.getBoundingClientRect().top)/H-.5};
+hero.onpointerleave=()=>{tx=ty=0};
+const animate=e=>{if(!paused)e.animate([{opacity:.24,transform:'translateY(10px) scale(.98)'},{opacity:1,transform:'none'}],{duration:370,easing:'cubic-bezier(.2,.8,.2,1)'})};
+const dock=all('#dock button'),bal=$('#balloon'),tips=[
+ '停留 250 毫秒展开，搜索应用或查看常用项目。',
+ '最多七个目录标签。按住 Shift 单击，转到资源管理器。',
+ '同一应用的多个窗口，悬停预览，滚轮切换。',
+ '拖动窗口预览，把工作区移到另一块屏幕。',
+ '翻月查看日期，Win + N 打开系统通知。',
+ '在通知面板控制支持的播放器。',
+ '直达 Windows「电源和电池」，使用原生控件。'
+];
+let selected=-1,delay;
+function show(i,detail){
+ clearTimeout(delay);bal.hidden=i<0;
+ dock.forEach((b,j)=>{b.style.setProperty('--n',i<0?0:Math.exp(-1.02*(j-i)**2));b.setAttribute('aria-pressed',String(j===selected))});
+ if(i<0)return;
+ bal.replaceChildren();const title=document.createElement('b');title.textContent=dock[i].dataset.title;bal.append(title);
+ if(detail){const p=document.createElement('p');p.textContent=tips[i];bal.append(p);animate(bal)}
+}
+function hide(){selected=-1;show(-1)}
+dock.forEach((el,i)=>{
+ el.onpointerenter=e=>{if(e.pointerType==='mouse')show(i,selected===i)};
+ el.onfocus=()=>show(i,selected===i);
+ el.onclick=()=>{selected=selected===i?-1:i;show(i,selected===i)}
+});
+$('#dock').onpointerleave=e=>{if(e.pointerType==='mouse')delay=setTimeout(hide,330)};
+$('#dock').onfocusout=e=>{if(!$('#dock').contains(e.relatedTarget))hide()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#dock'))hide()});
+function toggle(group,change){
+ const buttons=all(group+' button');
+ buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(el=>el.setAttribute('aria-pressed',String(el===b)));change(i)})
+}
+toggle('.picker',i=>all('.stage section').forEach((el,j)=>{el.hidden=j!==i}));
+for(let i=0;i<40;i++){let l=document.createElement('i');l.style.height=14+36*Math.abs(Math.cos(i*.19)*Math.sin(i*2.31))+'px';l.style.animationDelay=(-i*.12)+'s';$('.bars').append(l)}
+toggle('#agents',i=>{
+ $('#readout strong').firstChild.nodeValue=[32,25,18][i]+' ';
+ $('#readout p').textContent=['Codex · 2 个任务','WorkBuddy · 1 个任务','Claude Code · 1 个任务'][i];animate($('#readout'))
+});
+const mini=$('#mini'),count=$('#count');
+function fit(){
+ const n=+count.value;
+ $('output').value=n;
+ while(mini.childElementCount>n)mini.lastChild.remove();
+ while(mini.childElementCount<n){const l=document.createElement('i');l.style.background='linear-gradient(145deg,#f9ffffa0,transparent),hsl('+(193+mini.childElementCount*64)+' 86% 56%)';mini.append(l)}
+ mini.style.width=(n*40+18)+'px'
+}
+count.oninput=fit;fit();
+toggle('#panes',i=>{
+ $('#pane b').textContent=['搜索应用','项目 / 文档 / 下载','通知与日历','电源和电池 ↗'][i];
+ $('#pane p').textContent=[tips[0],tips[1],tips[4],tips[6]][i];animate($('#pane'))
+});
+const shot=$('#shot'),dialog=$('dialog');
+toggle('#tabs',i=>{
+ shot.href=$('#shot img').src=i?'island.png':'glass.png';
+ $('#shot img').alt=i?'顶部岛设置实机截图':'玻璃与兼容设置实机截图';animate($('#shot img'))
+});
+shot.onclick=e=>{if(e.ctrlKey||e.metaKey||!dialog.showModal)return;e.preventDefault();$('dialog img').src=shot.href;dialog.showModal();animate(dialog)};
+dialog.onclick=()=>dialog.close();
+shot.onpointermove=e=>{if(paused||e.pointerType!=='mouse')return;let r=shot.getBoundingClientRect();shot.style.setProperty('--rx',(0.5-(e.clientY-r.y)/r.height)*7+'deg');shot.style.setProperty('--ry',((e.clientX-r.x)/r.width-.5)*9+'deg')};
+shot.onpointerleave=()=>shot.removeAttribute('style');
+$('#copy').onclick=async e=>{
+ const el=e.currentTarget;
+ try{await navigator.clipboard.writeText($('#hash').textContent);el.textContent='已复制'}catch{let s=getSelection();s.selectAllChildren($('#hash'));el.textContent='已选中，请手动复制'}
+};
+const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){animate(e.target);seen.unobserve(e.target)}}),{threshold:.08});
+all('.block h2,article,.picker,.stage,#shot,details').forEach(el=>seen.observe(el));
+addEventListener('scroll',()=>{$('#progress').style.transform='scaleX('+scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)+')'},{passive:true});
+resize();play()
