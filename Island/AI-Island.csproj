@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Version>3.0.0</Version>
+    <ApplicationIcon>..\src\TideDock.ico</ApplicationIcon>
+    <Product>Tide Desktop · Tide Island</Product>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>AI-Island</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace>AI_Island</RootNamespace>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <NoWarn>$(NoWarn);CS0108;CS0169;CS0414;CS8618;CS8625</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="9.0.0" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="9.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+  </ItemGroup>
+
+
+
+  <!--
+    System.Management 9.0.0 的 lib/net9.0/System.Management.dll 是一个"桩"程序集
+    （任何 WMI 调用都会抛 PlatformNotSupportedException），真正的 Windows 实现在
+    runtimes/win/lib/net9.0/System.Management.dll。发布时根目录被写成了桩程序集，
+    导致运行时所有 WMI 全部失效（内存/频率/温度/磁盘/进程占用都拿不到）。
+    这里在发布后用 RID 版真实程序集覆盖根目录的桩。
+  -->
+  <Target Name="FixSystemManagementRidAsset" AfterTargets="Publish"
+          Condition="Exists('$(PublishDir)runtimes/win/lib/net9.0/System.Management.dll')">
+    <Copy SourceFiles="$(PublishDir)runtimes/win/lib/net9.0/System.Management.dll"
+          DestinationFiles="$(PublishDir)System.Management.dll" />
+    <Message Importance="high"
+             Text="FixSystemManagement: 已用 RID 版 System.Management.dll 覆盖根目录桩程序集" />
+  </Target>
+</Project>

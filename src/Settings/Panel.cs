@@ -56,13 +56,16 @@ sealed partial class Panel : Window {
     readonly Dictionary<string,TextBlock> origins=new();
     int blocked;
     static int SurfaceKey(string name)=>name switch{"资源管理器"=>1,"开始与搜索"=>2,"通知与日历"=>4,"Windows 设置"=>8,_=>0};
-    readonly TextBlock status=Text("",13),saved=Text("正在连接潮汐坞…",12),heading=Text("",27),sub=Text("",14);
+    readonly TextBlock status=Text("",13),saved=Text("正在连接潮汐桌面…",12),heading=Text("",27),sub=Text("",14);
     readonly Button pause=new(){HorizontalAlignment=HorizontalAlignment.Stretch};
     readonly StreamWriter writer=new(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     readonly StreamReader reader=new(Console.OpenStandardInput(),Encoding.UTF8);
-    static readonly string[] titles=["常规设置","任务栏交互","多屏与联动","玻璃与兼容","桌面与系统","维护与恢复"];
-    static readonly string[] intros=["关闭设置后，潮汐坞仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐坞自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐坞 2.7.0   ·   WinUI 3   ·   Windows 11 x64   ·   MIT"];
-    TextBlock? summary;
+    static readonly string[] titles=["常规设置","任务栏交互","多屏与联动","玻璃与兼容","桌面与系统","维护与恢复","顶部智能岛"];
+    static readonly string[] intros=["关闭设置后，潮汐桌面仍在后台运行。","调整参数，再将鼠标移到任务栏上试试。","各屏共享固定应用。胶囊先伸长，空间用尽后才缩小图标。","这里只调整潮汐桌面自身的效果，不改动其他美化软件。","上方是内置面板，下方开关只调整 Windows 原生窗口背景。","潮汐桌面 3.0.0   ·   WinUI 3   ·   Windows 11 x64   ·   MIT","消息、天气、余额均为可选功能。可随时单独关闭，不影响任务栏。"];
+    TextBlock? summary,islandInfo;
+    string islandState="正在连接";
+    bool ready;
+    readonly List<Button> islandButtons=new();
     Button? strip;
     int seq,zoom=20,delay=335;
     bool syncing,closed;
@@ -72,7 +75,7 @@ sealed partial class Panel : Window {
     static Brush Resource(string name)=>(Brush)Application.Current.Resources[name];
     static void Name(DependencyObject o,string title)=>AutomationProperties.SetName(o,title);
     public Panel(){
-        Title="潮汐坞 · 设置中心";
+        Title="潮汐桌面 · 设置中心";
         SystemBackdrop=new MicaBackdrop();
         var area=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
         var scale=GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this))/96.0;
@@ -91,10 +94,10 @@ sealed partial class Panel : Window {
             var logo=new Image{Width=36,Height=36,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(logoPath))};
             brand.Children.Add(logo);
         }
-        var title=Text("潮汐坞",20);title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;brand.Children.Add(title);
-        var version=Text("2.3",12);version.Opacity=.68;brand.Children.Add(version);
+        var title=Text("潮汐桌面",20);title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;brand.Children.Add(title);
+        var version=Text("3.0",12);version.Opacity=.68;brand.Children.Add(version);
         nav.PaneHeader=brand;
-        string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F"];
+        string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
         var foot=new StackPanel{Spacing=12,Margin=new Thickness(16,12,16,19)};
         pause.Click+=(_,_)=>Send("pause");foot.Children.Add(status);foot.Children.Add(pause);nav.PaneFooter=foot;
@@ -120,7 +123,7 @@ sealed partial class Panel : Window {
         if(AppWindowTitleBar.IsCustomizationSupported()){
             ExtendsContentIntoTitleBar=true;
             var drag=new Grid{Height=34,Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent)};
-            var caption=Text("潮汐坞  ·  设置中心",12);
+            var caption=Text("潮汐桌面  ·  设置中心",12);
             caption.Margin=new Thickness(19,0,150,0);caption.Opacity=.75;
             drag.Children.Add(caption);shell.Children.Add(drag);SetTitleBar(drag);
             void Colors(){
@@ -166,6 +169,8 @@ sealed partial class Panel : Window {
         }
         if(m.GetProperty("acknowledged").GetInt32()<seq)return;
         nav.IsEnabled=true;
+        ready=m.GetProperty("islandReady").GetBoolean();
+        islandState=m.GetProperty("islandState").GetString()??"";
         bool paused=m.GetProperty("paused").GetBoolean();
         int monitors=m.GetProperty("monitors").GetInt32();
         status.Text=paused?"已暂停 · 系统任务栏":monitors==0?"正在连接显示器":$"运行中    /    {monitors} 台显示器";
@@ -189,10 +194,13 @@ sealed partial class Panel : Window {
     void Sync(){
         syncing=true;
         try{
+            if(islandInfo!=null)islandInfo.Text="Tide Island    /    "+islandState;
+            foreach(var button in islandButtons)button.IsEnabled=ready;
             if(summary!=null)summary.Text=overview;
             if(strip!=null)strip.IsEnabled=pause.Content as string=="暂停接管";
             foreach(var (key,t) in toggles){
-                bool locked=(blocked&SurfaceKey(key))!=0;
+                bool locked=(blocked&SurfaceKey(key))!=0 ||
+                    (key=="云端截图识别"&&!states.GetValueOrDefault("微信与 QQ 消息预览"));
                 t.IsOn=!locked && states.GetValueOrDefault(key);
                 t.IsEnabled=!locked;
                 if(origins.TryGetValue(key,out var info)){
@@ -331,11 +339,14 @@ sealed partial class Panel : Window {
     }
     void Build(int i){
         rows=null;manager=null;
+        islandInfo=null;islandButtons.Clear();
         page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
         heading.Text=titles[i];sub.Text=intros[i];
         switch(i){
         case 0:
             Overview();
+            Option("\uE7F4","顶部智能岛","显示时间、性能与任务胶囊。更多选项在「顶部智能岛」。");
+            Option("\uE7C4","底部任务栏","关闭后恢复 Windows 任务栏，保留顶部岛。");
             Option("\uE7E8","登录时启动","登录 Windows 时在后台启动，不弹出设置。");
             Option("\uE7F4","副屏自适应","每块屏幕单独排布，只显示本屏运行窗口。");
             Option("\uE91B","托盘玻璃","为隐藏图标面板加上玻璃背景。");
@@ -369,11 +380,26 @@ sealed partial class Panel : Window {
             Option("\uE7E7","通知与日历","通知、日历、媒体分区绘制，保留面板间隙。");
             Option("\uE713","Windows 设置","内容区按浅色和深色切换底色与边线，不改导航布局。");
             break;
+        case 6:
+            Option("\uE7F4","顶部智能岛","沿用原有玻璃与液态分裂动效。");
+            islandInfo=Text("",13);
+            var tools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+            foreach(var pair in new[]{("展开岛","island"),("性能","performance"),("课表","course"),("用量","usage")}){
+                var btn=ActionButton(pair.Item1,pair.Item2);
+                btn.MinWidth=74;tools.Children.Add(btn);islandButtons.Add(btn);
+            }
+            Card("\uE9D9","快捷入口","用量页按需统计本地记录。",islandInfo,tools);
+            Option("\uE945","本地智能体状态读取","读取本机会话日志，在岛上分裂显示模型、速率和完成摘要，并点亮坞中图标。");
+            Option("\uE8BD","微信与 QQ 消息预览","读取本机通知和窗口画面，默认仅在本机识别。预览可能显示消息正文。");
+            Option("\uE753","云端截图识别","开启后将微信、QQ 窗口截图发送给 DeepSeek 识别，可能包含聊天内容并产生费用。需自行配置密钥。");
+            Option("\uE9CA","云账户余额","使用本机配置向 DeepSeek 和阿里云查询余额，账本只存本机。");
+            Option("\uE706","天气服务","联网获取天气。自动模式会通过公网 IP 估计地区，也可在岛内选择城市。");
+            break;
         case 5:
             strip=ActionButton("切换 8 秒","strip");
-            Card("\uE7C4","临时使用系统任务栏","8 秒后自动返回潮汐坞。",strip);
+            Card("\uE7C4","临时使用系统任务栏","8 秒后自动返回潮汐桌面。",strip);
             Card("\uECA5","桌面图标","切换 Windows 桌面图标的显示与隐藏，不删除文件。",ActionButton("切换显隐","icons"));
-            Card("\uE7E8","退出并恢复 Windows 任务栏","本次退出不改变登录启动设置。",ActionButton("退出潮汐坞","quit"));
+            Card("\uE7E8","退出并恢复 Windows 任务栏","本次退出不改变登录启动设置。",ActionButton("退出潮汐桌面","quit"));
             break;
         }
         Sync();scroll.ChangeView(null,0,null,true);

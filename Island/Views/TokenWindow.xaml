@@ -1,0 +1,70 @@
+<Window x:Class="AI_Island.Views.TokenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="AI 岛 · Token 用量" Width="940" Height="876" WindowStyle="None" AllowsTransparency="True" Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" MinWidth="760" MinHeight="480" WindowStartupLocation="CenterScreen"
+ Background="Transparent" Foreground="#121725" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="9"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Border Background="#555878" CornerRadius="3" Margin="1,0,2,0"/>
+     </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+    </Track></ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource MacButtonStyle}">
+   <Setter Property="Margin" Value="3,0"/><Setter Property="Padding" Value="11,6"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="hint" TargetType="TextBlock"><Setter Property="Foreground" Value="#343E50"/><Setter Property="FontSize" Value="13"/></Style>
+  <Style x:Key="section" TargetType="TextBlock"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+ </Window.Resources>
+ <Border CornerRadius="22" Background="#CBFFFFFF" BorderThickness="1" Padding="1">
+  <Border.BorderBrush>
+   <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#D0FFFFFF" Offset="0"/><GradientStop Color="#44FFFFFF" Offset=".5"/><GradientStop Color="#4996B8D8" Offset="1"/>
+   </LinearGradientBrush>
+  </Border.BorderBrush>
+  <Border.Effect><DropShadowEffect ShadowDepth="0" Opacity=".25" BlurRadius="30"/></Border.Effect>
+  <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="19,14" Background="Transparent" Cursor="SizeAll">
+   <Button DockPanel.Dock="Right" Content="×" FontSize="16" Padding="10,2" Click="ClosePanel" AutomationProperties.Name="关闭用量"/>
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Name="Period" Click="ChooseTime" Content="全部时间 ▾"/>
+    <Button Name="Mode" Click="Switch" Content="API 估算"/><Button Click="Price" Content="单价"/><Button Click="Refresh" Content="↻" FontSize="17" ToolTip="刷新本机数据"/></StackPanel>
+   <StackPanel Orientation="Horizontal"><TextBlock Text="Token 用量" FontWeight="Bold" FontSize="20" VerticalAlignment="Center"/>
+    <TextBlock Text="  /  本机  /  " Foreground="#37415B" VerticalAlignment="Center"/>
+    <Button Name="Provider" Click="ChooseAgent" Content="全部提供方 ▾"/></StackPanel>
+  </DockPanel>
+  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Margin="30,0,30,16">
+    <Border BorderThickness="0,1,0,1" BorderBrush="#3036415A" Padding="0,18,0,20">
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46*"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>
+      <StackPanel Margin="0,0,20,0">
+       <Viewbox Height="57" StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Hero" Text="—" FontWeight="SemiBold" FontSize="49"/></Viewbox>
+       <TextBlock Name="Meta" Style="{StaticResource hint}" TextWrapping="Wrap" Margin="0,2,0,11"/>
+       <StackPanel Name="Agents"/>
+      </StackPanel>
+      <Grid Grid.Column="1" Margin="8,7,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+       <TextBlock Name="ChartTitle" Style="{StaticResource section}"/>
+       <Canvas Grid.Row="1" Name="Plot" Margin="0,12,0,0" MinHeight="171" Background="Transparent" SizeChanged="OnChartSize"/>
+      </Grid>
+     </Grid>
+    </Border>
+    <TextBlock Text="总计" Style="{StaticResource section}" Margin="0,17,0,8"/>
+    <UniformGrid Name="Totals" Columns="4"/>
+    <TextBlock Name="LegendTitle" Style="{StaticResource section}" Margin="0,19,0,9"/>
+    <Border CornerRadius="5" Height="11" Background="#30687590"><Grid Name="Bar"/></Border>
+    <WrapPanel Name="Legend" Margin="0,8,0,0"/>
+    <DockPanel Margin="0,20,0,8"><TextBlock Text="明细" Style="{StaticResource section}"/><TextBlock Name="Hint" Style="{StaticResource hint}" TextAlignment="Right" VerticalAlignment="Center"/></DockPanel>
+    <StackPanel Name="Table"/>
+    <TextBlock Name="Notes" Margin="0,16,0,0" Style="{StaticResource hint}" TextWrapping="Wrap" LineHeight="22"/>
+   </StackPanel>
+  </ScrollViewer>
+  <Border Grid.Row="2" BorderBrush="#3036415A" BorderThickness="0,1,0,0" Padding="22,9">
+   <DockPanel><Button DockPanel.Dock="Right" Click="Import" Content="Antigravity 数据目录" FontSize="12" Padding="9,5"/>
+   <TextBlock Style="{StaticResource hint}" Name="Status" VerticalAlignment="Center" Text="正在读取本机用量…" TextWrapping="Wrap"/></DockPanel>
+  </Border>
+ </Grid>
+ </Border>
+</Window>

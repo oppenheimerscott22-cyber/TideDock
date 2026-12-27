@@ -1,0 +1,210 @@
+using System;
+using System.CodeDom.Compiler;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using AI_Island.Native;
+using AI_Island.Services;
+using AI_Island.Views;
+using Microsoft.Win32;
+
+namespace AI_Island;
+
+public partial class App : Application
+{
+	private Mutex? _singleInstance;
+
+	public static Action<string>? LogSink;
+
+	public static bool ShuttingDown;
+
+
+	protected override void OnStartup(StartupEventArgs e)
+	{
+
+
+
+
+
+
+		if (e.Args.Length >= 2 && e.Args[0] == "--import-timetable")
+		{
+			TimetableData timetableData = TimetableService.ReadFile(e.Args[1]);
+			if (timetableData != null && timetableData.Courses.Count > 0)
+			{
+				TimetableService.Save(timetableData);
+				Log($"timetable cli import ok: {timetableData.Courses.Count} courses");
+			}
+			else
+			{
+				Log("timetable cli import failed");
+			}
+			try
+			{
+				Shutdown();
+			}
+			catch
+			{
+			}
+			Environment.Exit(0);
+			return;
+		}
+		base.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+		base.SessionEnding += delegate
+		{
+			IslandWindow.AllowClose();
+		};
+		DispatcherUnhandledException+=(_,ev)=>Log("UI: "+ev.Exception.GetType().Name);
+        AppDomain.CurrentDomain.UnhandledException+=(_,ev)=>Log("App: "+ev.ExceptionObject.GetType().Name);
+		bool flag = Environment.GetCommandLineArgs().Contains("--open-course");
+		bool openPerf = e.Args.Contains("--open-perf");
+		bool createdNew = true;
+		if (!flag)
+		{
+			_singleInstance = new Mutex(initiallyOwned: true, "AI-Island-SingleInstance", out createdNew);
+		}
+		if (!createdNew)
+		{
+			_singleInstance?.Dispose();
+			_singleInstance = null;
+			if(SuiteLink.Managed){Shutdown(17);return;}
+            MainWindowDelegation.SignalExisting(openPerf,e.Args.Contains("--usage"));
+			try
+			{
+				Shutdown();
+			}
+			catch
+			{
+			}
+			Environment.Exit(0);
+			return;
+		}
+		
+		
+		Log("wpf island started");
+		IslandWindow island = IslandWindow.Ensure();
+		if (openPerf) island.ShowActivated = false;
+		island.Show();
+		if (e.Args.Contains("--usage")) Dispatcher.InvokeAsync(TokenWindow.Open, DispatcherPriority.Loaded);
+		if (openPerf) Dispatcher.InvokeAsync(PerfPanelWindow.Open, DispatcherPriority.Loaded);
+		ScheduleService.All();
+		SuiteLink.Attach(island);
+		SystemUiTracker.Start();
+		SystemUiTracker.FullscreenChanged += delegate(bool fs)
+		{
+			((DispatcherObject)island).Dispatcher.BeginInvoke((Delegate)(Action)delegate
+			{
+				island.ApplyFullscreen(fs);
+			}, Array.Empty<object>());
+		};
+		if (Environment.GetCommandLineArgs().Contains("--open-course"))
+		{
+			DispatcherTimer t = new DispatcherTimer
+			{
+				Interval = TimeSpan.FromSeconds(2L)
+			};
+			t.Tick += delegate
+			{
+				t.Stop();
+				CourseWindow.Open();
+			};
+			t.Start();
+		}
+		UIBridge.ImAlert = delegate(string label, string text)
+		{
+			((DispatcherObject)island).Dispatcher.BeginInvoke(new Action(delegate
+			{
+				island.SetInfo(label + ": " + ImMonitorService.Clip(text, 18));
+				MsgPopupWindow.ShowQueued(label, text);
+			}), DispatcherPriority.Normal);
+		};
+		UIBridge.BalanceChanged = delegate(double balance)
+		{
+			((DispatcherObject)island).Dispatcher.BeginInvoke((Delegate)(Action)delegate
+			{
+				island.SetBalance(balance);
+			}, Array.Empty<object>());
+		};
+		UIBridge.QwenBalanceChanged = delegate(double balance)
+		{
+			((DispatcherObject)island).Dispatcher.BeginInvoke((Delegate)(Action)delegate
+			{
+				island.SetQwenBalance(balance);
+			}, Array.Empty<object>());
+		};
+		UIBridge.BalanceNotice = delegate(double balance, bool isLow)		{
+			MsgPopupWindow.Show("DeepSeek余额", isLow ? $"余额不足 ¥{balance:0.00},建议充值以继续使用" : $"当前余额 ¥{balance:0.00}", 15, isLow, delegate
+			{
+				try
+				{
+					Process.Start(new ProcessStartInfo("msedge.exe", "https://platform.deepseek.com/top_up")
+					{
+						UseShellExecute = false
+					});
+				}
+				catch
+				{
+				}
+			});
+		};
+	}
+
+	public static void OpenEdge(string url)
+	{
+		try
+		{
+			string[] array = new string[2] { "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe" };
+			foreach (string text in array)
+			{
+				if (File.Exists(text))
+				{
+					Process.Start(new ProcessStartInfo(text, url)
+					{
+						UseShellExecute = false
+					});
+					return;
+				}
+			}
+			Process.Start(new ProcessStartInfo(url)
+			{
+				UseShellExecute = true
+			});
+		}
+		catch (Exception ex)
+		{
+			Log("open url failed: " + ex.Message);
+		}
+	}
+
+	public static void Log(string msg)
+	{
+		LogSink?.Invoke(msg);
+        if(!Environment.GetCommandLineArgs().Contains("--diagnostics"))return;
+		try
+		{
+			string text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI-Island");
+			Directory.CreateDirectory(text);
+			File.AppendAllText(Path.Combine(text, "debug.log"), DateTime.Now.ToString("HH:mm:ss.fff  ") + msg + Environment.NewLine);
+		}
+		catch
+		{
+		}
+	}
+
+	protected override void OnExit(ExitEventArgs e)
+	{
+		Log("app: exiting, code=" + e.ApplicationExitCode);
+		ShuttingDown = true;
+		WeatherService.Stop();
+		ResetCalendarService.Stop();
+		AntigravityResetService.Stop();
+		AccountResetService.Stop();
+		base.OnExit(e);
+	}
+
+	
+	}

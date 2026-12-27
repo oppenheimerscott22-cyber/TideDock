@@ -8,6 +8,8 @@ foreach($project in 'src\TideDock.csproj','src\Settings\TideDock.Settings.csproj
     dotnet publish $project -c Release -r win-x64 --self-contained true -p:DebugType=None -o $dest
     if($LASTEXITCODE){throw "Failed to build $project"}
 }
+dotnet publish Island\AI-Island.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -p:DebugType=None -o app\Island
+if($LASTEXITCODE){throw 'Island publish failed'}
 if($Test){
     foreach($script in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1){
         pwsh -NoProfile -STA -File $script.FullName

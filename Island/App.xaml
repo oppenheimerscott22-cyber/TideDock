@@ -1,0 +1,60 @@
+<Application x:Class="AI_Island.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <SolidColorBrush x:Key="MacText" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="MacTextDim" Color="#CCFFFFFF"/>
+            <SolidColorBrush x:Key="MacAccent" Color="#9FD3FF"/>
+            <!--
+                文字随背景反色的默认值（浅色卡片上的深字）。
+                运行时由 Services/InkTheme.cs 按各窗口背后的实际底色，
+                覆写到**窗口级**资源字典里（同名键），这样每个窗口各算各的；
+                这里的应用级值只是 DynamicResource 在窗口还没算出来之前的兜底。
+            -->
+            <SolidColorBrush x:Key="InkText"  Color="#FF1D1D1F"/>
+            <SolidColorBrush x:Key="InkDim"   Color="#FF2C2C2E"/>
+            <SolidColorBrush x:Key="InkFaint" Color="#FF6E6E73"/>
+            <SolidColorBrush x:Key="InkHalo"  Color="#FFFFFFFF"/>
+            <DropShadowEffect x:Key="TextGlow" BlurRadius="2.5" ShadowDepth="0.8"
+                              Opacity="0.55" Color="#101418" Direction="90"/>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="MiSans, Microsoft YaHei UI, Segoe UI"/>
+                <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+            </Style>
+            <Style x:Key="MacButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#38FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="{DynamicResource InkText}"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Padding" Value="12,6"/>
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="BtnBorder" CornerRadius="12"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="BtnBorder" Property="Opacity" Value="0.9"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="BtnBorder" Property="Opacity" Value="0.75"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

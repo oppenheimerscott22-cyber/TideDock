@@ -42,9 +42,36 @@ internal sealed class App : Application {
         public bool GlobalFrost {get;set;}
         public string[] FrostExcluded {get;set;}=[];
         public bool AgentFeed {get;set;}
+        public bool IslandEnabled {get;set;}=true;
+        public bool DockEnabled {get;set;}=true;
+        public bool IslandMessages {get;set;}
+        public bool IslandCloud {get;set;}
+        public bool IslandWeather {get;set;}
+        public bool IslandBalances {get;set;}
         public bool TrayMaterial {get;set;}=true;
     }
     Settings prefs=new();
+    IslandHost? island;
+    bool shared;
+    void IslandChanged(){
+        bool next=island?.Ready==true;
+        if(next!=shared){
+            shared=next;
+            StopFeeds();
+            if(dock!=null)StartFeeds();
+        }
+        SendOptions();
+        SyncPanel();
+    }
+    void SendOptions(){
+        if(island?.Ready==true)
+            island.Send("options:"+string.Join(",",prefs.IslandMessages?"messages":"",
+                prefs.IslandCloud&&prefs.IslandMessages?"cloud":"",
+                prefs.IslandWeather?"weather":"",prefs.IslandBalances?"balances":""));
+    }
+    void IslandCommand(string command){
+        if(island?.Ready!=true || !island.Send(command))Notice("请先开启顶部智能岛并等待连接。",true);
+    }
     Forms.NotifyIcon? tray;
     Forms.ContextMenuStrip menu=new();
     Action? prepareMenu;
@@ -177,6 +204,10 @@ internal sealed class App : Application {
             prefs.ExplorerSurface=prefs.StartSurface=prefs.NoticeSurface=prefs.SettingsSurface=true;
             prefs.ShellGlass=false;
         }
+        island=new IslandHost(Dispatcher,IslandChanged,(active,done,rows)=>{
+            if(!prefs.AgentFeed)return;
+            codex=active;others=rows;Changed(done);
+        });
         icon=Logo();
         menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
         var info=new Forms.ToolStripMenuItem("潮汐坞  ·  正在识别屏幕"){Enabled=false};
@@ -187,7 +218,7 @@ internal sealed class App : Application {
         prepareMenu=()=>{
             icons.Text=TideDock.Native.ShellAdapter.IconsVisible()?"隐藏桌面图标":"显示桌面图标";
             info.Text=dock==null?"潮汐坞  ·  已暂停":$"潮汐坞  ·  {dock.Monitors} 屏  /  {dock.Groups} 组窗口";
-            pause.Text=dock==null?"恢复运行":"暂停全部";
+            pause.Text=dock==null?"恢复底部坞":"暂停底部坞";
         };
         menu.Items.Add(info);menu.Items.Add("打开设置中心",null,(_,_)=>ShowSettings());menu.Items.Add(new Forms.ToolStripSeparator());
         string[] pages=["文件","开始与搜索","通知与日历","系统设置"];
@@ -197,6 +228,23 @@ internal sealed class App : Application {
             Command(PageArgs[i],()=>Present(index));
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
+        Toggle("顶部智能岛",()=>prefs.IslandEnabled,v=>{
+            prefs.IslandEnabled=v;island.Configure(v,prefs.AgentFeed);
+        });
+        Toggle("底部任务栏",()=>prefs.DockEnabled,v=>{
+            prefs.DockEnabled=v;
+            if(v)StartDock();else PauseDock();
+        });
+        int privateOptions=menu.Items.Count;
+        Toggle("微信与 QQ 消息预览",()=>prefs.IslandMessages,v=>{
+            prefs.IslandMessages=v;
+            if(!v){prefs.IslandCloud=false;switches["云端截图识别"].Item.Checked=false;}
+            SendOptions();
+        });
+        Toggle("云端截图识别",()=>prefs.IslandCloud,v=>{prefs.IslandCloud=prefs.IslandMessages&&v;SendOptions();});
+        Toggle("天气服务",()=>prefs.IslandWeather,v=>{prefs.IslandWeather=v;SendOptions();});
+        Toggle("云账户余额",()=>prefs.IslandBalances,v=>{prefs.IslandBalances=v;SendOptions();});
+        for(int k=privateOptions;k<menu.Items.Count;k++)menu.Items[k].Available=false;
         Toggle("液态焦点",()=>prefs.Focus,v=>prefs.Focus=v);
         Toggle("独立图标放大",()=>prefs.Lens,v=>prefs.Lens=v);
         Toggle("窗口星群",()=>prefs.Windows,v=>prefs.Windows=v);
@@ -215,21 +263,23 @@ internal sealed class App : Application {
         Toggle("弹出与收拢动效",()=>prefs.Motion,v=>prefs.Motion=v);
         Toggle("本地智能体状态读取",()=>prefs.AgentFeed,v=>{
             prefs.AgentFeed=v;
-            if(dock!=null){StopFeeds();StartFeeds();}
+            island.Configure(prefs.IslandEnabled,v);
+            StopFeeds();if(dock!=null)StartFeeds();
         });
         menu.Items.Add(icons);
         menu.Items.Add("切换到 Windows 任务栏 8 秒",null,(_,_)=>dock?.ShowStrip());
         menu.Items.Add(new Forms.ToolStripSeparator());
         Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
-        menu.Items.Add("退出并恢复 Windows 任务栏",null,(_,_)=>Quit());
-        tray=new Forms.NotifyIcon{Icon=icon,Text="潮汐坞 · TideDock",Visible=true};
+        menu.Items.Add("退出潮汐桌面并恢复任务栏",null,(_,_)=>Quit());
+        tray=new Forms.NotifyIcon{Icon=icon,Text="潮汐桌面 · Tide Desktop",Visible=true};
         tray.MouseClick+=(_,a)=>{if(a.Button==Forms.MouseButtons.Left)ShowSettings();else if(a.Button==Forms.MouseButtons.Right)OpenMenu();};
         Command(".strip",OpenMenu);
         Command(".tray",()=>dock?.OpenTray());
         Command(".menu",ShowSettings);Command(".exit",Quit);Command(".pause",PauseDock);Command(".resume",StartDock);
         SystemEvents.DisplaySettingsChanged+=Display;
         timer.Tick+=(_,_)=>Report();timer.Start();
-        StartDock();
+        island.Configure(prefs.IslandEnabled,prefs.AgentFeed);
+        if(prefs.DockEnabled)StartDock();else Report();
         Log("started");
         if(e.Args.Contains("--settings"))ShowSettings();
         int page=Array.IndexOf(PageArgs,e.Args.FirstOrDefault());
@@ -269,7 +319,7 @@ internal sealed class App : Application {
     void SyncPanel(bool activate=false){
         if(panel is not {HasExited:false} proc)return;
         string frame=JsonSerializer.Serialize(new {
-            activate,notice,noticeError,acknowledged,paused=dock==null,excluded=prefs.FrostExcluded??[],
+            activate,notice,noticeError,acknowledged,islandReady=island?.Ready==true,islandState=island?.State,paused=dock==null,excluded=prefs.FrostExcluded??[],
             monitors=dock?.Monitors??0,slots=dock?.Slots??0,groups=dock?.Groups??0,
             zoom=prefs.ZoomPercent,delay=prefs.PreviewDelay,
             shell=ShellThemes.Current.Counts,blocked=ShellThemes.Current.Blocked,
@@ -305,6 +355,10 @@ internal sealed class App : Application {
             case "pause":if(dock==null)StartDock();else PauseDock();break;
             case "exclude":case "include":
                 EditExclusion(m.GetProperty("name").GetString()??"",m.GetProperty("op").GetString()=="exclude");break;
+            case "island":IslandCommand("popup");break;
+            case "performance":IslandCommand("perf");break;
+            case "usage":IslandCommand("usage");break;
+            case "course":IslandCommand("course");break;
             case "files":Present(0);break;
             case "start":Present(1);break;
             case "notifications":Present(2);break;
@@ -361,6 +415,7 @@ internal sealed class App : Application {
         }
         SyncPanel();
         string value=dock==null?"paused":$"monitors={dock.Monitors} slots={dock.Slots} groups={dock.Groups} agents={dock.Working} globalFrost={prefs.GlobalFrost} frostMode={dock.Frost.Mode} motion={dock.MotionAttached} pop={WindowCue.Openings}/{WindowCue.Closings} panels=integrated preview={dock.PreviewOpen} gesture={dock.GestureActive} surfaces={dock.Surfaces} guarded={ShellThemes.Current.Blocked} {dock.Report}";
+        value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed}";
         if(state!=value){
             state=value;
             try{
@@ -384,6 +439,7 @@ internal sealed class App : Application {
     }
     void StartFeeds(){
         if(!prefs.AgentFeed)return;
+        if(shared){Changed();return;}
         running=new();
         var token=running.Token;
         void OnUI(Action action){
@@ -417,6 +473,7 @@ internal sealed class App : Application {
     protected override void OnExit(ExitEventArgs e){
         if(deferred.IsEnabled)Save();
         try{panel?.StandardInput.Close();}catch{}
+        island?.Dispose();
         timer.Stop();SystemEvents.DisplaySettingsChanged-=Display;
         foreach(var c in commands){c.Reg.Unregister(null);c.Signal.Dispose();}
         PauseDock();

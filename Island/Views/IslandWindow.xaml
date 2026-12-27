@@ -1,0 +1,169 @@
+<Window x:Class="AI_Island.Views.IslandWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="600" Height="44" Top="19"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="AI 岛">
+    <Grid x:Name="Root">
+        <!-- 岛玻璃层(圆角,系统级抗锯齿) -->
+        <Border x:Name="Card" Width="360" HorizontalAlignment="Center"
+                CornerRadius="22" Background="Transparent" BorderThickness="0">
+            <Grid>
+                <Grid.Clip>
+                    <RectangleGeometry x:Name="CardClip" RadiusX="22" RadiusY="22"
+                                       Rect="0,0,360,44"/>
+                </Grid.Clip>
+                <!-- 真实背景模糊层:底部内容截图 + 高斯模糊 -->
+                <Image x:Name="BlurImage" Stretch="Fill"
+                       SnapsToDevicePixels="True" Opacity="0.92">
+                    <Image.Effect>
+                        <BlurEffect x:Name="BlurEffect" Radius="16"/>
+                    </Image.Effect>
+                </Image>
+                <!-- 玻璃罩:顶白渐透 + 底冷灰(半透明,厚度感) -->
+                <Grid Opacity="0.55">
+                    <Grid.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#5CFFFFFF" Offset="0"/>
+                            <GradientStop Color="#16FFFFFF" Offset="0.5"/>
+                            <GradientStop Color="#1F9BB4D8" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Grid.Background>
+                </Grid>
+                <!-- 顶部高光细线(仅顶部,自上而下渐隐) -->
+                <Rectangle x:Name="ReadVeil" Fill="#58FFFFFF" IsHitTestVisible="False"/>
+                <Border CornerRadius="22" BorderThickness="1,1,1,0">
+                    <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#66FFFFFF" Offset="0"/>
+                            <GradientStop Color="#00FFFFFF" Offset="0.55"/>
+                        </LinearGradientBrush>
+                    </Border.BorderBrush>
+                </Border>
+
+                <!-- 呼吸灯:左端,光晕散射 -->
+                <Grid x:Name="HaloHost" Visibility="Collapsed" Width="54" Height="54"
+                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="20,0,0,0"
+                      IsHitTestVisible="False">
+                    <Ellipse x:Name="HaloGlow" Width="54" Height="54"
+                             HorizontalAlignment="Left" VerticalAlignment="Top">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush GradientOrigin="0.38,0.42"
+                                                 Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                                <GradientStop Color="#5234C759" Offset="0"/>
+                                <GradientStop Color="#1E34C759" Offset="0.45"/>
+                                <GradientStop Color="#0834C759" Offset="0.78"/>
+                                <GradientStop Color="#0034C759" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                        <Ellipse.Effect>
+                            <DropShadowEffect BlurRadius="14" ShadowDepth="0"
+                                              Opacity="0.65" Color="#34C759" Direction="0"/>
+                        </Ellipse.Effect>
+                    </Ellipse>
+                    <Ellipse x:Name="HaloMid" Width="26" Height="26"
+                             HorizontalAlignment="Left" VerticalAlignment="Top"
+                             Margin="14,14,0,0">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush GradientOrigin="0.3,0.3"
+                                                 Center="0.55,0.55" RadiusX="0.45" RadiusY="0.45">
+                                <GradientStop Color="#9634C759" Offset="0"/>
+                                <GradientStop Color="#3C34C759" Offset="0.6"/>
+                                <GradientStop Color="#0034C759" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse x:Name="HaloCore" Width="9" Height="9" Fill="#34C759"
+                             HorizontalAlignment="Left" VerticalAlignment="Top"
+                             Margin="21,21,0,0" Opacity="0.95"/>
+                </Grid>
+
+                <!-- 布局:左=时间 | 中=余额/信息轮换缩略 | 右=AI 岛 -->
+                <!-- 文字颜色由代码按背景实时反色(见 IslandWindow.cs 的 UpdateInkFromBackground),这里的 Foreground 只是还没取到底色前的初值 -->
+                <Grid x:Name="TextRow">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TxtCenter" Grid.Column="0" Grid.ColumnSpan="3"
+                               FontSize="17" FontWeight="Bold" Foreground="#10131A"
+                               HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                               TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Margin="64,0,64,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="TxtTime" Grid.Column="0" Text="--:--"
+                               FontSize="18" FontWeight="Bold" Foreground="#10131A"
+                               VerticalAlignment="Center" Margin="18,0,0,0"/>
+                    <TextBlock x:Name="TxtRight" Visibility="Collapsed" Grid.Column="2" Text="AI 岛"
+                               FontSize="17" FontWeight="SemiBold" Foreground="#1D1D1F"
+                               VerticalAlignment="Center" Margin="0,0,18,0"/>
+                </Grid>
+                <Path x:Name="InnerRim" StrokeThickness="1" IsHitTestVisible="False">
+                    <Path.Stroke>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#66FFFFFF" Offset="0"/>
+                            <GradientStop Color="#00FFFFFF" Offset=".55"/>
+                        </LinearGradientBrush>
+                    </Path.Stroke>
+                </Path>
+                <Canvas x:Name="AgentRail" ClipToBounds="True" TextElement.Foreground="{Binding Foreground,ElementName=TxtTime}">
+                    <Canvas.Resources>
+                        <DataTemplate x:Key="AgentCell">
+                            <Grid Height="44" Background="Transparent" ClipToBounds="True">
+                                <Grid Margin="18,0,17,0" VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"
+                                                   LineHeight="16" LineStackingStrategy="BlockLineHeight"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Summary}" FontSize="16" FontWeight="Bold"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding Rate}" Margin="6,0,0,0"
+                                               VerticalAlignment="Center" FontSize="15" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding Mark}" Margin="4,0,0,0" FontSize="17"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </Canvas.Resources>
+                </Canvas>
+            </Grid>
+        </Border>
+        <!-- Isolate moving light: don't rasterize the glass shadow on every light step. -->
+        <Grid Width="{Binding Width,ElementName=Card}" HorizontalAlignment="Center"
+              RenderTransformOrigin="0.5,0.5" RenderTransform="{Binding RenderTransform,ElementName=Card}"
+              Opacity="{Binding Opacity,ElementName=Card}" IsHitTestVisible="False">
+            <!-- All states share the original blur, veil and text ink. -->
+            <Grid x:Name="FlowLane" Margin="14,0,14,3" Height="1.35" VerticalAlignment="Bottom"
+                  Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True">
+                <Rectangle Fill="{Binding Foreground,ElementName=TxtTime}" Opacity=".14"/>
+                <Rectangle Fill="{Binding Foreground,ElementName=TxtTime}">
+                    <Rectangle.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0" SpreadMethod="Repeat">
+                            <LinearGradientBrush.RelativeTransform>
+                                <TranslateTransform x:Name="FlowShift"/>
+                            </LinearGradientBrush.RelativeTransform>
+                            <GradientStop Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop Color="#45FFFFFF" Offset=".22"/>
+                            <GradientStop Color="#FFFFFFFF" Offset=".38"/>
+                            <GradientStop Color="#00FFFFFF" Offset=".46"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Rectangle.OpacityMask>
+                </Rectangle>
+            </Grid>
+        </Grid>
+        <Border x:Name="PositionHandle" Visibility="Collapsed" Cursor="SizeAll"
+                Width="{Binding Width,ElementName=Card}" HorizontalAlignment="Center"
+                CornerRadius="22" Background="#EE1F242C">
+            <TextBlock Text="拖动调整位置 · 松手锁定 · 单击取消" FontSize="13"
+                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+    </Grid>
+</Window>
