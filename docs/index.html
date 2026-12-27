@@ -1,20 +1,24 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>潮汐桌面 · Tide Desktop — Windows 11 下载</title>
-<meta name="description" content="开源的 Windows 11 x64 桌面工具。顶部岛显示 AI 任务，底部坞管理多屏窗口。免费获取安装包、校验值和源代码。">
+<title>潮汐桌面 1.0 · 智能岛与多屏应用坞 — Windows 11 下载</title>
+<meta name="description" content="智能岛为 Codex、WorkBuddy 和 Claude Code 分出独立任务胶囊。看模型、输出速率和完成摘要，点击回到应用。多屏应用坞与智能岛可分开使用。免费下载 Windows 11 x64 版。">
 <link rel="icon" href="TideDock.png">
 <meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css"><script defer src="tide.js"></script></head>
 <body id="top"><header><nav class="wrap"><a class="brand" href="#top"><img src="TideDock.png" width="34" height="34" alt="">潮汐桌面</a>
-<a href="#play">交互体验</a><a href="#glass">外观</a><a href="#install">安装</a><a class="home" href="/">项目站 ↗</a><button id="motion" aria-label="暂停背景动效" title="暂停背景动效">Ⅱ</button></nav><i id="progress"></i></header>
+<a href="#play">体验智能岛</a><a href="#glass">外观</a><a href="#install">安装</a><a class="home" href="../">项目站 ↗</a><button id="motion" aria-label="暂停背景动效" title="暂停背景动效">Ⅱ</button></nav><i id="progress"></i></header>
 <main>
 <section id="hero">
 <canvas id="current" aria-hidden="true"></canvas>
 <div class="lead">
-<div class="kicker"><b></b> TIDE DESKTOP &nbsp; / &nbsp; 1.0</div>
+<div class="island-sample" role="group" aria-label="智能岛交互示意，点击胶囊体验">
+<a href="#play" data-agent="0" aria-label="查看 Codex 的两个任务示例"><b>Codex <em>×2</em></b><span>32 tok/s</span></a>
+<a href="#play" class="core" aria-label="体验智能岛的任务分裂与完成提示"><span class="spectrum" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><b>09:41</b></a>
+<a href="#play" data-agent="1" aria-label="查看 WorkBuddy 的任务示例"><b>WorkBuddy</b><span>25 tok/s</span></a>
+</div>
 <h1>潮汐桌面</h1>
-<p>在顶部看 AI 进度，在底部切换窗口。</p>
+<p>智能岛把每个 AI 的进度，放在抬眼就能看到的地方。</p>
 <div class="actions"><a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.0/TideDesktop-Setup-1.0-win-x64.exe"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"/></svg>下载 Windows 版</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock">GitHub 源码 ↗</a></div>
-<small>Windows 11 x64 &nbsp; · &nbsp; 免费开源 &nbsp; · &nbsp; <a href="#install">未签名 EXE，查看校验</a></small>
+<small>1.0 &nbsp; · &nbsp; Windows 11 x64 &nbsp; · &nbsp; 免费开源 &nbsp; · &nbsp; <a href="#install">未签名 EXE，查看校验</a></small>
 </div>
 <div class="demo">
 <div id="balloon" hidden role="status"></div>
@@ -26,19 +30,25 @@
 <button aria-label="音乐" data-title="音乐" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12 M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></button>
 <button aria-label="电池" data-title="电池" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h17v10H2z M22 10v4M6 10v4m3-4v4m3-4v4"/></svg></button></div>
 <span>移近图标，或轻点打开预览</span></div>
-<div class="meta wrap"><span>OPPEN &nbsp; / &nbsp; DESKTOP</span><a href="#play" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 04</span></div>
+<div class="meta wrap"><span>TIDE DESKTOP &nbsp; / &nbsp; 1.0</span><a href="#play" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 04</span></div>
 </section>
-<section id="play" class="wrap block"><div class="mark">01 &nbsp; / &nbsp; INTERACTION</div><h2>把任务和窗口分开。</h2>
+<section id="play" class="wrap block"><div class="mark">01 &nbsp; / &nbsp; INTERACTION</div><h2>谁在跑，谁做完了？</h2>
+<p class="story">同时开着几个 AI，不必来回切窗口。开启本地任务读取后，智能岛按应用分出玻璃胶囊。点一下回到对应应用，右键查看运行详情。只想用智能岛？底部应用坞可以单独关闭。</p>
 <div class="split"><div class="picker" role="group" aria-label="切换交互示意">
-<button aria-pressed="true"><b>智能岛</b><span>按应用分出胶囊。单个 Codex 任务也能展开，同一应用的多任务合并计数。点胶囊切换焦点。</span></button>
+<button aria-pressed="true"><b>智能岛 · 任务胶囊</b><span>一个 Codex 任务就能触发分裂。同一应用并行跑两项，胶囊上显示 ×2。任务完成时，岛上浮出一行结果摘要。</span></button>
 <button aria-pressed="false"><b>自适应应用坞</b><span>应用增加时先延长胶囊，空间用完才缩图标。每块屏幕独立计算，拖动预览可以跨屏。</span></button>
 <button aria-pressed="false"><b>三个独立浮窗</b><span>开始、文件、通知与日历分别展开。点击电池直达 Windows「电源和电池」，Win + I 仍走原生入口。</span></button>
 </div>
-<div class="stage"><section><div id="agents"><button aria-pressed="true">Codex</button><button aria-pressed="false">WorkBuddy</button><button aria-pressed="false">Claude Code</button></div>
-<div id="readout" aria-live="polite"><strong>32 <small>tok/s</small></strong><p>Codex · 2 个任务</p></div><div class="bars" aria-hidden="true"></div></section>
+<div class="stage"><section id="island-lab" aria-label="智能岛模拟器">
+<div class="states" role="group" aria-label="切换任务情景">
+<button aria-pressed="false">单个任务</button><button aria-pressed="true">多个应用</button><button aria-pressed="false">完成提醒</button>
+</div>
+<div id="agents" role="group" aria-label="选择应用胶囊"><button aria-pressed="true">Codex <em>×2</em></button><button aria-pressed="false">WorkBuddy</button><button aria-pressed="false">Claude Code</button></div>
+<div id="readout" aria-live="polite" aria-atomic="true"><strong>32 <small>tok/s</small></strong><p>Codex · 2 个任务</p></div><div class="bars" aria-hidden="true"></div>
+</section>
 <section hidden><div id="mini"></div><label>打开的应用 <output for="count">8</output></label><input aria-label="打开的应用数量" id="count" type="range" min="3" max="21" value="8"></section>
 <section hidden><div id="panes"><button aria-pressed="true">开始</button><button aria-pressed="false">文件</button><button aria-pressed="false">通知</button><button aria-pressed="false">电池</button></div><div id="pane" aria-live="polite"><b>搜索应用</b><p>在开始图标上停留 250 毫秒，或单击立即展开。</p></div></section>
-<small>交互示意 · 非实时数据</small></div></div></section>
+<small>交互示意 · 示例数据，不读取你的设备</small></div></div></section>
 <section id="glass" class="wrap block"><div class="mark">02 &nbsp; / &nbsp; APPEARANCE</div>
 <div class="gallery"><div><h2>玻璃有层次，<br>文字有对比。</h2><p>在液态玻璃和经典毛玻璃间切换。经典模式跟随系统或应用主题，局部增强字形对比，浅色开始菜单不加描边。智能岛还可以单独选字体。</p>
 <div id="tabs"><button aria-pressed="true">玻璃与兼容</button><button aria-pressed="false">顶部岛</button></div></div>
@@ -47,12 +57,12 @@
 </section>
 <section id="features" class="wrap block"><div class="mark">03 &nbsp; / &nbsp; TOOLKIT</div><h2>还有这些细节。</h2>
 <div class="grid">
-<article><h3>逐个点开 AI 任务</h3><p>Codex、WorkBuddy、Claude Code 各有胶囊。查看可用的模型、速率和完成提示。Antigravity 需另配本地事件源，缺少计数时不推算。</p></article>
+<article><h3>模型和速率从哪来？</h3><p>支持 Codex、WorkBuddy 和 Claude Code。模型和输出速率取自可用的本地记录，缺少数据时不推算。Antigravity 需另配本地通知。</p></article>
 <article><h3>按屏幕管理窗口</h3><p>任务栏先伸长，再缩图标。悬停放大、滚轮浏览窗口组、拖动预览跨屏。放大倍率和预览等待时间都能调。</p></article>
 <article><h3>文件与通知</h3><p>文件浮窗最多打开七个目录标签。通知与日历可控制媒体，Win + N 保留系统入口。移出或失焦收起，拖动中暂缓。</p></article>
 <article><h3>玻璃留在背景</h3><p>托盘图标靠近时抬起。右键给单个应用加毛玻璃，排除名单优先。WPS、Office 只尝试标题区，不透明的自绘内容可能看不到效果。</p></article>
 <article><h3>看用量，也看余额</h3><p>按模型查看输入、缓存、输出和估算费用，区分重置公告与个人额度。配置自己的凭据后可查 DeepSeek、阿里云余额和本地支出记录。</p></article>
-<article><h3>展开顶部岛</h3><p>查看时间、天气和性能趋势，管理备忘、导入 Excel 课表。微信与 QQ 消息预览、天气、账户查询和智能体联动需自行开启。</p></article>
+<article><h3>没跑任务时，岛上有什么？</h3><p>看时间、天气和性能趋势，管理备忘，或拖入 Excel 课表。微信与 QQ 消息预览、天气和账户查询按需开启。</p></article>
 </div></section>
 <section id="install" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; DOWNLOAD</div><h2>安装与校验</h2>
 <a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.0/TideDesktop-Setup-1.0-win-x64.exe">下载潮汐桌面 1.0　↓</a>

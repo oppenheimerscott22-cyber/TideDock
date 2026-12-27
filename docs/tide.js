@@ -91,10 +91,53 @@ function toggle(group,change){
 }
 toggle('.picker',i=>all('.stage section').forEach((el,j)=>{el.hidden=j!==i}));
 for(let i=0;i<40;i++){let l=document.createElement('i');l.style.height=14+36*Math.abs(Math.cos(i*.19)*Math.sin(i*2.31))+'px';l.style.animationDelay=(-i*.12)+'s';$('.bars').append(l)}
-toggle('#agents',i=>{
- $('#readout strong').firstChild.nodeValue=[32,25,18][i]+' ';
- $('#readout p').textContent=['Codex · 2 个任务','WorkBuddy · 1 个任务','Claude Code · 1 个任务'][i];animate($('#readout'))
+// Simulated values only. The site never talks to local agents or reads user sessions.
+const agents=all('#agents button'),lab=$('#island-lab');
+let mode=1;
+function previewAgent(i){
+ const done=mode===2;
+ agents.forEach((el,j)=>{
+  el.hidden=mode!==1&&j!==0;
+  el.setAttribute('aria-pressed',String(i===j));
+ });
+ const title=$('#readout strong');
+ title.replaceChildren();
+ if(done){
+  title.textContent='Codex 已完成';
+  $('#readout p').textContent='安装包已生成，校验通过。';
+ }else{
+  const units=document.createElement('small');units.textContent='tok/s';
+  title.append(String([32,25,18][i])+' ',units);
+  $('#readout p').textContent=mode===0?'Codex · 1 个任务':['Codex · 2 个任务','WorkBuddy · 1 个任务','Claude Code · 1 个任务'][i]
+ }
+ animate($('#readout'))
+}
+function scenario(n,i=0){
+ mode=n;
+ lab.classList.toggle('done',n===2);
+ all('.states button').forEach((el,j)=>el.setAttribute('aria-pressed',String(j===n)));
+ agents[0].firstChild.nodeValue=n===2?'✓  查看结果':'Codex ';
+ $('#agents em').hidden=n!==1;
+ previewAgent(i);
+ if(!paused)agents.forEach((el,j)=>{
+  if(!el.hidden)el.animate([{opacity:.18,transform:'translateX('+((1-j)*72*(n===1))+'px) scale(.82)'},{opacity:1,transform:'none'}],{duration:475,delay:35*j,fill:'backwards',easing:'cubic-bezier(.2,.83,.26,1.14)'})
+ })
+}
+all('.states button').forEach((el,n)=>el.onclick=()=>scenario(n));
+agents.forEach((el,i)=>el.onclick=()=>{
+ if(mode===2){
+  $('#readout strong').textContent='已回到 Codex';
+  $('#readout p').textContent='实际使用时，点完成胶囊即可回到任务。';
+  agents[0].firstChild.nodeValue='重播示意';
+  mode=3;animate($('#readout'))
+ }else if(mode===3)scenario(2);
+ else previewAgent(i)
 });
+all('.island-sample a').forEach(link=>link.addEventListener('click',e=>{
+ if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+ $('.picker button').click();
+ scenario(link.classList.contains('core')?2:1,Number(link.dataset.agent||0));
+}));
 const mini=$('#mini'),count=$('#count');
 function fit(){
  const n=+count.value;

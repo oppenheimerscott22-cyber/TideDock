@@ -2,7 +2,18 @@
 
 [项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
 
-一套 Windows 11 x64 桌面工具，一个安装包和设置中心。顶部 Tide Island 与底部 Tide Dock 独立运行，任一模块均可关闭。无需 Windhawk。MIT。
+**智能岛把每个 AI 的任务放进独立的玻璃胶囊。** Codex 在改代码，WorkBuddy 在整理文档？不必来回切窗口，看一眼顶部就知道谁还在运行。点击胶囊回到对应应用，右键查看进行中的任务详情。底部应用坞按屏幕管理窗口，两部分可独立开关。
+
+[体验智能岛的三种状态](https://oppenheimerscott22-cyber.github.io/TideDock/#play) · Windows 11 x64 · MIT 开源 · 无需 Windhawk
+
+| 场景 | 智能岛会怎样变化 |
+| --- | --- |
+| 第一个 Codex 任务开始 | 从顶部岛分出任务胶囊，不用等第二个任务 |
+| 多个应用同时工作 | 按应用分开，同一软件的并行任务合并计数。只显示本地能获得的模型与输出速率 |
+| Codex 任务完成 | 显示简短的结果摘要，点开回到任务 |
+| 空闲时 | 查看时间、天气和性能趋势，管理备忘、课表和用量 |
+
+智能体联动需手动开启，支持 Codex、WorkBuddy、Claude Code；Antigravity 需要本地通知源。网站演示使用示例数据。
 
 ## 安装、升级和退出
 

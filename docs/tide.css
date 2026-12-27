@@ -12,13 +12,13 @@ nav{height:68px;gap:clamp(15px,3vw,42px);font-size:14px;color:#ccdaed}
 #motion,dialog button,.meta a{display:grid;place-items:center;width:34px;height:34px;border:1px solid #def3ff45;border-radius:50%}
 #motion:hover,.meta a:hover,dialog button:hover{background:#ffffff29}
 #progress{position:absolute;bottom:-1px;width:100%;height:2px;background:linear-gradient(90deg,#1165ce,#c5ffff);transform:scaleX(0);transform-origin:left}
-#hero{position:relative;isolation:isolate;min-height:max(740px,100svh);padding:clamp(124px,16svh,240px) 0 68px;display:flex;flex-direction:column;align-items:center;text-align:center;overflow:hidden;background:radial-gradient(ellipse at 50% 61%,#0a3970,transparent 66%)}
+#hero{position:relative;isolation:isolate;min-height:max(740px,100svh);padding:clamp(98px,14svh,200px) 0 68px;display:flex;flex-direction:column;align-items:center;text-align:center;overflow:hidden;background:radial-gradient(ellipse at 50% 61%,#0a3970,transparent 66%)}
 #current{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
 .lead>*{animation:lift .8s backwards cubic-bezier(.17,.75,.22,1)}
-.kicker,.mark,.meta{font:12px/1.5 Consolas,monospace;letter-spacing:.15em;color:var(--blue);gap:14px}
-.kicker{justify-content:center}.kicker b,.mark:before{content:"";height:1px;width:34px;background:currentColor}
-h1{font-size:clamp(58px,8.7vw,138px);letter-spacing:.017em;line-height:1.2;margin:20px 0 16px;font-weight:650;background:linear-gradient(170deg,#fff 31%,#c6e1ff 62%,#70b7ff);color:transparent;background-clip:text;animation-delay:.07s!important}
-.lead p{font-size:clamp(17px,1.65vw,26px);color:#d5e6fb;animation-delay:.13s}
+.mark,.meta{font:12px/1.5 Consolas,monospace;letter-spacing:.15em;color:var(--blue);gap:14px}
+.mark:before{content:"";height:1px;width:34px;background:currentColor}
+h1{font-size:clamp(58px,min(8.7vw,15svh),138px);letter-spacing:.017em;line-height:1.2;margin:20px 0 16px;font-weight:650;background:linear-gradient(170deg,#fff 31%,#c6e1ff 62%,#70b7ff);color:transparent;background-clip:text;animation-delay:.07s!important}
+.lead p{max-width:90vw;margin:auto;text-wrap:balance;font-size:clamp(17px,1.5vw,24px);color:#d5e6fb;animation-delay:.13s}
 .actions{justify-content:center;gap:18px;margin:30px 0 15px;animation-delay:.19s}
 .cta,.more{display:inline-flex;justify-content:center;padding:14px 25px;border:1px solid #c9e4ff42;border-radius:50px;font-weight:600;gap:10px;line-height:1.45}
 .cta{background:#ecf7ff;color:#07152a;box-shadow:0 1px 2px #fff9 inset,0 7px 40px #45b8ff38}
@@ -79,6 +79,53 @@ footer{border-top:1px solid var(--edge);padding:30px 0 52px;gap:22px;font-size:1
 @keyframes pulse{to{transform:scaleY(.18);opacity:.38}}
 @keyframes lift{from{opacity:0;translate:0 18px}}
 @media(max-width:850px){.grid{grid-template-columns:1fr 1fr}.split,.gallery{grid-template-columns:1fr;gap:28px}.picker button{padding:16px 0}.stage{min-height:365px}.gallery h2 br{display:none}.meta span{display:none}#dock{padding:10px 15px}.meta{bottom:12px}}
-@media(max-width:580px){.wrap{width:90%}nav{height:60px;gap:16px}nav a:nth-child(3),nav a:nth-child(2){display:none}.brand{gap:5px;font-size:16px}.grid{display:block}#hero{min-height:max(685px,97svh)}.actions{gap:10px}.actions a{font-size:14px;padding:13px 18px}.kicker{font-size:11px}h1{font-size:17vw}#dock{gap:2.2vw;padding:10px 4vw}#dock button{width:9.1vw}#agents button,#panes button{padding:9px;font-size:12px}.lead p{font-size:16px}.demo{padding-bottom:8px}footer span{width:100%}.stage{border-radius:20px}.bars{gap:3px}}
+@media(max-width:580px){.wrap{width:90%}nav{height:60px;gap:16px}nav a:nth-child(3),nav a:nth-child(2){display:none}.brand{gap:5px;font-size:16px}.grid{display:block}#hero{min-height:max(685px,97svh)}.actions{gap:10px}.actions a{font-size:14px;padding:13px 18px}h1{font-size:17vw}#dock{gap:2.2vw;padding:10px 4vw}#dock button{width:9.1vw}#agents button,#panes button{padding:9px;font-size:12px}.lead p{font-size:16px}.demo{padding-bottom:8px}footer span{width:100%}.stage{border-radius:20px}.bars{gap:3px}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*,*:before{transition:none!important;animation:none!important}}
 body.paused *{animation-play-state:paused!important}
+
+/* Tide Island: layered glass with one task capsule per app. */
+.island-sample{display:flex;align-items:center;justify-content:center;gap:9px;isolation:isolate}
+.island-sample a{display:inline-flex;align-items:center;justify-content:center;gap:12px;border-radius:55px;padding:0 18px;min-height:42px;border:1px solid #e1f5ff3a;background:linear-gradient(162deg,#ffffff12,transparent 45%),#050a12e8;backdrop-filter:blur(17px);color:#f0f8ff;position:relative;box-shadow:0 9px 30px #01040d7a,inset 0 1px 1px #d5f5ff30;overflow:hidden;font:600 14px 'Segoe UI',sans-serif}
+.island-sample a.core{min-height:46px;font-size:18px;padding-inline:25px;z-index:1;font-variant-numeric:tabular-nums}
+.island-sample a:not(.core){min-width:184px}
+.island-sample a:not(.core):after{content:"";position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,#a9f6ff,transparent);animation:sweep 2.35s linear infinite}
+.island-sample a:last-child:after{animation-delay:-1.17s}
+.island-sample a span{color:#a3ebff;font-size:13px}
+.island-sample em,#agents em{color:#98d8ff;font:600 .9em 'Segoe UI',sans-serif}
+.island-sample a:first-child{--in:77%;animation:separate 1.1s .35s backwards}
+.island-sample a:last-child{--in:-77%;animation:separate 1.1s .42s backwards}
+.island-sample a:is(:hover,:focus-visible){transform:translateY(-3px) scale(1.04);box-shadow:0 6px 28px #3eb1ff35,inset 0 1px 1px #d5f5ff77;border-color:#92e8ffb0}
+.spectrum{display:flex;height:20px;gap:2px;align-items:center}
+.spectrum i{width:3px;border-radius:3px;height:75%;background:linear-gradient(#a5ffff,#3993ff);animation:pulse .77s ease-in-out infinite alternate}
+.spectrum i:nth-child(odd){animation-delay:-.55s;height:43%}.spectrum i:nth-child(3){height:100%;animation-delay:-.31s}
+@keyframes separate{0%,8%{opacity:0;transform:translateX(var(--in)) scale(.53)}70%{opacity:1;transform:translateX(calc(var(--in) * -.04)) scale(1.03)}100%{transform:none}}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+#play h2{margin-bottom:20px}
+.story{font-size:clamp(16px,1.3vw,19px);margin-bottom:40px;max-width:760px;text-wrap:pretty}
+.states{display:flex;justify-content:center;gap:20px;margin:0 auto 30px}
+.states button{font-size:14px;padding:6px 1px;color:#b7cce2;border-bottom:2px solid transparent}
+.states button:is(:hover,[aria-pressed=true]){color:#fff;border-color:var(--blue)}
+#agents button{background-color:#040914d9;min-width:105px}
+#agents button[aria-pressed=true]{background:linear-gradient(155deg,#173e56,#050a12 85%);color:white;border-color:#87e9ff}
+#agents button[hidden],.bars[hidden]{display:none}
+#readout{min-height:108px;display:grid;align-content:center;gap:7px;margin:12px auto}
+#readout strong{font-size:50px;letter-spacing:-.035em}
+#readout p{font-size:16px}
+#island-lab.done #readout strong{font-size:26px;color:#aff9ec}
+#island-lab.done #readout p{font-size:16px}
+#island-lab.done .bars{visibility:hidden}
+#island-lab.done #agents button{background:#061c23;color:#b6ffed;border-color:#c1ffea99}
+@media(max-width:850px){.stage{min-height:395px}}
+@media(max-width:580px){
+ .island-sample{gap:5px}
+ .island-sample a:not(.core){font-size:12px;flex-direction:column;gap:1px;min-width:0;width:min(29vw,125px);min-height:44px;padding-inline:5px}
+ .island-sample a span{font-size:11px}
+ .island-sample a.core{padding-inline:12px;gap:6px;min-height:44px;font-size:15px}
+ .spectrum{gap:1px}.spectrum i{width:2px}
+ .lead p{max-width:18em;margin:auto;font-size:17px}
+ .lead small{font-size:12px}.states{gap:14px}
+ #agents{gap:5px}#agents button{min-width:0;padding:10px 8px}
+ #readout p{font-size:14px}.stage>small{font-size:12px}
+}
+@media(max-width:370px){.island-sample a.core{padding-inline:9px}.actions a{padding:12px;gap:7px}.lead small{font-size:11px}#agents button{font-size:11px;padding:10px 6px}}
+@media(prefers-reduced-motion:reduce){.island-sample a:not(.core):after{animation:none}}
