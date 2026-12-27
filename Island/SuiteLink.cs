@@ -58,6 +58,12 @@ internal static class SuiteLink {
     static StreamWriter? pipe;
     static string toastStatus="";
     static string lyricStatus="";
+    static string recordStatus="";
+    internal static void RecordStatus(string state){
+        if(recordStatus==state)return;
+        recordStatus=state;
+        try{pipe?.WriteLine("record:"+state);}catch(IOException){}
+    }
     internal static void LyricStatus(string state){
         if(lyricStatus==state)return;
         lyricStatus=state;
@@ -78,6 +84,9 @@ internal static class SuiteLink {
     internal static void OpenUpdates(){
         try{pipe?.WriteLine("openUpdates");}catch(IOException){}
     }
+    internal static void ArrivalDone(long cue,int first,int frames,int elapsed){
+        try{pipe?.WriteLine($"arrived:{cue}:{first}:{frames}:{elapsed}");}catch(IOException){}
+    }
     internal static void Attach(IslandWindow island){
         if(!Managed)return;
         pipe=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
@@ -87,6 +96,12 @@ internal static class SuiteLink {
                 using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
                 while(await input.ReadLineAsync() is string command){
                     await island.Dispatcher.InvokeAsync(()=>{
+                        if(command.StartsWith("arrival:",StringComparison.Ordinal)){
+                            var tokens=command.Split(':');
+                            if(tokens.Length==3 && tokens[1] is "boot" or "preview" && long.TryParse(tokens[2],out var cue))
+                                island.ReceiveArrival(cue,tokens[1]=="boot");
+                            return;
+                        }
                         if(command.StartsWith("font:") && int.TryParse(command[5..],out var face)){
                             island.Resources["CapsuleFace"]=CapsuleFace(face);return;
                         }
@@ -123,7 +138,10 @@ internal static class SuiteLink {
     }
     internal static void Publish(bool codex,bool done,Services.AgentSample[] others){
         if(pipe==null || !Agents)return;
-        var flags=others.Select(s=>s.App).Where(s=>s is "WorkBuddy" or "Claude Code" or "Antigravity").Distinct().ToList();
+        // The dock protocol only knows the family-level busy indicator. Keep
+        // the two rows separate on the island, not in this outgoing summary.
+        var flags=others.Select(s=>Services.LocalTokenStats.IsBuddy(s.App)?"WorkBuddy":s.App)
+            .Where(s=>s is "WorkBuddy" or "Claude Code" or "Antigravity").Distinct().ToList();
         if(codex)flags.Add("Codex");
         if(done)flags.Add("done");
         try{pipe.WriteLine("activity:"+string.Join(",",flags));}catch(IOException){}

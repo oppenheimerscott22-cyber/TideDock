@@ -102,10 +102,13 @@ internal sealed class LyricSheet {
     }
 }
 
-// Only read a visible, dedicated lyrics strip belonging to the selected player.
+// Only read an enabled, dedicated lyrics strip belonging to the selected player.
 // Do not look at the player's main UI, other applications, screen or private caches.
 internal static class PlayerWords {
-    internal readonly record struct Pair(string Main,string Next,string Player,nint Handle=0,uint Pid=0);
+    internal readonly record struct Pair(string Main,string Next,string Player,nint Handle=0,uint Pid=0){
+        internal LyricInk? Ink {get;init;}
+        internal bool Ready=>Ink!=null || !string.IsNullOrEmpty(Main);
+    }
     internal static string Player(string source){
         string id=source.ToLowerInvariant();
         if(id.Contains("qqmusic"))return "QQMusic";
@@ -122,37 +125,57 @@ internal static class PlayerWords {
             && x.Any(char.IsLetterOrDigit)).Distinct().Take(2).ToArray();
         return new(text.ElementAtOrDefault(0)??"",text.ElementAtOrDefault(1)??"",player);
     }
-    internal static async Task<Pair> Read(string player,CancellationToken token){
-        // At most one worker; reading a nonresponding accessibility provider never blocks the UI.
-        var names=player==""?new[]{"QQMusic","cloudmusic"}:new[]{player};
+    static Pair active;
+    static byte[]? scratch;
+    static long retryText;
+    internal static Task<Pair> Read(string player,CancellationToken token)=>Scan(player,token,false);
+    internal static Task<Pair> Scan(string player,CancellationToken token,bool allowStripOnly)
+        =>Task.FromResult(Sample(player,token,allowStripOnly));
+    internal static Pair Sample(string player,CancellationToken token,bool allowStripOnly){
+        // The dispatcher admits one reader. Reuse the leased HWND and the GDI
+        // work buffer; never retain the original colour pixels between reads.
+        var previous=active;
+        bool same=previous.Handle!=0 && (player=="" || previous.Player==player) &&
+            TideLyrics.LyricLease.Ours(previous.Handle) && Match(previous.Handle,previous.Pid);
+        Pair strip=new("","","");
+        var names=same?new[]{previous.Player}:player==""?new[]{"QQMusic","cloudmusic","KuGou","KwMusic"}:new[]{player};
         foreach(string exe in names){
             token.ThrowIfCancellationRequested();
-            var ids=new HashSet<uint>();
-            foreach(var p in Process.GetProcessesByName(exe)){using(p)ids.Add((uint)p.Id);}
-            if(ids.Count==0)continue;
-            nint found=0;uint owner=0;
-            Win32.EnumWindows((w,_)=>{
-                Win32.GetWindowThreadProcessId(w,out uint id);
-                if(ids.Contains(id) && Match(w,id)){found=w;owner=id;return false;}
-                return true;
-            },0);
+            nint found=previous.Handle;uint owner=previous.Pid;
+            if(!same){
+                var ids=new HashSet<uint>();
+                foreach(var p in Process.GetProcessesByName(exe)){using(p)ids.Add((uint)p.Id);}
+                if(ids.Count==0)continue;
+                found=0;owner=0;
+                Win32.EnumWindows((w,_)=>{
+                    Win32.GetWindowThreadProcessId(w,out uint id);
+                    if(ids.Contains(id) && Match(w,id)){found=w;owner=id;return false;}
+                    return true;
+                },0);
+            }
             if(found==0)continue;
+            active=strip=new("","",exe,found,owner);
+            if(allowStripOnly && player!="")return active;
             token.ThrowIfCancellationRequested();
-            try{
+            if(!same || Environment.TickCount64>=retryText)try{
                 var root=AutomationElement.FromHandle(found);
                 var lines=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text));
-                var pair=Clean(lines.Cast<AutomationElement>().Take(10).Where(t=>!t.Current.IsOffscreen)
+                var pair=Clean(lines.Cast<AutomationElement>().Take(10).Where(t=>same || !t.Current.IsOffscreen)
                     .OrderBy(t=>t.Current.BoundingRectangle.Top).Select(t=>t.Current.Name),exe);
-                if(pair.Main!="")return pair with{Handle=found,Pid=owner};
-            }catch(Exception){}
+                if(pair.Main!=""){retryText=0;return pair with{Handle=found,Pid=owner};}
+                retryText=Environment.TickCount64+30000;
+            }catch(Exception){retryText=Environment.TickCount64+30000;}
             token.ThrowIfCancellationRequested();
-            if(!LocalOcrService.Available || !Match(found,owner))continue;
-            var pixels=WindowCapture.Capture(found);
-            if(pixels is not {} cap || !Match(found,owner))continue;
-            token.ThrowIfCancellationRequested();
-            var raw=await LocalOcrService.ReadAsync(cap.data,cap.w,cap.h).ConfigureAwait(false);
-            if(!string.IsNullOrWhiteSpace(raw))return Clean(raw.Split('\n'),exe) with{Handle=found,Pid=owner};
+            if(!Match(found,owner))continue;
+            var pixels=WindowCapture.LyricFrame(found,scratch);
+            if(pixels is not {} cap)continue;
+            scratch=cap.data;
+            try{
+                token.ThrowIfCancellationRequested();
+                if(!Match(found,owner))continue;
+                if(LyricInk.Extract(cap.data,cap.w,cap.h) is {} ink)return strip with{Ink=ink};
+            }finally{Array.Clear(cap.data);}
         }
-        return new("","","");
+        return strip;
     }
 }

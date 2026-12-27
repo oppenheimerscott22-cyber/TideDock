@@ -28,15 +28,21 @@ internal sealed class DesktopGesture : IDisposable {
     long first,lockUntil;
     int generation;
     POINT at;
-    public bool Active=>registered;
-    public void Configure(nint target,bool enable){
+    Action? onDrop;
+    bool watchPair,fromDesktop;
+    POINT down;
+    public bool Active=>registered&&watchPair;
+    public void Configure(nint target,bool enable,Action? layoutChanged=null){
+        if(watchPair!=enable){generation++;first=0;}
+        watchPair=enable;onDrop=layoutChanged;
+        enable|=layoutChanged!=null;
         if(registered==enable)return;
         Device d=new(){page=1,usage=2,flags=enable?0x100u:1u,hwnd=enable?target:0};
         if(!RegisterRawInputDevices(in d,1,(uint)Marshal.SizeOf<Device>())){
             App.Log("desktop click registration failed: "+Marshal.GetLastWin32Error());
             return;
         }
-        registered=enable;generation++;first=0;
+        registered=enable;generation++;first=0;fromDesktop=false;
     }
     static bool Desktop(POINT p){
         nint win=WindowFromPoint(p);
@@ -65,8 +71,16 @@ internal sealed class DesktopGesture : IDisposable {
         if(!registered)return;
         uint bytes=48;
         if(GetRawInputData(raw,0x10000003,out var packet,ref bytes,24)!=48 || packet.type!=0 ||
-           (packet.buttons&5)==0)return;
-        if((packet.buttons&(GetSystemMetrics(23)==0?1:4))==0 || GetAsyncKeyState(0x11)<0 ||
+           (packet.buttons&15)==0)return;
+        int main=GetSystemMetrics(23)==0?1:4;
+        if((packet.buttons&(main<<1))!=0){
+            if(fromDesktop && onDrop!=null && GetCursorPos(out var end) &&
+               (Math.Abs(end.X-down.X)>4 || Math.Abs(end.Y-down.Y)>4) && Desktop(end))onDrop();
+            fromDesktop=false;
+        }
+        if((packet.buttons&5)==0)return;
+        fromDesktop=onDrop!=null && (packet.buttons&main)!=0 && GetCursorPos(out down) && Desktop(down);
+        if(!watchPair || (packet.buttons&main)==0 || GetAsyncKeyState(0x11)<0 ||
            GetAsyncKeyState(0x10)<0 || GetAsyncKeyState(0x12)<0 || !GetCursorPos(out var p) || !Desktop(p)){
             first=0;return;
         }

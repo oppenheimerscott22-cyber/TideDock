@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
+using AI_Island.Native;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Globalization;
@@ -16,35 +18,52 @@ public partial class TokenWindow : Window
     static TokenWindow? active;
     readonly DispatcherTimer timer=new(){ Interval=TimeSpan.FromMinutes(1) };
     readonly string[] periods=["过去 24 小时","近 7 天","近 30 天","近 90 天","全部时间"];
-    readonly string[] palette=["#101725","#5137AE","#843A16","#006055"];
-    readonly string[] colors=["#5443A2","#095FBE","#90520A"];
-    const string dim="#354057", white="#101421";
+    readonly string[] palette=["#101725","#075B9A","#006D67","#3C4EB1","#6942A6","#5137AE","#843A16","#006055",
+        "#354889","#304759","#762B64","#8D2F3D","#2F5B21"];
+    readonly string[] colors=["DataPurple","InkAccent","DataOrange"];
+    const string dim=InkTheme.KeyDim, white=InkTheme.KeyText;
     Report report=new([],0,0,0);
     Dictionary<string,double[]> rates=new();
     readonly string config=Path.Combine(Folder,"prices.json");
-    int range=4,filter=-1;
+    const int AllAgents=-1,BothEditions=-2;
+    int range=4,filter=AllAgents;
     bool money,busy;
     Usage[] rows=[];
     DateTime start;
     public static void Open(){
         if(active==null){
             active=new();
-            var island=Application.Current.Windows.OfType<IslandWindow>().FirstOrDefault();
-            if(island?.IsVisible==true){
-                var work=SystemParameters.WorkArea;
-                active.WindowStartupLocation=WindowStartupLocation.Manual;
-                active.Left=Math.Clamp(island.Left+(island.Width-active.Width)/2,work.Left,Math.Max(work.Left,work.Right-active.Width));
-                active.Top=Math.Clamp(island.Top+island.Height+10,work.Top,Math.Max(work.Top,work.Bottom-active.Height-6));
-            }
+            Reanchor();
             active.Show();
+            Reanchor();
         }
         if(active.WindowState==WindowState.Minimized)active.WindowState=WindowState.Normal;
         active.Activate();
     }
+    internal static void Reanchor(){
+        if(active is not {WindowState:WindowState.Normal} panel ||
+           Application.Current?.Windows.OfType<IslandWindow>().FirstOrDefault() is not {IsVisible:true} island ||
+           !Win32.GetWindowRect(new WindowInteropHelper(island).Handle,out var box))return;
+        var screen=IslandScreen.Primary();
+        panel.WindowStartupLocation=WindowStartupLocation.Manual;
+        panel.MinWidth=Math.Min(760,Math.Max(1,screen.Width-12));
+        panel.MinHeight=Math.Min(480,Math.Max(1,screen.Height-16));
+        panel.Width=Math.Min(940,Math.Max(1,screen.Width-12));
+        panel.Height=Math.Min(876,Math.Max(1,screen.Height-16));
+        screen.Position(panel,screen.Below(island.MainCenter(box,screen),box.Top,box.Bottom,panel.Width,panel.Height));
+    }
     internal TokenWindow(){
         InitializeComponent();
         GlassDrag.Attach(this);
-        Height=Math.Min(Height,SystemParameters.WorkArea.Height-16); Width=Math.Min(Width,SystemParameters.WorkArea.Width-12);
+        // Keep a distinct provider colour on both polarities of this page.
+        string[] bright=["#FFFFFF","#95D8FF","#71E5CE","#A8BBFF","#E4C6FF","#CCBFFF","#FFCF99","#8EEBDD",
+            "#BECFFF","#D2E2F2","#FFBEED","#FFB9C1","#CCEF9D"];
+        var glass=(PopupGlass)Resources[typeof(PopupGlass)];
+        for(int j=0;j<palette.Length;j++)
+            glass.Accent("AgentInk"+j,(Color)ColorConverter.ConvertFromString(bright[j%bright.Length]),
+                (Color)ColorConverter.ConvertFromString(palette[j]));
+        HeroSlot.SizeChanged+=(_,_)=>FitHero();
+        DpiChanged+=(_,_)=>Dispatcher.InvokeAsync(FitHero,DispatcherPriority.Loaded);
         try{if(File.Exists(config))rates=JsonSerializer.Deserialize<Dictionary<string,double[]>>(File.ReadAllBytes(config))!
             .Where(p=>p.Value is {Length:3} && p.Value.All(x=>x>=0&&double.IsFinite(x))).ToDictionary();}catch{}
         timer.Tick+=Refresh;
@@ -64,9 +83,13 @@ public partial class TokenWindow : Window
         finally{busy=false;}
     }
     static Brush B(string hex)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-    static TextBlock T(string value,double size=14,string color=white,bool bold=false)=>new(){
-        Text=value,FontSize=size,Foreground=B(color),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
-        TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center,ToolTip=value};
+    static TextBlock T(string value,double size=14,string color=white,bool bold=false){
+        var label=new TextBlock{Text=value,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+            TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center,ToolTip=value};
+        label.SetResourceReference(TextBlock.ForegroundProperty,color);
+        return label;
+    }
+    Brush Tone(string key)=>InkTheme.Res(this,key,Colors.Gray);
     static string Short(double x)=>x>=1e9?$"{x/1e9:0.##}B":x>=1e6?$"{x/1e6:0.##}M":x>=1000?$"{x/1e3:0.##}K":x.ToString("N0");
     string Amount(double v)=>money?"US$"+v.ToString("N2",CultureInfo.InvariantCulture):Short(v);
     double[] Parts(Usage r){
@@ -86,36 +109,72 @@ public partial class TokenWindow : Window
             int k=idx++;var item=new MenuItem{Header=name,IsChecked=selected==k,Padding=new Thickness(9,5,9,5)};
             item.Click+=(_,_)=>{change(k);Render();};menu.Items.Add(item);
         }
-        GlassDrag.ShowChoices(b,menu,b==Period?"时间范围":"提供方");
+        GlassDrag.ShowChoices(b,menu,b==Period?"时间范围":"智能体");
     }
     void ChooseTime(object sender,RoutedEventArgs e)=>Menu(Period,periods,range,i=>range=i);
-    void ChooseAgent(object sender,RoutedEventArgs e)=>Menu(Provider,new[]{"全部提供方"}.Concat(LocalTokenStats.Agents),filter+1,i=>filter=i-1);
+    // The combined choice is a filter, never an additional usage record.
+    static string FilterName(int id)=>id switch{
+        AllAgents=>"全部智能体",BothEditions=>"WorkBuddy 合计",_=>LocalTokenStats.Agents[id]
+    };
+    void ChooseAgent(object sender,RoutedEventArgs e){
+        int[] choices=[AllAgents,BothEditions,..Enumerable.Range(0,LocalTokenStats.Agents.Length)];
+        Menu(Provider,choices.Select(FilterName),Array.IndexOf(choices,filter),i=>filter=choices[i]);
+    }
     void Switch(object sender,RoutedEventArgs e){money=!money;Render();}
+    // Reflow at the final font size instead of downscaling a rendered label.
+    void FitHero(){
+        if(HeroSlot.ActualWidth<=0 || HeroSlot.ActualHeight<=0)return;
+        var face=new Typeface(Hero.FontFamily,Hero.FontStyle,Hero.FontWeight,Hero.FontStretch);
+        double dpi=VisualTreeHelper.GetDpi(Hero).PixelsPerDip;
+        var text=new FormattedText(Hero.Text,CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,
+            face,49,Hero.Foreground,null,TextFormattingMode.Display,dpi);
+        int size=49;
+        while(size>16 && (text.Width>HeroSlot.ActualWidth-2 || text.Height>HeroSlot.ActualHeight))
+            text.SetFontSize(--size);
+        Hero.FontSize=size;
+    }
     void Render(){
-        Period.Content=periods[range]+"  ▾";Provider.Content=(filter<0?"全部提供方":LocalTokenStats.Agents[filter])+"  ▾";
+        Period.Content=periods[range]+"  ▾";Provider.Content=FilterName(filter)+"  ▾";
         Mode.Content=money?"看 Token":"API 估算";
         var now=DateTime.Now;
         start=range==0?now.Date.AddHours(now.Hour-23):range==4?DateTime.MinValue:now.Date.AddDays(1-new[]{1,7,30,90}[range]);
-        rows=report.Rows.Where(r=>Local(r)>=start&&Local(r)<=now&&(filter<0||r.Agent==LocalTokenStats.Agents[filter])).ToArray();
+        var period=report.Rows.Where(r=>Local(r)>=start&&Local(r)<=now).ToArray();
+        rows=filter switch{
+            AllAgents=>period,
+            BothEditions=>period.Where(r=>IsBuddy(r.Agent)).ToArray(),
+            _=>period.Where(r=>r.Agent==LocalTokenStats.Agents[filter]).ToArray()
+        };
         var total=rows.Sum(Value);
+        var shareBase=filter<0?total:period.Sum(Value);
         int missing=rows.Where(r=>!rates.ContainsKey(r.Model)).Select(r=>r.Model).Distinct().Count();
         bool has=rows.Length>0&&Known(rows);
         Hero.Text=has?Amount(total):"—";
-        Hero.ToolTip=has?total.ToString("N2"):"暂无可统计记录";
+        FitHero();
+        Hero.ToolTip=has?total.ToString(money?"N2":"N0"):"暂无可统计记录";
         Meta.Text=$"{Sessions(rows)} 个会话  ·  "+(money?"API 估算，非账单"+(missing>0?$" · {missing} 个模型未计价":""):"处理的 Token");
         Agents.Children.Clear();
         for(int j=0;j<LocalTokenStats.Agents.Length;j++){
             var name=LocalTokenStats.Agents[j];
             var part=rows.Where(r=>r.Agent==name).ToArray();
-            if(filter>=0?j!=filter:part.Length==0&&j>1)continue;
-            var line=new DockPanel{Margin=new Thickness(0,6,0,0)};
+            if(filter>=0 && j!=filter)continue;
+            if(filter==BothEditions && !IsBuddy(name))continue;
+            if(filter==AllAgents && name!="Codex" && !report.Rows.Any(r=>r.Agent==name))continue;
+            var line=new DockPanel();
             var v=part.Sum(Value);
             var amt=T(part.Length==0?"暂无记录":Known(part)?Amount(v):"未定价",15,part.Length>0?white:dim,true);
             DockPanel.SetDock(amt,Dock.Right);line.Children.Add(amt);
-            line.Children.Add(T("●  "+name+"   ",15,palette[j],true));line.Children.Add(T(part.Length==0?"":$"{Sessions(part)} 个会话",12,dim));
-            Agents.Children.Add(line);
-            var caption=part.Length==0?"当前范围没有可读用量":(total>0&&Known(part)?$"占{(money?"费用":"用量")} {v/total:P1}   ·   ":"")+$"{part.Sum(r=>r.Total):N0} token";
-            Agents.Children.Add(T("     "+caption,12,dim));
+            var label=T("●  "+name+"   ",15,"AgentInk"+(j%palette.Length),true);
+            label.ToolTip=filter<0?"只看 "+name:"返回全部智能体";
+            line.Children.Add(label);line.Children.Add(T(part.Length==0?"":$"{Sessions(part)} 个会话",12,dim));
+            var caption=part.Length==0?(report.Rows.Any(x=>x.Agent==name)?"当前时段没有记录":"未找到带 Token 数的本机记录"):
+                (shareBase>0&&Known(part)?$"占{(filter==BothEditions?"两版合计":money?"总费用":"总用量")} {v/shareBase:P1}   ·   ":"")+$"{part.Sum(r=>r.Total):N0} Token";
+            var detail=new StackPanel();
+            detail.Children.Add(line);detail.Children.Add(T("     "+caption,12,dim));
+            int index=j;
+            var pick=new Button{Style=(Style)FindResource("AgentRow"),Content=detail};
+            System.Windows.Automation.AutomationProperties.SetName(pick,filter<0?"只看 "+name:"返回全部智能体");
+            pick.Click+=(_,_)=>{filter=filter==index?AllAgents:index;Render();};
+            Agents.Children.Add(pick);
         }
         Totals.Children.Clear();Bar.Children.Clear();Bar.ColumnDefinitions.Clear();Legend.Children.Clear();
         string[] titles=["处理的 Token","缓存输入","未缓存输入","输出"];
@@ -129,33 +188,41 @@ public partial class TokenWindow : Window
         for(int j=0;j<3;j++){
             double value=rows.Sum(r=>Parts(r)[j]);
             Bar.ColumnDefinitions.Add(new(){Width=new GridLength(value,GridUnitType.Star)});
-            var seg=new Border{Background=B(colors[j]),ToolTip=total>0?$"{value/total:P2}":null};
+            var seg=new Border{Background=Tone(colors[j]),ToolTip=total>0?$"{value/total:P2}":null};
             Grid.SetColumn(seg,j);if(value>0)Bar.Children.Add(seg);
-            Legend.Children.Add(T("●  "+new[]{"未缓存输入","缓存读取","输出"}[j]+"  "+(has?Amount(value):"—")+"       ",13,j==1?"#084B92":colors[j],true));
+            Legend.Children.Add(T("●  "+new[]{"未缓存输入","缓存读取","输出"}[j]+"  "+(has?Amount(value):"—")+"       ",13,colors[j],true));
         }
         Hint.Text=money?"仅含已定价模型 · 单价按每百万 Token":"悬停数值查看完整用量";
         Table.Children.Clear();
-        Line(["模型 / 提供方","会话","未缓存输入","缓存输入","输出",money?"估算费用":"总 Token"],true);
+        Line(["智能体","模型","会话","未缓存输入","缓存输入","输出",money?"估算费用":"总 Token"],true);
         foreach(var g in rows.GroupBy(x=>(x.Model,x.Agent)).OrderByDescending(g=>g.Sum(Value))){
-            Line([g.Key.Model+"  ·  "+g.Key.Agent,Sessions(g).ToString(),g.Sum(r=>r.Input).ToString("N0"),g.Sum(r=>r.Cache).ToString("N0"),g.Sum(r=>r.Output).ToString("N0"),Known(g)?Amount(g.Sum(Value)):"未定价"],false);
+            Line([g.Key.Agent,g.Key.Model,Sessions(g).ToString(),g.Sum(r=>r.Input).ToString("N0"),g.Sum(r=>r.Cache).ToString("N0"),g.Sum(r=>r.Output).ToString("N0"),Known(g)?Amount(g.Sum(Value)):"未定价"],false);
         }
         var ag=AccountResetService.Antigravity;
         var acc=ag.Accounts.FirstOrDefault(a=>a.AccountKey==ag.CurrentKey);
         var q=acc?.Windows.FirstOrDefault(w=>w.UsedPercent!=null);
         var agState=report.Rows.Any(x=>x.Agent=="Antigravity")?"已读取本机用量":report.AgFiles>0?"有会话库，未找到带用量的转录记录":"暂无带 Token 的本机记录";
-        Notes.Text="Antigravity  ·  "+agState+(q==null?"":$"   /   {q.Group} {q.Name}额度已用 {q.UsedPercent:0.#}%（{acc!.CheckedAt.LocalDateTime:MM/dd HH:mm} 缓存，不折算 Token）")+
-          "\n数据来自本机日志，包含归档。缓存输入仅计一次；输出含已报告的推理。可自动识别 Claude Code 和 Gemini CLI。";
+        Notes.Text="仅统计本机可读的用量记录，缓存输入只计一次。额度、上下文占用和实时速率不折算为 Token。";
+        if(filter==BothEditions || rows.Any(r=>IsBuddy(r.Agent)))Notes.Text+="\nWorkBuddy 国内版和国际版分别统计，子任务计入所属版本的主会话。筛选「WorkBuddy 合计」可对比两版。";
+        if(rows.Any(r=>r.Agent==DshJournal.App))Notes.Text+="\nDSH 统计本机 v3 会话，子会话继承的消息按 ID 去重。";
+        else if(FilterName(filter)==DshJournal.App && !report.Rows.Any(r=>r.Agent==DshJournal.App))
+            Notes.Text+="\nDSH 需要 v3 会话记录；读取压缩记录还需 Island/tools/libzstd.dll。";
+        if(filter==AllAgents || FilterName(filter)=="Antigravity")
+            Notes.Text+="\nAntigravity  ·  "+agState+(q==null?"":$"   /   {q.Group} {q.Name}额度已用 {q.UsedPercent:0.#}%（{acc!.CheckedAt.LocalDateTime:MM/dd HH:mm} 缓存）");
         if(money&&missing>0)Notes.Text+="\n点右上角「单价」填写实际模型价格。尚未定价的模型不参与费用合计。";
         Chart();
     }
     void Line(string[] values,bool head){
         var grid=new Grid{Margin=new Thickness(0,8,0,8)};
-        foreach(double v in new[]{2.45,.55,1.15,1.22,.96,1.08})grid.ColumnDefinitions.Add(new(){Width=new GridLength(v,GridUnitType.Star)});
+        foreach(double v in new[]{1.24,1.6,.46,1.13,1.24,.96,.98})grid.ColumnDefinitions.Add(new(){Width=new GridLength(v,GridUnitType.Star)});
+        // Don't clip the edition suffix on the narrower secondary display.
+        grid.ColumnDefinitions[0].MinWidth=136;
         for(int j=0;j<values.Length;j++){
-            var label=T(values[j],head?12:13,head?dim:j==5?"#174F94":white,j==0||j==5);
-            if(j>0)label.TextAlignment=TextAlignment.Right;Grid.SetColumn(label,j);grid.Children.Add(label);
+            var label=T(values[j],head?12:13,head?dim:j==6?InkTheme.KeyAccent:white,j==0||j==6);
+            if(j>1)label.TextAlignment=TextAlignment.Right;else label.Margin=new Thickness(0,0,6,0);
+            Grid.SetColumn(label,j);grid.Children.Add(label);
         }
-        Table.Children.Add(new Border{Child=grid,BorderBrush=B("#3036425A"),BorderThickness=new Thickness(0,0,0,1)});
+        Table.Children.Add(new Border{Child=grid,BorderBrush=Tone("Separator"),BorderThickness=new Thickness(0,0,0,1)});
     }
     void OnChartSize(object sender,SizeChangedEventArgs e)=>Chart();
     void Chart(){
@@ -173,12 +240,12 @@ public partial class TokenWindow : Window
         var max=Math.Max(.001,bins.Max()*1.1);
         for(int i=0;i<=3;i++){
             double y=8+h*i/3;
-            Put(new Line{X2=w,Stroke=B("#40374160"),StrokeThickness=1},54,y);
+            Put(new Line{X2=w,Stroke=Tone("Separator"),StrokeThickness=1},54,y);
             Put(T((money?"$":"")+Short(max*(3-i)/3),11,dim),0,y-8);
         }
         double step=w/(bins.Length-1);
         var shape=new Polygon{Fill=new LinearGradientBrush(Color.FromArgb(180,123,106,255),Color.FromArgb(8,80,91,245),90)};
-        var line=new Polyline{Stroke=B("#265DB9"),StrokeThickness=2.2,StrokeLineJoin=PenLineJoin.Round};
+        var line=new Polyline{Stroke=Tone(InkTheme.KeyAccent),StrokeThickness=2.2,StrokeLineJoin=PenLineJoin.Round};
         shape.Points.Add(new(0,h));
         for(int i=0;i<bins.Length;i++){Point pt=new(i*step,h*(1-bins[i]/max));shape.Points.Add(pt);line.Points.Add(pt);}
         shape.Points.Add(new(w,h));Put(shape,54,8);Put(line,54,8);
@@ -199,10 +266,10 @@ public partial class TokenWindow : Window
     void Price(object sender,RoutedEventArgs e){
         var panel=new StackPanel{Margin=new Thickness(22)};
         var box=new Window{Title="API 单价 · 美元 / 百万 Token",Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=600,Height=420,Background=Brushes.Transparent,Foreground=Foreground,ShowInTaskbar=false,
+            Width=600,Height=420,Background=Brushes.Transparent,ShowInTaskbar=false,
             WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Topmost=true,
-            Content=new Border{CornerRadius=new CornerRadius(22),Background=B("#EAFFFFFF"),BorderThickness=new Thickness(1),
-                BorderBrush=Brushes.White,Child=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}}};
+            Content=new Border{CornerRadius=new CornerRadius(22),BorderThickness=new Thickness(1),
+                Child=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}}};
         GlassDrag.Attach(box);
         var title=new DockPanel{Background=Brushes.Transparent,Cursor=System.Windows.Input.Cursors.SizeAll,Margin=new Thickness(0,0,0,14)};
         var close=new Button{Content="×",Style=(Style)FindResource("MacButtonStyle")};
@@ -217,7 +284,9 @@ public partial class TokenWindow : Window
             var label=T(name);label.Width=218;p.Children.Add(label);
             var inputs=fields[name]=new TextBox[3];
             for(int i=0;i<3;i++){
-                inputs[i]=new TextBox{Text=rates.TryGetValue(name,out var rate)?rate[i].ToString(CultureInfo.InvariantCulture):"",Margin=new Thickness(3),Padding=new Thickness(5),Width=91,Background=B("#E6FFFFFF"),Foreground=B(white),CaretBrush=B(white)};
+                inputs[i]=new TextBox{Text=rates.TryGetValue(name,out var rate)?rate[i].ToString(CultureInfo.InvariantCulture):"",Margin=new Thickness(3),Padding=new Thickness(5),Width=91,
+                    Background=InkTheme.Res(box,"FieldFill",Colors.Transparent),Foreground=InkTheme.Res(box,white,Colors.Black),
+                    CaretBrush=InkTheme.Res(box,white,Colors.Black)};
                 p.Children.Add(inputs[i]);
             }
             panel.Children.Add(p);

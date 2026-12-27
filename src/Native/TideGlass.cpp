@@ -150,6 +150,22 @@ extern "C" __declspec(dllexport) HRESULT GlassTint(Glass* p,unsigned argb) noexc
 extern "C" __declspec(dllexport) HRESULT GlassResize(Glass* p,int w,int h,float scale) noexcept {
     try{p->resize(w,h,scale);return S_OK;}catch(...){return to_hresult();}
 }
+// Animate only the two clips. Keep the backdrop sampling, HWNDs, blur radii,
+// and compositor surfaces at their final size throughout the entrance.
+extern "C" __declspec(dllexport) HRESULT GlassReveal(Glass* p,float x,float y,float w,float h,float scale) noexcept {
+    if(!p || !p->whole || !p->inside || !(scale>0 && x>=0 && y>=0 && w>=h && h>6*scale))return E_INVALIDARG;
+    try{
+        auto frame=[=](CompositionRoundedRectangleGeometry const& shape,float inset){
+            float radius=h*.5f-inset;
+            shape.Offset({x+inset,y+inset});
+            shape.Size({w-2*inset,h-2*inset});
+            shape.CornerRadius({radius,radius});
+        };
+        frame(p->whole,0);
+        frame(p->inside,3.f*scale);
+        return S_OK;
+    }catch(...){return to_hresult();}
+}
 extern "C" __declspec(dllexport) void GlassClose(Glass* p) noexcept {delete p;}
 extern "C" __declspec(dllexport) HRESULT GlassFrame(Glass* p,int w,int h,float scale,float radius) noexcept {
     if(!p || w<8 || h<8 || scale<=0)return E_INVALIDARG;

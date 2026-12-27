@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using AI_Island.Native;
+
+namespace AI_Island.Views;
+
+public partial class MsgPopupWindow
+{
+    readonly LyricMotion motion=new();
+    readonly bool animate=SystemParameters.ClientAreaAnimation;
+    Point mount,hinge,press,offset;
+    long stamp,lastPull;
+    bool drawing,landed,started,fromLyric;
+    Win32.RECT? viewport;
+    double maxDrop;
+
+    void SetupPendant(){
+        Wire.Gold=true;
+        // Buttons retain their own capture. Only a deliberate pull on the card
+        // starts a swing; a tap still opens the original notification.
+        Card.MouseLeftButtonDown+=(_,e)=>{
+            if(closing || !Card.IsHitTestVisible || !Card.CaptureMouse())return;
+            press=e.GetPosition(this);offset=new(press.X-hinge.X,press.Y-hinge.Y);
+            timer.Stop();e.Handled=true;
+        };
+        Card.MouseMove+=Pull;
+        Card.PreviewMouseLeftButtonUp+=(_,e)=>{
+            if(!Card.IsMouseCaptured)return;
+            if(motion.Held || !new Rect(Card.RenderSize).Contains(e.GetPosition(Card)))e.Handled=true;
+            Card.ReleaseMouseCapture();
+        };
+        Card.LostMouseCapture+=(_,_)=>{
+            if(motion.Held){motion.Release();Wake();}
+        };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible)Rest();};
+    }
+    void Pull(object sender,MouseEventArgs e){
+        if(!Card.IsMouseCaptured || closing)return;
+        if(e.LeftButton!=MouseButtonState.Pressed){Card.ReleaseMouseCapture();return;}
+        Point p=e.GetPosition(this);
+        if(!motion.Held){
+            if((p-press).Length<5)return;
+            motion.Grab();Rest();CloseTips();lastPull=Stopwatch.GetTimestamp();
+            PopupGlass.Detached(this);
+        }
+        long now=Stopwatch.GetTimestamp();
+        motion.Pull(p.X-offset.X-mount.X,(p.Y-offset.Y-mount.Y)*direction,
+            Stopwatch.GetElapsedTime(lastPull,now).TotalSeconds);
+        lastPull=now;PaintPendant();e.Handled=true;
+    }
+    nint NoActivate(nint hwnd,int msg,nint w,nint l,ref bool handled){
+        if(msg==0x21){handled=true;return 3;}
+        if(msg==0x84 && !Card.IsMouseCaptured){
+            var point=Card.PointFromScreen(new((short)(long)l,(short)((long)l>>16)));
+            if(!Card.IsHitTestVisible || !new Rect(Card.RenderSize).Contains(point)){
+                handled=true;return -1; // gold links never intercept music controls
+            }
+        }
+        return 0;
+    }
+
+    internal static void LyricMoved(){
+        if(current is {closing:false,IsVisible:true} win)win.ArrangeAtIsland();
+    }
+    void ArrangeAtIsland(){
+        if(island==null || !Win32.GetWindowRect(new WindowInteropHelper(island).Handle,out var r))return;
+        var area=IslandScreen.Primary();
+        int x=island.MainCenter(r,area);
+        bool attached=LyricConductor.NoticeAnchor(out var edge,out var halfSpan,out int sign);
+        int y;
+        if(attached){
+            x=(int)Math.Round(edge.X);y=(int)Math.Round(edge.Y);
+        }else{
+            var p=Place(x,r.Top,r.Bottom,area.Left,area.Right,area.Top,area.Bottom,area.Pixels(396),area.Pixels(212));
+            sign=p.Above?-1:1;
+            y=sign>0?r.Bottom:r.Top;
+            halfSpan=new(area.Pixels(island.MainClaspOffset),0);
+        }
+        PositionPendant(area,x,y,sign,attached,halfSpan/area.Scale);
+    }
+    void PositionPendant(IslandScreen area,int x,int y,int sign,bool attached,Vector halfSpan){
+        Width=Math.Min(area.Width,684);
+        Height=Math.Min(area.Height,382);
+        int inset=area.Pixels(94);
+        // Keep the anchor in a stable viewport throughout a lyric swing. No
+        // need to move a native window every frame for a few pixels of motion.
+        var box=area.Fit(x,sign>0?y-inset:y+inset-area.Pixels(Height),Width,Height);
+        if(viewport is {} old && old.Right-old.Left==box.Right-box.Left &&
+            old.Bottom-old.Top==box.Bottom-box.Top && direction==sign && attached==fromLyric &&
+            x>=old.Left+area.Pixels(222) && x<=old.Right-area.Pixels(222) &&
+            (sign>0?y-old.Top:old.Bottom-y) is var gap && gap>=area.Pixels(64) && gap<=area.Pixels(140))
+            box=old;
+        if(viewport is not {} last || !last.Equals(box)){
+            viewport=box;
+            area.Position(this,box);
+        }
+        fromLyric=attached;direction=sign;
+        Wire.HalfSpan=halfSpan;
+        mount=new((x-box.Left)/area.Scale,(y-box.Top)/area.Scale-sign*1.5);
+        Card.Margin=default;
+        Card.HorizontalAlignment=HorizontalAlignment.Left;
+        Card.VerticalAlignment=VerticalAlignment.Top;
+        Card.Width=Math.Max(1,Math.Min(372,Width-24));Card.Height=96;
+        Card.RenderTransformOrigin=new(.5,sign>0?0:1);
+        maxDrop=Math.Max(6,(sign>0?Height-mount.Y:mount.Y)-Card.Height-13);
+        PaintPendant();
+    }
+
+    void Animate(){
+        started=true;motion.Start(animate);Opacity=1;
+        PaintPendant();Wake();
+    }
+    void Wake(){
+        if(drawing || !IsVisible || motion.Held)return;
+        if(!animate){motion.Start(false);PaintPendant();return;}
+        stamp=Stopwatch.GetTimestamp();drawing=true;
+        CompositionTarget.Rendering+=Frame;
+    }
+    void Rest(){
+        if(!drawing)return;
+        CompositionTarget.Rendering-=Frame;drawing=false;
+    }
+    void Frame(object? sender,EventArgs args){
+        if(!IsVisible){Rest();return;}
+        long now=Stopwatch.GetTimestamp();
+        // A late first lyric can still win while the initial gold droplet
+        // is gathering. Never interrupt a readable/interactive message.
+        if(!closing && !landed && motion.Age<.8 && LyricConductor.Arriving){
+            if(motion.Age>0){motion.Start(true);PaintPendant();}
+            stamp=now;return;
+        }
+        motion.Advance(Stopwatch.GetElapsedTime(stamp,now).TotalSeconds);
+        stamp=now;PaintPendant();
+        if(!motion.Moving){
+            Rest();
+            if(closing)Close();
+        }
+    }
+    void PaintPendant(){
+        if(!started || viewport==null)return;
+        double guard=Math.Min(Width*.5,Card.Width*.5+23);
+        double x=Math.Clamp(mount.X+motion.Tip().X,guard,Width-guard);
+        var dpi=VisualTreeHelper.GetDpi(this);
+        var pose=motion.Pose(mount,x,direction,1,dpi);
+        hinge=pose.Hinge;
+        // Even with both pendants being pulled, keep the junction below
+        // the lower of the two clasps (above the higher one if inverted).
+        double drop=Math.Clamp((hinge.Y-mount.Y)*direction,Math.Min(maxDrop,Math.Abs(Wire.HalfSpan.Y)+8),maxDrop);
+        hinge.Y=mount.Y+drop*direction;
+        Scale.ScaleX=pose.ScaleX;Scale.ScaleY=pose.ScaleY;Lean.Angle=pose.Lean;
+        double left=hinge.X-Card.Width*.5,top=hinge.Y-(direction<0?Card.Height:0);
+        if(!motion.Moving){
+            left=Math.Round(left*dpi.DpiScaleX)/dpi.DpiScaleX;
+            top=Math.Round(top*dpi.DpiScaleY)/dpi.DpiScaleY;
+        }
+        Slide.X=left;Slide.Y=top;
+        Card.Opacity=pose.Opacity;Card.IsHitTestVisible=!closing && pose.Interactive;
+        Wire.Frame(motion.Age,mount,hinge,direction);
+        if(!closing && !landed && pose.Interactive){
+            landed=true;shownAt=Environment.TickCount64;Schedule();
+        }
+    }
+    public void Retract(){
+        if(closing)return;
+        closing=true;timer.Stop();CloseTips();Card.IsHitTestVisible=false;
+        if(Card.IsMouseCaptured)Card.ReleaseMouseCapture();
+        if(!animate || !IsVisible || motion.Age<=0){Close();return;}
+        motion.Recall();
+        Wake();
+    }
+}

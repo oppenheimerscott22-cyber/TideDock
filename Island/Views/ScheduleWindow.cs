@@ -84,19 +84,9 @@ public partial class ScheduleWindow : Window
 			return;
 		}
 		ScheduleWindow scheduleWindow = (_instance = new ScheduleWindow());
-		Rect workArea = SystemParameters.WorkArea;
-		scheduleWindow.Left = workArea.Left + (workArea.Width - scheduleWindow.Width) / 2.0;
-		scheduleWindow.Top = Math.Max(10.0, workArea.Top + (workArea.Height - scheduleWindow.Height) / 2.0);
+		GlassDrag.FitPage(scheduleWindow,420,520);
 		scheduleWindow.Show();
-		// 文字跟着背后屏幕底色反色（先把窗口自己排除出捕获，再采样一次）
-		InkTheme.ExcludeSelfFromCapture(scheduleWindow);
-		InkTheme.Apply(scheduleWindow);
-		scheduleWindow.Card.Effect = new DropShadowEffect
-		{
-			BlurRadius = 34.0,
-			ShadowDepth = 0.0,
-			Opacity = 0.28
-		};
+		GlassDrag.FitPage(scheduleWindow,420,520);
 	}
 
 	private void Reload()
@@ -107,7 +97,7 @@ public partial class ScheduleWindow : Window
 		{
 			Grid grid = new Grid
 			{
-				Background = new SolidColorBrush(Color.FromArgb(42, byte.MaxValue, byte.MaxValue, byte.MaxValue)),
+				Background = InkTheme.Res(this, "PaneFill", Colors.Transparent),
 				Margin = new Thickness(0.0, 3.0, 0.0, 0.0),
 				Cursor = Cursors.Hand
 			};
@@ -129,7 +119,7 @@ public partial class ScheduleWindow : Window
 				FontSize = 14.0,
 				VerticalAlignment = VerticalAlignment.Center,
 				Foreground = (item.Done
-					? new SolidColorBrush(Color.FromRgb(47, 208, 111))
+					? InkTheme.Res(this, "InkPositive", Color.FromRgb(47, 208, 111))
 					: InkTheme.Res(this, InkTheme.KeyText, Color.FromRgb(29, 29, 31)))
 			};
 			TextBlock element2 = new TextBlock
@@ -165,7 +155,7 @@ public partial class ScheduleWindow : Window
 			};
 			grid.MouseLeave += delegate
 			{
-				grid.Background = new SolidColorBrush(Color.FromArgb(42, byte.MaxValue, byte.MaxValue, byte.MaxValue));
+				grid.Background = InkTheme.Res(this, "PaneFill", Colors.Transparent);
 			};
 			List.Children.Add(grid);
 		}

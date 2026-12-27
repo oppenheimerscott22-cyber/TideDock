@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -177,31 +176,20 @@ internal sealed class IslandTaskFeed
 
     string ReadThreadModel(Guid id)
     {
-        IntPtr db=0,stmt=0;
         try{
             var folder=Path.GetDirectoryName(root);
             if(folder==null || !Path.GetFileName(root).Equals("sessions",StringComparison.OrdinalIgnoreCase))return "";
             var file=Path.Combine(folder,"state_5.sqlite");
-            const int ReadOnly=1;
-            if(!File.Exists(file) || sqlite3_open_v2(file,out db,ReadOnly,0)!=0)return "";
+            if(!File.Exists(file))return "";
             // The sole parameter is an already parsed Guid. No conversation fields.
             string sql=$"SELECT model FROM threads WHERE id='{id:D}' LIMIT 1";
-            if(sqlite3_prepare_v2(db,sql,-1,out stmt,0)!=0 || sqlite3_step(stmt)!=100)return "";
-            return AgentSample.Label(Marshal.PtrToStringUni(sqlite3_column_text16(stmt,0)));
+            string name="";
+            ReadOnlySqlite.Query(file,sql,row=>name=AgentSample.Label(ReadOnlySqlite.Text(row,0)));
+            return name;
         }catch(Exception e) when(e is DllNotFoundException or EntryPointNotFoundException or IOException or UnauthorizedAccessException){
             return "";
-        }finally{
-            if(stmt!=0)sqlite3_finalize(stmt);
-            if(db!=0)sqlite3_close(db);
         }
     }
-    const string SQLite="winsqlite3.dll";
-    [DllImport(SQLite,ExactSpelling=true)] static extern int sqlite3_open_v2([MarshalAs(UnmanagedType.LPUTF8Str)]string path,out IntPtr db,int flags,IntPtr vfs);
-    [DllImport(SQLite,ExactSpelling=true)] static extern int sqlite3_prepare_v2(IntPtr db,[MarshalAs(UnmanagedType.LPUTF8Str)]string sql,int length,out IntPtr stmt,IntPtr tail);
-    [DllImport(SQLite,ExactSpelling=true)] static extern int sqlite3_step(IntPtr stmt);
-    [DllImport(SQLite,ExactSpelling=true)] static extern IntPtr sqlite3_column_text16(IntPtr stmt,int column);
-    [DllImport(SQLite,ExactSpelling=true)] static extern int sqlite3_finalize(IntPtr stmt);
-    [DllImport(SQLite,ExactSpelling=true)] static extern int sqlite3_close(IntPtr db);
 
     void Event(Cursor c, ReadOnlyMemory<byte> line, bool initial)
     {

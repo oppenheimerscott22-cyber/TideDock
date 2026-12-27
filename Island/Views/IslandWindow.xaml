@@ -1,11 +1,24 @@
 <Window x:Class="AI_Island.Views.IslandWindow"
+        xmlns:views="clr-namespace:AI_Island.Views"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="600" Height="44" Top="19"
+        Width="600" Height="44" Top="19" UseLayoutRounding="True"
+        SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="AI 岛">
     <Window.Resources>
         <FontFamily x:Key="CapsuleFace">MiSans, Microsoft YaHei UI, Segoe UI</FontFamily>
+        <!-- A transparent surface has no fixed RGB subpixel background.
+             Keep the same typeface/metrics across all three top capsules. -->
+        <Style x:Key="CapsuleText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource CapsuleFace}"/>
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+            <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+        </Style>
+        <Style TargetType="TextBlock" BasedOn="{StaticResource CapsuleText}"/>
     </Window.Resources>
     <Grid x:Name="Root">
         <!-- 岛玻璃层(圆角,系统级抗锯齿) -->
@@ -16,6 +29,7 @@
                     <RectangleGeometry x:Name="CardClip" RadiusX="22" RadiusY="22"
                                        Rect="0,0,360,44"/>
                 </Grid.Clip>
+                <Grid x:Name="ArrivalFace">
                 <!-- 真实背景模糊层:底部内容截图 + 高斯模糊 -->
                 <Image x:Name="BlurImage" Stretch="Fill"
                        SnapsToDevicePixels="True" Opacity="0.92">
@@ -24,27 +38,15 @@
                     </Image.Effect>
                 </Image>
                 <!-- 玻璃罩:顶白渐透 + 底冷灰(半透明,厚度感) -->
-                <Grid x:Name="GlassSheen" Opacity="0.55">
-                    <Grid.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#5CFFFFFF" Offset="0"/>
-                            <GradientStop Color="#16FFFFFF" Offset="0.5"/>
-                            <GradientStop Color="#1F9BB4D8" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Grid.Background>
-                </Grid>
+                <Grid x:Name="GlassSheen" Opacity="0.55" Background="{x:Static views:IslandGlass.Sheen}"/>
                 <!-- 顶部高光细线(仅顶部,自上而下渐隐) -->
                 <Rectangle x:Name="ReadVeil" Fill="#58FFFFFF" IsHitTestVisible="False"/>
-                <Border x:Name="GlassRim" CornerRadius="22" BorderThickness="1,1,1,0">
-                    <Border.BorderBrush>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#66FFFFFF" Offset="0"/>
-                            <GradientStop Color="#00FFFFFF" Offset="0.55"/>
-                        </LinearGradientBrush>
-                    </Border.BorderBrush>
-                </Border>
+                <Border x:Name="GlassRim" CornerRadius="22" BorderThickness="1,1,1,0"
+                        BorderBrush="{x:Static views:IslandGlass.Rim}"/>
 
                 <!-- 呼吸灯:左端,光晕散射 -->
+                <Path x:Name="ArrivalLip" Visibility="Collapsed" IsHitTestVisible="False"
+                      Stroke="{Binding BorderBrush,ElementName=GlassRim}" StrokeThickness="2"/>
                 <Grid x:Name="HaloHost" Visibility="Collapsed" Width="54" Height="54"
                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="20,0,0,0"
                       IsHitTestVisible="False">
@@ -83,7 +85,7 @@
 
                 <!-- 布局:左=时间 | 中=余额/信息轮换缩略 | 右=AI 岛 -->
                 <!-- 文字颜色由代码按背景实时反色(见 IslandWindow.cs 的 UpdateInkFromBackground),这里的 Foreground 只是还没取到底色前的初值 -->
-                <Grid x:Name="TextRow">
+                <Grid x:Name="TextRow" Height="44" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -96,7 +98,7 @@
                                Margin="64,0,64,0" IsHitTestVisible="False"/>
                     <TextBlock FontFamily="{DynamicResource CapsuleFace}" x:Name="TxtTime" Grid.Column="0" Text="--:--"
                                FontSize="18" FontWeight="Bold" Foreground="#10131A"
-                               VerticalAlignment="Center" Margin="18,0,0,0"/>
+                               VerticalAlignment="Center" Margin="18,0,0,0" Typography.NumeralAlignment="Tabular"/>
                     <TextBlock FontFamily="{DynamicResource CapsuleFace}" x:Name="TxtRight" Visibility="Collapsed" Grid.Column="2" Text="AI 岛"
                                FontSize="17" FontWeight="SemiBold" Foreground="#1D1D1F"
                                VerticalAlignment="Center" Margin="0,0,18,0"/>
@@ -109,8 +111,16 @@
                         </LinearGradientBrush>
                     </Path.Stroke>
                 </Path>
-                <Canvas x:Name="AgentRail" ClipToBounds="True" TextElement.Foreground="{Binding Foreground,ElementName=TxtTime}">
+                <Grid x:Name="RailReveal">
+                <Canvas x:Name="AgentRail" Height="44" VerticalAlignment="Center" ClipToBounds="True" TextElement.Foreground="{Binding Foreground,ElementName=TxtTime}">
                     <Canvas.Resources>
+                        <Style x:Key="CellLine" TargetType="TextBlock" BasedOn="{StaticResource CapsuleText}">
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                            <Setter Property="TextWrapping" Value="NoWrap"/>
+                            <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+                            <Setter Property="LineHeight" Value="20"/>
+                        </Style>
                         <DataTemplate x:Key="MusicCell">
                             <Grid Height="44" Background="Transparent" ClipToBounds="True">
                                 <Grid Margin="12,0,17,0">
@@ -127,10 +137,11 @@
                                             </Border.Background></Border>
                                         </Grid>
                                     </Border>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="{DynamicResource LyricGap}">
-                                        <TextBlock Text="{Binding Summary}" FontFamily="{DynamicResource CapsuleFace}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Tag}" FontFamily="{DynamicResource CapsuleFace}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
+                                    <Grid Grid.Column="1" Height="40" VerticalAlignment="Center" Margin="{DynamicResource LyricGap}">
+                                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                        <TextBlock Style="{StaticResource CellLine}" Text="{Binding Summary}" FontSize="15" FontWeight="Bold"/>
+                                        <TextBlock Grid.Row="1" Style="{StaticResource CellLine}" Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"/>
+                                    </Grid>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <Border Width="3" Height="10" CornerRadius="1.5" Background="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ContentControl}}" Loaded="WaveLoaded"/>
                                         <Border Width="3" Height="19" Margin="3,0" CornerRadius="1.5" Background="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ContentControl}}" Loaded="WaveLoaded"/>
@@ -148,13 +159,11 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock FontFamily="{DynamicResource CapsuleFace}" Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"
-                                                   LineHeight="16" LineStackingStrategy="BlockLineHeight"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock FontFamily="{DynamicResource CapsuleFace}" Text="{Binding Summary}" FontSize="16" FontWeight="Bold"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
+                                    <Grid Height="40" VerticalAlignment="Center">
+                                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                        <TextBlock Style="{StaticResource CellLine}" Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Grid.Row="1" Style="{StaticResource CellLine}" Text="{Binding CapsuleSummary}" FontSize="16" FontWeight="Bold"/>
+                                    </Grid>
                                     <TextBlock FontFamily="{DynamicResource CapsuleFace}" Grid.Column="1" Text="{Binding Rate}" Margin="6,0,0,0"
                                                VerticalAlignment="Center" FontSize="15" FontWeight="Bold"
                                                Typography.NumeralAlignment="Tabular"/>
@@ -165,6 +174,8 @@
                         </DataTemplate>
                     </Canvas.Resources>
                 </Canvas>
+                </Grid>
+                </Grid>
             </Grid>
         </Border>
         <!-- Isolate moving light: don't rasterize the glass shadow on every light step. -->

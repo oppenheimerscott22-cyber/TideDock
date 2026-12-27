@@ -40,12 +40,14 @@ internal sealed partial class App : Application {
         public bool Windows {get;set;}=true;
         public bool Links {get;set;}=true;
         public bool Adaptive {get;set;}=true;
+        public bool RememberScreenLayouts {get;set;}=true;
         public bool FileRepair {get;set;}=false;
         public bool ShellGlass {get;set;}
         public bool DesktopDoubleClick {get;set;}
         public bool ExplorerSurface {get;set;}
         public bool StartSurface {get;set;}
         public bool NoticeSurface {get;set;}
+        public bool TideQuickSettings {get;set;}=true;
         public bool SettingsSurface {get;set;}
         public bool Motion {get;set;}=true;
         public string[] FrostApps {get;set;}=[];
@@ -118,8 +120,8 @@ internal sealed partial class App : Application {
     public static void Main(string[] args){
         string cmd=args.FirstOrDefault()??"";
         using var singleton=new Mutex(true,Single,out bool first);
-        if(!first || cmd is "--quit" or "--pause" or "--resume" or "--tray"){
-            if(EventWaitHandle.TryOpenExisting(Single+(Array.IndexOf(PageArgs,cmd)>=0?cmd:(cmd switch{"--quit"=>".exit","--pause"=>".pause","--resume"=>".resume","--tray"=>".tray","--strip"=>".strip",_=>".menu"})),out var ev)){
+        if(!first || cmd is "--quit" or "--pause" or "--resume" or "--tray" or "--replay-intro"){
+            if(EventWaitHandle.TryOpenExisting(Single+(Array.IndexOf(PageArgs,cmd)>=0?cmd:(cmd switch{"--quit"=>".exit","--pause"=>".pause","--resume"=>".resume","--tray"=>".tray","--strip"=>".strip","--replay-intro"=>".intro",_=>".menu"})),out var ev)){
                 using(ev)ev.Set();
             }
             return;
@@ -155,7 +157,11 @@ internal sealed partial class App : Application {
         dock.Invalidate();
     }
     void Apply(){
-        foreach(var panel in surfaces)if(panel!=null)panel.LiquidGlass=prefs.LiquidGlass;
+        foreach(var panel in surfaces)if(panel!=null){panel.LiquidGlass=prefs.LiquidGlass;panel.MotionEnabled=prefs.Motion;}
+        GlassMenu.Motion=prefs.Motion;
+        GlassMenu.Liquid=TrayGlass.Liquid=prefs.LiquidGlass;
+        TideQuick.Enabled=prefs.TideQuickSettings;
+        if(!TideQuick.Available)TideQuick.Release();
         if(dock==null)return;
         dock.LiquidGlass=prefs.LiquidGlass;
         dock.ZoomPercent=prefs.ZoomPercent;dock.PreviewDelay=prefs.PreviewDelay;
@@ -163,6 +169,7 @@ internal sealed partial class App : Application {
         dock.TaskBubbles=prefs.IslandEnabled&&prefs.IslandTasks;
         dock.AlertBubbles=prefs.IslandEnabled&&prefs.IslandFlashes;
         dock.Lens=prefs.Lens;dock.Adaptive=prefs.Adaptive;
+        dock.Layouts.Enabled=prefs.RememberScreenLayouts;
         dock.Frost.SetPolicy(prefs.GlobalFrost,prefs.FrostApps??[],prefs.FrostExcluded??[]);
         dock.FileRepair=prefs.FileRepair;dock.Motion=prefs.Motion;
         dock.DesktopDoubleClick=prefs.DesktopDoubleClick;
@@ -261,6 +268,8 @@ internal sealed partial class App : Application {
         menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
         var info=new Forms.ToolStripMenuItem("潮汐坞  ·  正在识别屏幕"){Enabled=false};
         var pause=new Forms.ToolStripMenuItem("暂停动效");
+        var replay=new Forms.ToolStripMenuItem("预览上下联动入场");
+        replay.Click+=(_,_)=>ReplayEntrance();
         pause.Click+=(_,_)=>{if(dock==null)StartDock();else PauseDock();};
         var icons=new Forms.ToolStripMenuItem();
         icons.Click+=(_,_)=>TideDock.Native.ShellAdapter.ToggleIcons();
@@ -268,6 +277,7 @@ internal sealed partial class App : Application {
             icons.Text=TideDock.Native.ShellAdapter.IconsVisible()?"隐藏桌面图标":"显示桌面图标";
             info.Text=dock==null?"潮汐坞  ·  已暂停":$"潮汐坞  ·  {dock.Monitors} 屏  /  {dock.Groups} 组窗口";
             pause.Text=dock==null?"恢复底部坞":"暂停底部坞";
+            replay.Enabled=(dock!=null || island?.Ready==true) && CanWelcome;
         };
         menu.Items.Add(info);menu.Items.Add("打开设置中心",null,(_,_)=>ShowSettings());menu.Items.Add(new Forms.ToolStripSeparator());
         string[] pages=["文件","开始与搜索","通知与日历","Windows 设置"];
@@ -305,6 +315,7 @@ internal sealed partial class App : Application {
         Toggle("窗口星群",()=>prefs.Windows,v=>prefs.Windows=v);
         Toggle("应用状态联动",()=>prefs.Links,v=>prefs.Links=v);
         Toggle("副屏自适应",()=>prefs.Adaptive,v=>prefs.Adaptive=v);
+        Toggle("多屏布局记忆",()=>prefs.RememberScreenLayouts,v=>prefs.RememberScreenLayouts=v);
         Toggle("全局应用毛玻璃",()=>prefs.GlobalFrost,v=>prefs.GlobalFrost=v);
         Toggle("底栏液态玻璃",()=>prefs.LiquidGlass,v=>prefs.LiquidGlass=v);
         Toggle("托盘玻璃",()=>prefs.TrayMaterial,v=>prefs.TrayMaterial=v);
@@ -314,9 +325,14 @@ internal sealed partial class App : Application {
         Toggle("资源管理器",()=>prefs.ExplorerSurface,v=>prefs.ExplorerSurface=v);
         Toggle("开始与搜索",()=>prefs.StartSurface,v=>prefs.StartSurface=v);
         Toggle("通知与日历",()=>prefs.NoticeSurface,v=>prefs.NoticeSurface=v);
+        Toggle("潮汐快速设置",()=>prefs.TideQuickSettings,v=>prefs.TideQuickSettings=v);
         Toggle("Windows 设置",()=>prefs.SettingsSurface,v=>prefs.SettingsSurface=v);
         for(int i=firstSurface;i<menu.Items.Count;i++)menu.Items[i].Available=false;
-        Toggle("弹出与收拢动效",()=>prefs.Motion,v=>prefs.Motion=v);
+        Toggle("弹出与收拢动效",()=>prefs.Motion,v=>{
+            prefs.Motion=v;
+            if(!v)CueIsland(0,false);
+        });
+        menu.Items.Add(replay);
         Toggle("本地智能体状态读取",()=>prefs.AgentFeed,v=>{
             prefs.AgentFeed=v;
             island.Configure(prefs.IslandEnabled,v);
@@ -337,11 +353,12 @@ internal sealed partial class App : Application {
         tray.MouseClick+=(_,a)=>{if(a.Button==Forms.MouseButtons.Left)ShowSettings();else if(a.Button==Forms.MouseButtons.Right)OpenMenu();};
         Command(".strip",OpenMenu);
         Command(".tray",()=>dock?.OpenTray());
+        Command(".intro",ReplayEntrance);
         Command(".menu",ShowSettings);Command(".exit",Quit);Command(".pause",PauseDock);Command(".resume",StartDock);
         SystemEvents.DisplaySettingsChanged+=Display;
         timer.Tick+=(_,_)=>Report();timer.Start();
-        island.Configure(prefs.IslandEnabled,prefs.AgentFeed);
-        if(prefs.DockEnabled)StartDock();else Report();
+        island.Configure(prefs.IslandEnabled,prefs.AgentFeed,CanWelcome,prefs.DockEnabled);
+        if(prefs.DockEnabled)StartDock(true);else Report();
         Log("started");
         StartUpdateCheck();
         if(e.Args.Contains("--settings"))ShowSettings();
@@ -351,25 +368,33 @@ internal sealed partial class App : Application {
     static readonly string[] PageArgs=["--files","--start","--notifications","--system"];
     // Keep --system for existing shortcuts. It has no custom window slot.
     readonly Panels.DesktopPanel?[] surfaces=new Panels.DesktopPanel?[3];
+    readonly nint[] surfaceMonitors=new nint[3];
+    internal static Panels.DesktopPanel? VisiblePanel(int index,Desk screen)=>
+        Current is App a && (uint)index<a.surfaces.Length && a.surfaceMonitors[index]==screen.Monitor &&
+        a.surfaces[index] is {IsVisible:true,IsDismissing:false} menu ? menu:null;
+    internal static void DismissPanels(int except=-1){
+        if(Current is not App a)return;
+        for(int i=0;i<a.surfaces.Length;i++)if(i!=except)a.surfaces[i]?.Dismiss();
+    }
     static long lastSettingsRequest;
-    static bool lastSettingsPower;
-    internal static bool OpenSettingsUri(bool power=false){
+    static bool OpenSettingsUri(){
         try{
             var app=Current as App;
             var anchor=app?.dock?.SettingsAnchor();
             GlassMenu.Dismiss();
-            if(app?.surfaces[1] is {IsVisible:true} start)start.Hide();
+            DismissPanels();
             long now=Environment.TickCount64;
-            if(lastSettingsRequest!=0 && lastSettingsPower==power && now-lastSettingsRequest<350)return true;
+            if(lastSettingsRequest!=0 && now-lastSettingsRequest<350)return true;
             var origin=Win32.GetForegroundWindow();
-            using var request=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                power?"ms-settings:powersleep":"ms-settings:"){UseShellExecute=true});
-            lastSettingsRequest=now;lastSettingsPower=power;
-            if(anchor is {} at)ShellAdapter.AnchorSettings(at.Screen,at.X,at.BarY,origin,power);
+            using var request=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:"){UseShellExecute=true});
+            lastSettingsRequest=now;
+            if(anchor is {} at)ShellAdapter.AnchorSettings(at.Screen,at.X,at.BarY,origin,app?.prefs.Motion==true);
             return true;
         }catch(Exception ex){Log("Windows settings: "+ex.GetType().Name);return false;}
     }
     internal static bool Present(int index,(Desk Screen,int X,int BarY)? anchor=null,Int32Rect? startButton=null,bool passive=false){
+        if(passive && TideQuick.Showing)return true;
+        TideQuick.Close();
         if(index==3)return OpenSettingsUri();
         if(Current is not App a || a.dock==null || (uint)index>=a.surfaces.Length)return false;
         try{
@@ -387,6 +412,9 @@ internal sealed partial class App : Application {
                 panel.Closed+=(_,_)=>{if(a.surfaces[index]==panel)a.surfaces[index]=null;};
                 a.surfaces[index]=panel;
             }
+            DismissPanels(index);
+            a.surfaceMonitors[index]=d.Monitor;
+            panel.MotionEnabled=a.prefs.Motion;
             panel.Present(d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY,startButton,passive);
             return true;
         }catch(Exception ex){Log("desktop panel "+ex);a.surfaces[index]?.Close();a.surfaces[index]=null;return false;}
@@ -404,6 +432,7 @@ internal sealed partial class App : Application {
         if(panel is not {HasExited:false} proc)return;
         string frame=JsonSerializer.Serialize(new {
             showUpdates,update=UpdateFrame(),
+            layoutStatus=dock?.Layouts.Status??"启用底部任务栏后可管理布局",layoutReady=dock?.Layouts.Ready==true,
             activate,notice,noticeError,acknowledged,islandReady=island?.Ready==true,islandState=island?.State,paused=dock==null,excluded=prefs.FrostExcluded??[],
             toastState=island?.ToastState??"",
             lyricState=island?.LyricState??"",
@@ -449,6 +478,8 @@ internal sealed partial class App : Application {
                 else {prefs.ZoomPercent=20;prefs.PreviewDelay=335;}
                 prefs.Normalize();Apply();deferred.Stop();deferred.Start();
                 break;
+            case "saveLayout":dock?.Layouts.Command(false);break;
+            case "restoreLayout":dock?.Layouts.Command(true);break;
             case "pause":if(dock==null)StartDock();else PauseDock();break;
             case "exclude":case "include":
                 EditExclusion(m.GetProperty("name").GetString()??"",m.GetProperty("op").GetString()=="exclude");break;
@@ -510,7 +541,9 @@ internal sealed partial class App : Application {
         try{prepareMenu?.Invoke();GlassMenu.Show(menu);}
         catch(Exception ex){GlassMenu.Dismiss();Log("menu fallback "+ex.Message);menu.Show(Forms.Cursor.Position);}
     }
-    void Display(object? s,EventArgs e){if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>dock?.Invalidate()));}
+    void Display(object? s,EventArgs e){if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{
+        dock?.Layouts.DisplayChanging();dock?.Invalidate();
+    }));}
     void Report(){
         if((panel!=null || RequestedSurfaces!=0) && Environment.TickCount64>=nextBridge){
             nextBridge=Environment.TickCount64+3500;
@@ -519,6 +552,7 @@ internal sealed partial class App : Application {
         SyncPanel();
         string value=dock==null?"paused":$"monitors={dock.Monitors} slots={dock.Slots} groups={dock.Groups} agents={dock.Working} globalFrost={prefs.GlobalFrost} frostMode={dock.Frost.Mode} motion={dock.MotionAttached} pop={WindowCue.Openings}/{WindowCue.Closings} panels=integrated preview={dock.PreviewOpen} gesture={dock.GestureActive} surfaces={dock.Surfaces} guarded={ShellThemes.Current.Blocked} {dock.Report}";
         value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed} glass={(prefs.LiquidGlass?"liquid":"classic")} backdrops={dock?.Frost.Count??0} classicAccent={dock?.Frost.ClassicCount??0}";
+        if(prefs.IslandMedia && prefs.EdgeRecord)value+=" record="+(island?.RecordState??"off");
         if(prefs.IslandLyrics)value+=" lyrics="+(island?.LyricMode??"off");
         if(state!=value){
             state=value;
@@ -533,12 +567,31 @@ internal sealed partial class App : Application {
         AgentSample[] rows=agy?[..others,new AgentSample("Antigravity","",default,-1)]:others;
         dock?.Activity(codex,done,rows);
     }
-    void StartDock(){
+    bool CanWelcome=>DockArrival.Allowed(prefs.Motion,SystemParameters.ClientAreaAnimation,SystemParameters.HighContrast);
+    void CueIsland(long stamp,bool startup){
+        // The redirected input is available as soon as the child starts, even
+        // when its WPF tree is still loading. The dock never waits for the island.
+        if(prefs.IslandEnabled)island?.Send($"arrival:{(startup?"boot":"preview")}:{stamp}");
+    }
+    void ReplayEntrance(){
+        if(!CanWelcome)return;
+        if(dock!=null)dock.ReplayArrival();
+        else if(island?.Ready==true)CueIsland(System.Diagnostics.Stopwatch.GetTimestamp(),false);
+    }
+    void StartDock()=>StartDock(false);
+    void StartDock(bool startup){
         if(dock!=null)return;
-        dock=new TideDesktop(OpenMenu,PauseDock);
+        dock=new TideDesktop(OpenMenu,PauseDock,startup){ArrivalCue=CueIsland};
         dock.BubbleEvent=signal=>{if(island?.Ready==true)island.Send(signal);};
         Apply();
+        PrimeAfterArrival(dock);
         StartFeeds();Report();
+    }
+    async void PrimeAfterArrival(TideDesktop owner){
+        await Task.Delay(1650);
+        if(dock!=owner || Dispatcher.HasShutdownStarted)return;
+        _=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle,
+            new Action(()=>{if(dock==owner)TideQuick.Prime();}));
     }
     void StopFeeds(){
         running?.Cancel();running=null;codex=agy=false;others=[];Changed();
@@ -571,6 +624,7 @@ internal sealed partial class App : Application {
     }
     void Quit(){try{PauseDock();}finally{Shutdown();}}
     void PauseDock(){
+        TideQuick.Release();
         GlassMenu.Dismiss();
         foreach(var window in surfaces)window?.Close();
         Array.Clear(surfaces);

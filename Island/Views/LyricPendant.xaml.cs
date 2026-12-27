@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -12,15 +11,21 @@ using AI_Island.Services;
 namespace AI_Island.Views;
 
 public partial class IslandWindow {
+    // Card can also contain the app rail. Only the main capsule, whose
+    // left edge stays at -Card.Width/2, carries the notification.
+    internal double MainClaspOffset=>LyricFilament.ClaspOffset(Math.Min(360,Card.Width+2*_mainOffset));
+
     // Anchor to the music glass, not the centre of the desktop or the whole host HWND.
-    internal double LyricPeg(){
+    internal (double Center,double Pin) LyricAnchor(){
         foreach(var cell in _cells)
             if(cell.IsHitTestVisible && cell.Visibility==Visibility.Visible && cell.Content is Caption {Song:not null}){
                 double left=Canvas.GetLeft(cell);
-                if(double.IsFinite(left) && double.IsFinite(cell.Width))
-                    return Math.Clamp(left+cell.Width-57,24,Card.Width-25)-Card.Width/2;
+                if(double.IsFinite(left) && double.IsFinite(cell.Width)){
+                    double middle=left+cell.Width/2;
+                    return (middle-Card.Width/2,Math.Clamp(cell.Width/2-57,0,126));
+                }
             }
-        return Math.Min(_split?286:360,Card.Width)-73-Card.Width/2;
+        return (_mainOffset,Math.Min(108,Card.Width/2-73));
     }
 }
 
@@ -31,31 +36,41 @@ internal partial class LyricPendant : Window {
     Point mount,grab,hinge;
     int direction=1;
     bool drawing,done;
+    Action? home;
     long stamp,lastPull;
-    double centre,screenX=double.NaN;
+    double centre,screenX=double.NaN,pin;
+    IslandScreen lastScreen;
     internal bool Held=>motion.Held;
+    internal bool Forming=>IsVisible && motion.Age<1.60;
+    internal bool NoticeAnchor(out Point edge,out Vector halfSpan,out int sign){
+        sign=direction;edge=default;halfSpan=default;
+        if(done || !IsVisible || !Plate.IsLoaded || Plate.ActualWidth<=0 || motion.Age<.81)return false;
+        // Transform both clasps: the two ends move to different heights
+        // when the lyric plate swings. Its HWND does not rotate with it.
+        double cx=Plate.ActualWidth*.5,y=sign>0?Plate.ActualHeight:0;
+        double dx=LyricFilament.ClaspOffset(Plate.ActualWidth);
+        Point left=Plate.PointToScreen(new(cx-dx,y)),right=Plate.PointToScreen(new(cx+dx,y));
+        halfSpan=(right-left)*.5;
+        edge=left+halfSpan;
+        return true;
+    }
     internal LyricPendant(IslandWindow parent){
         host=parent;InitializeComponent();
+        IslandScreen.OwnSurface(this);
         animate=SystemParameters.ClientAreaAnimation;
-        // Reuse the island's actual live pixels, brushes, ink and edge contrast. No
-        // second capture loop and no screen-to-screen feedback from the pendant.
-        Backdrop.SetBinding(Image.SourceProperty,new Binding("Source"){Source=host.BlurImage});
-        Backdrop.SetBinding(EffectProperty,new Binding("Effect"){Source=host.BlurImage});
-        Backdrop.Opacity=host.BlurImage.Opacity;
-        Sheen.Background=host.GlassSheen.Background;Sheen.Opacity=host.GlassSheen.Opacity;
-        Rim.BorderBrush=host.GlassRim.BorderBrush;
-        ReadVeil.SetBinding(System.Windows.Shapes.Shape.FillProperty,new Binding("Fill"){Source=host.ReadVeil});
-        Lines.SetBinding(EffectProperty,new Binding("Effect"){Source=host.TextRow});
-        SetBinding(ForegroundProperty,new Binding("Foreground"){Source=host.TxtTime});
-        SetBinding(FontFamilyProperty,new Binding("FontFamily"){Source=host.TxtTime});
+        IslandGlass.Link(host,this,Backdrop,Sheen,ReadVeil,Rim);
+        ContentClip.Clip=GlassClip;
+        SetupTools();
+        IsVisibleChanged+=(_,_)=>MsgPopupWindow.LyricMoved();
         SourceInitialized+=(_,_)=>{
             ((HwndSource)PresentationSource.FromVisual(this)).AddHook(Input);
             Locate();
         };
+        DpiChanged+=(_,_)=>Dispatcher.InvokeAsync(()=>{if(IsVisible)Locate();RefreshInk();},System.Windows.Threading.DispatcherPriority.Loaded);
         Plate.MouseLeftButtonDown+=Grab;
         Plate.MouseMove+=Pull;
         Plate.MouseLeftButtonUp+=(_,e)=>{if(Plate.IsMouseCaptured){e.Handled=true;Plate.ReleaseMouseCapture();}};
-        Plate.LostMouseCapture+=(_,_)=>{motion.Release();Wake();};
+        Plate.LostMouseCapture+=(_,_)=>{if(motion.Held){motion.Release();Wake();}};
         Plate.MouseRightButtonUp+=(_,e)=>{e.Handled=true;if(!motion.Held)LyricConductor.Pick();};
         Closed+=(_,_)=>{
             done=true;Rest();
@@ -83,31 +98,33 @@ internal partial class LyricPendant : Window {
     }
     internal void Locate(){
         if(done || !host.IsLoaded || !Win32.GetWindowRect(new WindowInteropHelper(host).Handle,out var rect))return;
-        var (area,dpi)=Win32.PrimaryWorkArea();
-        double sc=Math.Max(1,dpi/96d);
-        Width=Math.Min(726,(area.Right-area.Left)/sc);
-        Height=Math.Min(306,(area.Bottom-area.Top)/sc);
-        int cx=(rect.Left+rect.Right)/2+(int)Math.Round(host.LyricPeg()*sc);
+        var area=IslandScreen.Primary();
+        double sc=area.Scale;
+        Width=Math.Min(726,area.Width);
+        Height=Math.Min(350,area.Height);
+        var anchor=host.LyricAnchor();
+        int cx=rect.Left+(rect.Right-rect.Left)/2+area.Pixels(anchor.Center);
         var p=Fit(cx,rect.Top,rect.Bottom,area.Left,area.Right,area.Top,area.Bottom,sc,Width,Height);
-        if(double.IsFinite(screenX) && Math.Abs(screenX-cx)>1 && animate){
+        if(lastScreen==area && double.IsFinite(screenX) && Math.Abs(screenX-cx)>1 && animate){
             motion.Nudge((screenX-cx)/sc);Wake();
         }
-        screenX=cx;
+        lastScreen=area;screenX=cx;
         direction=p.Sign;
-        mount=new(p.PegX,p.PegY-direction*1.5);
-        var padding=Math.Min(222,Width/2);
-        centre=Math.Clamp(mount.X,padding,Width-padding);
+        // The chain still wraps around the clear gap before the waveform.
+        // Its eyelet, not the centre of the 410 DIP card, belongs at that X.
+        pin=area.Pixels(anchor.Pin)/sc;
+        mount=new(p.PegX+pin,p.PegY-direction*1.5);
+        var padding=Math.Min(228,Width/2);
+        centre=Math.Clamp(p.PegX,padding,Width-padding)+pin;
+        Canvas.SetLeft(Plate,-Plate.Width/2-pin);
         Canvas.SetTop(Plate,direction==1?0:-Plate.Height);
-        Plate.RenderTransformOrigin=new(.5,direction==1?0:1);
-        nint hwnd=new WindowInteropHelper(this).Handle;
-        if(hwnd==0){Left=p.Left/sc;Top=p.Top/sc;}
-        else Win32.SetWindowPos(hwnd,0,p.Left,p.Top,(int)Math.Round(Width*sc),(int)Math.Round(Height*sc),
-            Win32.SWP_NOZORDER|Win32.SWP_NOACTIVATE);
+        Plate.RenderTransformOrigin=new(.5+pin/Plate.Width,direction==1?0:1);
+        area.Position(this,new Win32.RECT{Left=p.Left,Top=p.Top,Right=p.Left+area.Pixels(Width),Bottom=p.Top+area.Pixels(Height)});
         Paint();
     }
     void Follow(object? o,EventArgs e){if(IsVisible)Locate();}
     void Grab(object sender,MouseButtonEventArgs e){
-        if(!Plate.IsHitTestVisible || !Plate.CaptureMouse())return;
+        if(Tools.IsMouseOver || !Plate.IsHitTestVisible || !Plate.CaptureMouse())return;
         e.Handled=true;motion.Grab();
         var p=e.GetPosition(this);grab=new(p.X-hinge.X,p.Y-hinge.Y);
         lastPull=Stopwatch.GetTimestamp();
@@ -120,16 +137,50 @@ internal partial class LyricPendant : Window {
         motion.Pull(p.X-grab.X-centre,(p.Y-grab.Y-mount.Y)*direction,Stopwatch.GetElapsedTime(lastPull,now).TotalSeconds);
         lastPull=now;Paint();e.Handled=true;
     }
+    LyricInk? currentInk;
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e){
+        base.OnPropertyChanged(e);
+        if(e.Property==ForegroundProperty && currentInk!=null)RefreshInk();
+    }
+    void RefreshInk(){
+        if(currentInk==null || done)return;
+        var color=(Foreground as SolidColorBrush)?.Color??Colors.White;
+        Glyphs.Source=currentInk.Render(VisualTreeHelper.GetDpi(this).DpiScaleX,color);
+    }
+    internal void ShowInk(LyricInk ink){
+        if(currentInk is {} old && (ReferenceEquals(old.Mask,ink.Mask) ||
+           (ink.Revision!=0 && ink.Revision==old.Revision && ink.Height==old.Height)))return;
+        if(Glyphs.Visibility!=Visibility.Visible){
+            Lines.BeginAnimation(OpacityProperty,null);
+            Roll.BeginAnimation(TranslateTransform.YProperty,null);
+            Words.Visibility=Visibility.Collapsed;
+            Glyphs.Visibility=Visibility.Visible;
+            System.Windows.Automation.AutomationProperties.SetName(Plate,"播放器同步歌词");
+        }
+        currentInk=ink;RefreshInk();
+    }
+    static void FitLine(TextBlock line,string text,int size,int min){
+        line.Text=text;line.FontSize=size;
+        line.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+        if(line.DesiredSize.Width>370){
+            line.FontSize=Math.Max(min,Math.Floor(size*370/line.DesiredSize.Width));
+        }
+    }
     internal void Caption(string text,string lower){
+        if(Glyphs.Visibility==Visibility.Visible){
+            currentInk=null;Glyphs.Source=null;Glyphs.Visibility=Visibility.Collapsed;
+            Words.Visibility=Visibility.Visible;
+            System.Windows.Automation.AutomationProperties.SetName(Plate,text);
+        }
         if(MainText.Text==text && NextText.Text==lower)return;
         bool roll=IsVisible && motion.Age>1 && MainText.Text!=text && animate;
-        MainText.Text=text;NextText.Text=lower;
         NextText.Visibility=lower==""?Visibility.Collapsed:Visibility.Visible;
+        FitLine(MainText,text,19,14);FitLine(NextText,lower,14,12);
         System.Windows.Automation.AutomationProperties.SetName(Plate,text);
         if(!roll)return;
-        Roll.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(7,0,TimeSpan.FromMilliseconds(265)){
+        Roll.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(4,0,TimeSpan.FromMilliseconds(122)){
             EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
-        Lines.BeginAnimation(OpacityProperty,new DoubleAnimation(.28,1,TimeSpan.FromMilliseconds(178)));
+        Lines.BeginAnimation(OpacityProperty,new DoubleAnimation(.76,1,TimeSpan.FromMilliseconds(78)));
     }
     internal void Present(bool replay){
         if(done)return;
@@ -144,7 +195,21 @@ internal partial class LyricPendant : Window {
             Wake();
         }
     }
+    internal void ReturnHome(Action arrived){
+        if(done || !IsVisible || !animate || motion.Age<=0){arrived();return;}
+        if(Plate.IsMouseCaptured)Plate.ReleaseMouseCapture();
+        home=arrived;
+        motion.Recall();
+        Plate.IsHitTestVisible=false;
+        Wake();
+    }
+    internal void CancelReturn(){
+        if(home==null)return;
+        home=null;motion.Resume();Paint();Wake();
+    }
     internal void Park(){
+        home=null;motion.Resume();
+        SetTools(null);
         if(Plate.IsMouseCaptured)Plate.ReleaseMouseCapture();
         Rest();
         if(IsVisible)Hide();
@@ -163,23 +228,24 @@ internal partial class LyricPendant : Window {
         if(!IsVisible || done){Rest();return;}
         long now=Stopwatch.GetTimestamp();
         motion.Advance(Stopwatch.GetElapsedTime(stamp,now).TotalSeconds);stamp=now;
-        Paint();if(!motion.Moving)Rest();
+        Paint();
+        if(!motion.Moving){
+            Rest();
+            var arrived=home;home=null;arrived?.Invoke();
+        }
     }
     void Paint(){
-        double t=motion.Age;
-        var (dx,dy)=motion.Tip();
-        double shift=LyricMotion.Ease((t-.39)/.45);
-        double guard=Math.Min(230,Width/2);
-        double x=Math.Clamp(centre+dx,guard,Width-guard);
-        hinge=new(mount.X+(x-mount.X)*shift,mount.Y+direction*dy);
-        double k=LyricMotion.Ease((t-.765)/.445);
-        double rebound=.055*Math.Sin(k*Math.PI*1.22)*Math.Sin(k*Math.PI);
-        Grow.ScaleX=.068+.932*k+rebound;
-        Grow.ScaleY=.32+.68*LyricMotion.Ease((t-.77)/.305)+.09*Math.Sin(k*Math.PI);
-        Lean.Angle=motion.Tilt*180/Math.PI*direction;
+        double guard=Math.Min(228,Width/2);
+        double fit=Math.Clamp(Width/456,.1,1);
+        double x=Math.Clamp(centre+motion.Tip().X-pin,guard,Width-guard)+pin*fit;
+        var pose=motion.Pose(mount,x,direction,fit,VisualTreeHelper.GetDpi(this));
+        hinge=pose.Hinge;
+        Grow.ScaleX=pose.ScaleX;Grow.ScaleY=pose.ScaleY;
+        Lean.Angle=pose.Lean;
         Slide.X=hinge.X;Slide.Y=hinge.Y;
-        Plate.Opacity=LyricMotion.Ease((t-.765)/.145);
-        Plate.IsHitTestVisible=t>=1.15;
-        Wire.Frame(t,mount,hinge,direction);
+        Plate.Opacity=pose.Opacity;
+        Plate.IsHitTestVisible=pose.Interactive;
+        Wire.Frame(motion.Age,mount,hinge,direction);
+        if(IsVisible)MsgPopupWindow.LyricMoved();
     }
 }

@@ -11,8 +11,6 @@ global using System.Diagnostics;
 global using static TideDock.Panels.StyleBook;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using TideDock.Views;
 using Microsoft.Win32;
 
@@ -63,7 +61,8 @@ public sealed partial class DesktopPanel:Window {
     void UpdateInk(){
         bool classic=clear&&!liquid;
         // Keep references stable for already-realized controls and recycled rows.
-        bool plainStart=page==1 && !dark;
+        bool plainStart=page==1;
+        if(plainStart)nextInkCheck=0;
         Ink.Color=Solid(dark?"#FFFFFF":plainStart?"#080B10":"#0B1017");
         Soft.Color=Solid(dark?"#EDF3FA":plainStart?"#1D2530":"#27313D");
         Line.Color=Solid(dark?"#22FFFFFF":"#16000000");
@@ -74,16 +73,15 @@ public sealed partial class DesktopPanel:Window {
         selection.Color=Solid(dark?"#17689D":"#A0DDF5");
         // Non-zero alpha only on interactive targets: layered windows pass
         // fully transparent pixels through to the desktop, even over buttons.
-        hit.Color=classic?Color.FromArgb(1,0,0,0):Colors.Transparent;
-        var veil=dark?"#85070709":"#A2FFFFFF";
-        liquidFace.Color=Solid(clear?veil:dark?"#1C222A":"#F6F6F6");
-        // On light Start, render glyphs directly: neither the one-pixel white
-        // halo nor a white drop shadow should soften small strokes.
-        if(classic && !plainStart)Resources["GlassInk"]=InkEdge.For(dark);else Resources.Remove("GlassInk");
-        if(plainStart)Resources.Remove("TitleInk");
-        else Resources["TitleInk"]=classic?InkEdge.For(dark):dark?black:white;
+        hit.Color=clear?Color.FromArgb(1,0,0,0):Colors.Transparent;
+        // The native backplate already has the capsule wash. A second
+        // theme-colored veil here would turn it into an opaque-looking sheet.
+        liquidFace.Color=clear?Colors.Transparent:Solid(dark?"#1C222A":"#F6F6F6");
+        // Start uses solid glyphs in BOTH themes, not a contrast shader.
+        if(clear && !plainStart)Resources["GlassInk"]=Resources["TitleInk"]=InkEdge.For(dark);
+        else{Resources.Remove("GlassInk");Resources.Remove("TitleInk");}
         string panel=dark?"#12FFFFFF":"#65FFFFFF";
-        string field=dark?"#0BFFFFFF":"#17FFFFFF";
+        string field=dark?"#20080B0F":"#20FFFFFF";
         if(classic){
             if(page==2)panel="#00000000";
             if(page==1){
@@ -124,18 +122,13 @@ public sealed partial class DesktopPanel:Window {
     static T Pad<T>(T e,double l,double t,double r,double b)where T:FrameworkElement{e.Margin=new(l,t,r,b);return e;}
     static Border Tile(UIElement? content,Brush? bg=null,double corner=7,double pad=0,Brush? edge=null)=>new(){
         Child=content,Background=bg??Clear,CornerRadius=new(corner),Padding=new(pad),BorderThickness=new(edge==null?0:1),BorderBrush=edge};
-    static DropShadowEffect Shadow(Color color){
-        var effect=new DropShadowEffect{Color=color,Opacity=.72,BlurRadius=2,ShadowDepth=0,Direction=270,RenderingBias=RenderingBias.Quality};
-        effect.Freeze();return effect;
-    }
-    static readonly DropShadowEffect black=Shadow(Colors.Black),white=Shadow(Colors.White);
     TextBlock Txt(string s,double size=14,Brush? color=null,bool bold=false){
         var t=new TextBlock{Text=s,FontFamily=Body,FontSize=Math.Max(12.5,size),
             Foreground=color??Ink,VerticalAlignment=VerticalAlignment.Center,FontWeight=bold?FontWeights.SemiBold:FontWeights.Medium,TextTrimming=TextTrimming.CharacterEllipsis};
-        t.SetResourceReference(EffectProperty,bold||size>=16?"TitleInk":"GlassInk");
+        if(page!=1)t.SetResourceReference(EffectProperty,bold||size>=16?"TitleInk":"GlassInk");
         return t;
     }
-    TextBlock Glyph(string s,double size=16,Brush? color=null){var t=Txt(s,size,color);t.FontFamily=Symbols;t.FontWeight=FontWeights.Normal;t.SetResourceReference(EffectProperty,"GlassInk");t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
+    TextBlock Glyph(string s,double size=16,Brush? color=null){var t=Txt(s,size,color);t.FontFamily=Symbols;t.FontWeight=FontWeights.Normal;if(page!=1)t.SetResourceReference(EffectProperty,"GlassInk");t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
     ScrollViewer Scroll(UIElement p)=>new(){Content=p,Background=hit,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,PanningMode=PanningMode.VerticalOnly};
     static readonly ControlTemplate Plain=MakeTemplate();
     static ControlTemplate MakeTemplate(){
@@ -197,7 +190,7 @@ public sealed partial class DesktopPanel:Window {
         var g=Box("36 * 32");Put(g,Glyph("\uE721",15,Soft));
         var f=new TextBox{Template=(ControlTemplate)FindResource("GlassEdit"),Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=selection,SelectionOpacity=.92,
             VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,Padding=new(0),FocusVisualStyle=null};
-        f.SetResourceReference(EffectProperty,"GlassInk");
+        if(page!=1)f.SetResourceReference(EffectProperty,"GlassInk");
         g.Background=hit;
         AutomationProperties.SetName(f,hint);
         var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;
@@ -254,7 +247,7 @@ public sealed partial class DesktopPanel:Window {
         var grip=Put(row,new Border{Background=hit,Cursor=Cursors.SizeAll,MinWidth=32},moveColumn);
         grip.MouseLeftButtonDown+=(_,e)=>{
             if(e.LeftButton==MouseButtonState.Pressed&&Mouse.LeftButton==MouseButtonState.Pressed){
-                e.Handled=true;DragMove();
+                e.Handled=true;StopEntrance(true);DragMove();
             }
         };
     }
@@ -277,13 +270,17 @@ public sealed partial class DesktopPanel:Window {
     internal static bool OverStart(Int32Rect button,int panelBottom,int x,int y)=>
         x>=button.X && x<button.X+button.Width && y>=Math.Min(panelBottom,button.Y) && y<button.Y+button.Height;
     void WatchPointer(){
+        // A fully occluded surface can stop receiving rendering callbacks.
+        if(IsDismissing){EnterFrame(null,EventArgs.Empty);return;}
         if(dead||!IsVisible||WindowState!=WindowState.Normal||handle==0||
            !GetCursorPos(out var p)||!GetWindowRect(handle,out var r))return;
         bool inside=p.X>=r.L&&p.X<r.R&&p.Y>=r.T&&p.Y<r.B;
         if(startAnchor is {} button && OverStart(button,r.B,p.X,p.Y))inside=true;
         bool busy=Mouse.Captured!=null||Mouse.LeftButton==MouseButtonState.Pressed||
             Mouse.RightButton==MouseButtonState.Pressed||Mouse.MiddleButton==MouseButtonState.Pressed;
-        if(LeaveDue(inside,busy,Environment.TickCount64))Hide();
+        long now=Environment.TickCount64;
+        if(LeaveDue(inside,busy,now))Dismiss();
+        else if(page==1 && clear && now>=nextInkCheck && !entering)RefreshStartInk(r,now);
     }
     void BuildPanel(){
         int i=page;
@@ -304,7 +301,6 @@ public sealed partial class DesktopPanel:Window {
         Put(stage,view);
         message.Visibility=Visibility.Collapsed;
         Put(stage,message);
-        if(SystemParameters.ClientAreaAnimation)view.BeginAnimation(OpacityProperty,new DoubleAnimation(.6,1,TimeSpan.FromMilliseconds(145)){FillBehavior=FillBehavior.Stop});
         ArrangeGlass();
     }
     readonly Action openNotifications;
@@ -316,27 +312,31 @@ public sealed partial class DesktopPanel:Window {
         Background=Clear;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;
         ShowInTaskbar=false;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
+        if(page==1)TextOptions.SetTextRenderingMode(this,TextRenderingMode.Grayscale);
         Content=new Viewbox{Child=stage,Stretch=Stretch.Fill};
         message.HorizontalAlignment=HorizontalAlignment.Center;message.VerticalAlignment=VerticalAlignment.Bottom;
         message.Margin=new(0,0,0,22);message.Padding=new(14,9,14,9);message.MaxWidth=550;message.Foreground=Brushes.White;message.Background=B("#F0222630");
         message.FontFamily=Body;message.FontSize=14;message.TextTrimming=TextTrimming.CharacterEllipsis;
-        SourceInitialized+=(_,_)=>handle=new WindowInteropHelper(this).Handle;
+        SourceInitialized+=(_,_)=>{
+            handle=new WindowInteropHelper(this).Handle;
+            CapsuleGlass.ClearSystemBackdrop(handle);
+        };
         Loaded+=(_,_)=>LayoutGlass();
         IsVisibleChanged+=(_,_)=>{
             entered=false;outsideSince=0;
-            if(IsVisible){ApplyTheme(SystemDark());timer.Start();leaveWatch.Start();ArrangeGlass();}
-            else{leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
+            if(IsVisible){nextInkCheck=0;ApplyTheme(SystemDark());timer.Start();leaveWatch.Start();ArrangeGlass();}
+            else{StopEntrance();leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
         };
         leaveWatch.Tick+=(_,_)=>WatchPointer();
         MouseEnter+=(_,_)=>{if(IsVisible){entered=true;outsideSince=0;}};
         Deactivated+=(_,_)=>{
             int ticket=placement;
             if(!dead && WindowState==WindowState.Normal)
-                Dispatcher.BeginInvoke(DispatcherPriority.Background,()=>{if(!dead&&!IsActive&&IsVisible&&ticket==placement)Hide();});
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,()=>{if(!dead&&!IsActive&&IsVisible&&ticket==placement)Dismiss();});
         };
         Activated+=(_,_)=>ArrangeGlass();LocationChanged+=(_,_)=>ArrangeGlass();StateChanged+=(_,_)=>ArrangeGlass();
         DpiChanged+=(_,_)=>ArrangeGlass();SizeChanged+=(_,_)=>ArrangeGlass();
-        Closed+=(_,_)=>{dead=true;leaveWatch.Stop();timer.Stop();ReleaseLayers();};
+        Closed+=(_,_)=>{dead=true;StopEntrance();leaveWatch.Stop();timer.Stop();ReleaseLayers();};
         timer.Tick+=(_,_)=>{
             ApplyTheme(SystemDark());
             if(Environment.TickCount64>hideAt)message.Visibility=Visibility.Collapsed;
@@ -347,7 +347,7 @@ public sealed partial class DesktopPanel:Window {
             if(page==0&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key is Key.T or Key.W or Key.Tab or Key.L or Key.F){
                 fileKey?.Invoke(e.Key);e.Handled=true;
             }
-            if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Hide();e.Handled=true;}
+            if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Dismiss();e.Handled=true;}
         };
         BuildPanel();
     }
@@ -367,6 +367,15 @@ public sealed partial class DesktopPanel:Window {
         startAnchor=page==1?startButton:null;
         ShowActivated=!passive;
         entered=false;outsideSince=0;
+        if(IsDismissing && PanelEntrance.Enabled(MotionEnabled) &&
+           enterX>=left && enterX<left+width && enterY>=top && enterY<top+height){
+            ++placement;
+            entered=startAnchor.HasValue;
+            StartEntrance(enterX,enterY,enterScale);
+            if(!passive)Activate();
+            return;
+        }
+        StopEntrance();
         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
         int index=page;
         double z=Math.Min(1,Math.Min((width/dpi-48)/stage.Width,(height/dpi-90)/stage.Height));
@@ -380,21 +389,24 @@ public sealed partial class DesktopPanel:Window {
             x=bounds.X;y=bounds.Y;w=bounds.Width;h=bounds.Height;
             Width=w/dpi;Height=h/dpi;
         }
-        if(!IsVisible){Left=x/dpi;Top=y/dpi;Show();}
+        bool animate=!IsVisible && PanelEntrance.Enabled(MotionEnabled);
+        if(animate){enterOffset=PanelEntrance.Offset(dpi,0);stage.Opacity=.42;}
+        if(!IsVisible){Left=x/dpi;Top=(y+enterOffset)/dpi;Show();}
         if(startAnchor.HasValue)entered=true;
         int ticket=++placement;
         bool changed=Math.Abs(VisualTreeHelper.GetDpi(this).DpiScaleX-dpi)>.01;
-        SetWindowPos(handle,0,x,y,w,h,0x10);
+        SetWindowPos(handle,0,x,y+enterOffset,w,h,0x10);
         // WPF can apply a scaled WM_DPICHANGED suggestion to already physical
         // dimensions. Finish the move on the target monitor before composition.
         if(changed)Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
             if(dead || !IsVisible || ticket!=placement || page!=index || WindowState!=WindowState.Normal)return;
             Width=w/dpi;Height=h/dpi;
-            SetWindowPos(handle,0,x,y,w,h,0x14);
+            SetWindowPos(handle,0,x,y+enterOffset,w,h,0x14);
             UpdateLayout();LayoutGlass();
         });
         UpdateLayout();LayoutGlass();
         if(!passive)Activate();
+        if(animate && IsVisible)StartEntrance(x,y,dpi);
     }
     [DllImport("user32.dll")]static extern bool SetWindowPos(nint h,nint after,int x,int y,int w,int height,uint flags);
 }

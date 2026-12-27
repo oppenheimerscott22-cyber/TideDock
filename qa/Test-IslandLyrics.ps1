@@ -1,6 +1,6 @@
 #requires -Version 7.6
 # Synthetic tests by default. -Player checks the local lyric bridge without logging any text.
-param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[switch]$Player,[string]$RenderTo)
+param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[switch]$Player,[string]$RenderTo,[switch]$Handover)
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){ throw 'Run pwsh -STA' }
 Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,UIAutomationClient,UIAutomationTypes
@@ -9,6 +9,7 @@ $stat=[Reflection.BindingFlags]'Static,NonPublic,Public'
 $inst=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $sheet=$lib.GetType('AI_Island.Services.LyricSheet',$true)
 $playerType=$lib.GetType('AI_Island.Services.PlayerWords',$true)
+$lease=$lib.GetType('TideLyrics.LyricLease',$true)
 $type=$lib.GetType('AI_Island.Views.LyricPendant',$true)
 $physics=$lib.GetType('AI_Island.Views.LyricMotion',$true)
 function Check($ok,[string]$why){if(!$ok){throw $why}}
@@ -22,6 +23,18 @@ Check ((Cue 1600).Item1 -eq '第一行' -and !$parse.Invoke($null,@('no timestam
 $strip=$playerType.GetMethod('Strip',$stat)
 Check ($strip.Invoke($null,@('DesktopLyrics','',1200,145)) -and $strip.Invoke($null,@('Widget','桌面歌词',786,126))) 'Player lyrics match'
 Check (!$strip.Invoke($null,@('Window','网易云音乐',1280,860)) -and !$strip.Invoke($null,@('Window','播放器',950,90))) 'Player main window excluded'
+Check (!$strip.Invoke($null,@('LyricsSettings','桌面歌词设置',900,200))) 'Settings window excluded'
+foreach($pt in @(@(-2160,504),@(0,0),@(355,-790),@(-3840,-1024),@(1920,920))){
+    $saved=$lease.GetMethod('SavePoint',$stat).Invoke($null,$pt)
+    $pos=$lease.GetMethod('ReadPoint',$stat).Invoke($null,@($saved))
+    Check ($saved -ne 0 -and $pos.Item1 -eq $pt[0] -and $pos.Item2 -eq $pt[1]) 'Restored point'
+}
+foreach($y in 0,-108,-2160){
+    foreach($height in 35,125,261,560){
+        $top=$lease.GetMethod('ParkTop',$stat).Invoke($null,@($y,$height))
+        Check ($top+$height -lt $y) 'Native strip would remain visible'
+    }
+}
 $n=0
 foreach($scale in 1.0,1.25,1.5,2.0){
     foreach($x in -1920,-1400,-120,0){
@@ -54,6 +67,16 @@ $w=$type.GetConstructors($inst)[0].Invoke(@($hostWin))
 try{
     $type.GetMethod('Caption',$inst).Invoke($w,@('海面收拢了夜色','一滴月光，落在掌心'))
     Check (!$w.ShowInTaskbar -and !$w.ShowActivated -and $w.FindName('MainText').Text -eq '海面收拢了夜色') 'Lyric view'
+    foreach($name in 'Plate','Lines','MainText','NextText','Glyphs','Tools','LikeText'){
+        Check ($null -eq $w.FindName($name).Effect) "Text layer blurred: $name"
+    }
+    foreach($name in 'MainText','NextText','LikeText'){
+        $line=$w.FindName($name)
+        Check ([Windows.Media.TextOptions]::GetTextFormattingMode($line) -eq 'Display' -and
+            [Windows.Media.TextOptions]::GetTextHintingMode($line) -eq 'Fixed' -and
+            [Windows.Media.TextOptions]::GetTextRenderingMode($line) -eq 'Grayscale' -and
+            $line.Parent -isnot [Windows.Controls.Viewbox]) "Unexpected scaling: $name"
+    }
     Check ([object]::ReferenceEquals($w.FindName('Sheen').Background,$hostWin.FindName('GlassSheen').Background)) 'Not using island sheen'
     Check ([object]::ReferenceEquals($w.FindName('Rim').BorderBrush,$hostWin.FindName('GlassRim').BorderBrush)) 'Not using island rim'
     $type.GetField('mount',$inst).SetValue($w,[Windows.Point]::new(363,53))
@@ -76,19 +99,67 @@ try{
         }
     }
     Check ($w.FindName('Plate').Opacity -eq 1 -and $w.FindName('Plate').IsHitTestVisible) 'Drop failed to expand'
+    # Render original multilingual samples through exactly the native ink path.
+    $inkType=$lib.GetType('AI_Island.Services.LyricInk',$true)
+    foreach($text in @('Привет, мир','Été à Montréal','こんにちは世界')){
+        $test=[Windows.Controls.TextBlock]::new()
+        $test.Text=$text;$test.FontSize=31;$test.Foreground=[Windows.Media.Brushes]::White
+        $test.Measure([Windows.Size]::new(540,100));$test.Arrange([Windows.Rect]::new(0,0,540,100))
+        $sample=[Windows.Media.Imaging.RenderTargetBitmap]::new(540,100,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+        $sample.Render($test);$data=[byte[]]::new(540*100*4);$sample.CopyPixels($data,2160,0)
+        $ink=$inkType.GetMethod('Extract',$stat).Invoke($null,@($data,540,100))
+        Check ($ink.Mask.IsFrozen -and $ink.Mask.PixelWidth -gt 30) 'Native multilingual mask'
+        $type.GetMethod('ShowInk',$inst).Invoke($w,@($ink))
+        Check ($w.FindName('Glyphs').Visibility -eq 'Visible' -and $w.FindName('Words').Visibility -eq 'Collapsed') 'Duplicate captions'
+        $glyphs=$w.FindName('Glyphs')
+        Check ($glyphs.Stretch -eq 'None' -and $null -eq $glyphs.OpacityMask -and $glyphs.Source.IsFrozen) 'Double sampling'
+        $render=$inkType.GetMethod('Render',$inst)
+        foreach($dpi in 1.,1.25,1.5,2.){
+            $image=$render.Invoke($ink,@($dpi,[Windows.Media.Colors]::White))
+            Check ($image.PixelWidth -le [math]::Ceiling(370*$dpi) -and $image.PixelHeight -le [math]::Ceiling(58*$dpi) -and
+                [math]::Abs($image.DpiX-96*$dpi) -lt .01) "Wrong lyric density $dpi"
+            $buf=[byte[]]::new($image.PixelWidth*$image.PixelHeight*4)
+            $image.CopyPixels($buf,$image.PixelWidth*4,0)
+            Check ($buf -contains 255 -and $buf -contains 0) 'Empty mask'
+        }
+        $before=$glyphs.Source
+        $w.Foreground=if($w.Foreground.Color.R -gt 128){[Windows.Media.Brushes]::Black}else{[Windows.Media.Brushes]::White}
+        Check (![object]::ReferenceEquals($before,$glyphs.Source)) 'No lyric colour update'
+    }
+    'PASS no shadow or Viewbox on text; 12 native DPI samples and live colour changes'
+    $type.GetMethod('Caption',$inst).Invoke($w,@('回到文字',''))
+    Check ($w.FindName('Glyphs').Visibility -eq 'Collapsed' -and $w.FindName('Words').Visibility -eq 'Visible') 'Return to timed text'
+    "PASS: native glyph masks (Russian, French, Japanese), back to text, no duplicated text layer"
 }finally{$w.Close()}
 "PASS: local LRC, strip scope, $n placements, 30/60/144 Hz, spring settling, glass and reveal"
-if($Player){
+if($Player -or $Handover){
     $read=$playerType.GetMethod('Read',$stat)
-    $changes=0;$count=0;$last='';$name=''
+    $changes=0;$count=0;$last='';$name='';$parked=0;$masks=0;$times=@()
     for($i=0;$i -lt 8;$i++){
         if($i){Start-Sleep -Milliseconds 810}
+        $watch=[Diagnostics.Stopwatch]::StartNew()
         $work=$read.Invoke($null,@('',[Threading.CancellationToken]::None))
         Check ($work.Wait(4800)) 'Player lyric scan timed out'
         $pair=$work.GetAwaiter().GetResult()
-        if(!$pair.Main){continue}
-        if($last -and $pair.Main -ne $last){$changes++}
-        $last=$pair.Main;$name=$pair.Player;$count++
+        if($Handover -and $pair.Handle){
+            $owner=$lease.GetMethod('GetPropW',$stat).Invoke($null,@($pair.Handle,'TideDesktop.Lyrics.Island.v1'))
+            $saved=$lease.GetMethod('GetPropW',$stat).Invoke($null,@($pair.Handle,'TideDesktop.Lyrics.Origin.v2'))
+            if($owner -and $saved -and $lease.GetMethod('Parked',$stat).Invoke($null,@($pair.Handle)) -and
+              (Get-Process -Id $owner.ToInt32() -ea SilentlyContinue).Name -eq 'AI-Island'){$parked++}
+        }
+        if($i){$times+=$watch.Elapsed.TotalMilliseconds}
+        $ink=$pair.GetType().GetProperty('Ink',$inst).GetValue($pair)
+        if($ink){
+            $masks++;$bmp=$ink.Mask;$stride=4*$bmp.PixelWidth
+            $pixels=[byte[]]::new($stride*$bmp.PixelHeight);$bmp.CopyPixels($pixels,$stride,0)
+            $stamp=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($pixels))
+        }elseif($pair.Main){$stamp=$pair.Main}else{continue}
+        if($last -and $stamp -ne $last){$changes++}
+        $last=$stamp;$name=$pair.Player;$count++
     }
-    "PLAYER: $name  nonempty=$count/8  changes=$changes"
+    "PLAYER: $name  nonempty=$count/8  changes=$changes glyphs=$masks warmMedianMs=$([int](@($times|Sort-Object)[3]))"
+    if($Handover){
+        "HANDOVER: original strip outside desktop=$parked/8"
+        Check ($parked -eq 8 -and $count -gt 0) 'Live handover not verified'
+    }
 }

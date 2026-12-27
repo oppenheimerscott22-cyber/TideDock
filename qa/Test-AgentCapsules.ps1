@@ -30,7 +30,7 @@ function UsageLine($file,$n,$second){
     EventLine $file @{type='token_count';info=@{total_token_usage=@{output_tokens=$n}}} $second
 }
 function Poll { $t.GetMethod('Poll',$flags).Invoke($cf,@($true)) }
-function ReadLog($file,$app='WorkBuddy'){$ag.GetMethod('Tail',$flags).Invoke($af,@($file,$app))}
+function ReadLog($file,$app='WorkBuddy 国内版'){$ag.GetMethod('Tail',$flags).Invoke($af,@($file,$app))}
 function Snapshot($seconds=0){,$ag.GetMethod('Snapshot',$flags).Invoke($af,@([datetime]::UtcNow.AddSeconds($seconds)))}
 function Hook($kind,$count,$second){
     $body=($kind,$sid,'Gemini example',$count) -join [char]9

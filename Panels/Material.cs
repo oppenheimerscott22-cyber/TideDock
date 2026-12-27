@@ -39,6 +39,32 @@ internal sealed class StyleBook {
     }
 }
 
+// The bar and panel backplates use the same GlassCreate shader, neutral
+// wash and edge stops. Keep the panel geometry independent of the bar.
+public static class CapsuleGlass {
+    public const uint TintArgb=0x14090909u;
+    public const int BackdropAttribute=38,NoBackdrop=1;
+    [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint window,int key,ref int value,int size);
+    // Use only on TideDock-owned windows. HostBackdropBrush (attribute 17)
+    // remains enabled; DWM must not provide a second background of its own.
+    public static void ClearSystemBackdrop(nint handle){
+        int value=NoBackdrop;
+        DwmSetWindowAttribute(handle,BackdropAttribute,ref value,sizeof(int));
+    }
+    public static System.Windows.Media.Effects.Effect LightInkEdge=>InkEdge.For(true);
+    public static readonly SolidColorBrush Wash;
+    public static readonly LinearGradientBrush Rim;
+    static CapsuleGlass(){
+        uint c=TintArgb;
+        Wash=new(Color.FromArgb((byte)(c>>24),(byte)(c>>16),(byte)(c>>8),(byte)c));
+        Wash.Freeze();
+        Rim=new(){StartPoint=new(0,0),EndPoint=new(0,1)};
+        foreach(var (v,t,a) in new[]{(224,0d,105),(112,.1,112),(80,.25,112),(41,.5,112),(80,.75,112),(112,.9,112),(208,1d,101)})
+            Rim.GradientStops.Add(new(Color.FromArgb((byte)a,(byte)v,(byte)v,(byte)v),t));
+        Rim.Freeze();
+    }
+}
+
 // The only HWNDs changed by this renderer are the preview's own backplates.
 internal sealed class Material(System.Windows.Controls.Border target,StyleBook.Spec spec):IDisposable {
     [DllImport("TideGlass.dll")]static extern int GlassCreate(nint h,int w,int height,float scale,out nint p);
@@ -71,18 +97,11 @@ internal sealed class Material(System.Windows.Controls.Border target,StyleBook.S
     nint hwnd,glass;
     float previousScale;
     bool liquid,initialized;
-    static readonly Brush rim=DockEdge();
-    static Brush DockEdge(){
-        var edge=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};
-        foreach(var (v,t,a) in new[]{(224,0d,105),(112,.1,112),(80,.25,112),(41,.5,112),(80,.75,112),(112,.9,112),(208,1d,101)})
-            edge.GradientStops.Add(new(Color.FromArgb((byte)a,(byte)v,(byte)v,(byte)v),t));
-        edge.Freeze();return edge;
-    }
     readonly Brush normalEdge=target.BorderBrush;
     readonly Brush liquidFill=target.Background;
     uint appliedTint;
     void Tint(bool dark){
-        uint color=liquid?0x14090909u:ShellRules.ThemeTint(spec.Tint,dark);
+        uint color=liquid?CapsuleGlass.TintArgb:ShellRules.ThemeTint(spec.Tint,dark);
         if(glass==0 || color==appliedTint)return;
         Marshal.ThrowExceptionForHR(GlassTint(glass,color));
         appliedTint=color;
@@ -100,7 +119,7 @@ internal sealed class Material(System.Windows.Controls.Border target,StyleBook.S
         if(initialized&&liquid==value)return;
         initialized=true;
         Dispose();failed=false;liquid=value;
-        target.BorderBrush=value?rim:spec.Radius==15?Brushes.Transparent:normalEdge;
+        target.BorderBrush=value?CapsuleGlass.Rim:spec.Radius==15?Brushes.Transparent:normalEdge;
         target.Background=value?liquidFill:Brushes.Transparent;
     }
     bool failed;
@@ -126,6 +145,7 @@ internal sealed class Material(System.Windows.Controls.Border target,StyleBook.S
                     }
                 }
                 if(!acrylic){
+                    CapsuleGlass.ClearSystemBackdrop(hwnd);
                     Marshal.ThrowExceptionForHR(liquid?GlassCreate(hwnd,w,h,scale,out glass):
                         GlassShell(hwnd,w,h,scale,Math.Clamp(spec.Blur,1f,60f),out glass));
                     Tint(dark);

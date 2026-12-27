@@ -5,11 +5,11 @@ using System.Text.RegularExpressions;
 
 namespace AI_Island.Services;
 
-internal static class LocalTokenStats
+internal static partial class LocalTokenStats
 {
     internal static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AI-Island","TokenUsage");
     internal static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    internal static readonly string[] Agents = ["Codex","Antigravity","Claude Code","Gemini CLI"];
+    internal static readonly string[] Agents = ["Codex",BuddyCN,BuddyAI,DshJournal.App,ZCode,"Antigravity","Claude Code","Gemini CLI",Copilot,OpenCode,MiMo,OpenClaw,Pi];
     internal record Usage(string Agent,string Session,string Model,long Hour,long Input,long Cache,long Output)
     {
         public long Total => Input+Cache+Output;
@@ -20,6 +20,10 @@ internal static class LocalTokenStats
         public long Size {get;set;}
         public long Write {get;set;}
         public long Offset {get;set;}
+        public long WalSize {get;set;}
+        public long WalWrite {get;set;}
+        public ulong EndMark {get;set;}
+        public HashSet<ulong>? Receipts {get;set;}
         public string Model {get;set;}="未标注";
         public long In {get;set;}
         public long Out {get;set;}
@@ -35,30 +39,31 @@ internal static class LocalTokenStats
     static string Model(string m)=>m.Length is >0 and <100 && !m.Any(char.IsControl)?m:"未标注";
     static readonly EnumerationOptions EnumOpts = new(){ RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint|FileAttributes.Offline,IgnoreInaccessible=true };
     static IEnumerable<FileInfo> Files(string dir,string glob)=> Directory.Exists(dir)?new DirectoryInfo(dir).EnumerateFiles(glob,EnumOpts):[];
-    internal static Report Scan(Action<string>? status=null)
+    internal static Report Scan(Action<string>? status=null)=>ScanAt(Home,Folder,status);
+    internal static Report ScanAt(string home,string folder,Action<string>? status)
     {
         lock(Gate){
-        Directory.CreateDirectory(Folder);
-        var path=Path.Combine(Folder,"hourly-v1.json");
+        Directory.CreateDirectory(folder);
+        var path=Path.Combine(folder,"hourly-v1.json");
         Dictionary<string,State> old=[];
         try { if(File.Exists(path)) old=JsonSerializer.Deserialize<Dictionary<string,State>>(File.ReadAllBytes(path))??[]; }catch{}
         Dictionary<string,State> next=[];
         var files=new List<(string agent,FileInfo file)>();
         foreach(string d in new[]{"sessions","archived_sessions"})
-            files.AddRange(Files(Path.Combine(Home,".codex",d),"rollout-*.jsonl*").Where(f=>f.Name.EndsWith(".jsonl")||f.Name.EndsWith(".jsonl.zst")).Select(f=>("Codex",f)));
-        files.AddRange(Files(Path.Combine(Home,".claude","projects"),"*.jsonl").Select(f=>("Claude Code",f)));
-        files.AddRange(Files(Path.Combine(Home,".gemini","tmp"),"session-*.json").Where(f=>f.Directory!.Name=="chats").Select(f=>("Gemini CLI",f)));
+            files.AddRange(Files(Path.Combine(home,".codex",d),"rollout-*.jsonl*").Where(f=>f.Name.EndsWith(".jsonl")||f.Name.EndsWith(".jsonl.zst")).Select(f=>("Codex",f)));
+        files.AddRange(Files(Path.Combine(home,".claude","projects"),"*.jsonl").Select(f=>("Claude Code",f)));
+        files.AddRange(Files(Path.Combine(home,".gemini","tmp"),"session-*.json").Where(f=>f.Directory!.Name=="chats").Select(f=>("Gemini CLI",f)));
         int ag=0;
         foreach(string d in new[]{"antigravity","antigravity-cli"}){
-            var dir=Path.Combine(Home,".gemini",d,"conversations");
-            var brain=Path.Combine(Home,".gemini",d,"brain");
+            var dir=Path.Combine(home,".gemini",d,"conversations");
+            var brain=Path.Combine(home,".gemini",d,"brain");
             foreach(var f in Files(brain,"transcript*.jsonl").Where(x=>x.Directory?.Name=="logs" && x.Directory.Parent?.Name==".system_generated" &&
                     (x.Name=="transcript.jsonl" || (x.Name=="transcript_full.jsonl" && !File.Exists(Path.Combine(x.DirectoryName!,"transcript.jsonl"))))))
                 files.Add(("Antigravity",f));
             ag+=Files(dir,"*.db").Count()+Files(dir,"*.pb").Count();
             files.AddRange(Files(dir,"*.json*").Where(f=>f.Extension is ".json" or ".jsonl").Select(f=>("Antigravity",f)));
         }
-        var imports=Path.Combine(Folder,"Antigravity");
+        var imports=Path.Combine(folder,"Antigravity");
         Directory.CreateDirectory(imports);
         files.AddRange(Files(imports,"*.json*").Where(f=>f.Extension is ".json" or ".jsonl").Select(f=>("Antigravity",f)));
         int failed=0,i=0; bool changed=false;
@@ -80,18 +85,23 @@ internal static class LocalTokenStats
                     if(agent=="Codex")ReadCodex(file,s,session);
                     else ReadOther(file,s,agent,session);
                     s.Size=len;s.Write=stamp;
-                    s.Items=s.Items.GroupBy(r=>(r.Session,r.Model,r.Hour)).Select(g=>new Usage(agent,g.Key.Session,g.Key.Model,g.Key.Hour,g.Sum(r=>r.Input),g.Sum(r=>r.Cache),g.Sum(r=>r.Output))).ToList();
+                    Aggregate(s);
                 }
                 next[key]=s;
                 failed+=s.Errors;
             }catch{failed++;}
         }
+        ScanAgents(home,old,next,status,ref changed,ref failed);
+        ScanDsh(home,old,next,status,ref changed,ref failed);
         if(changed||old.Count!=next.Count){
             try{File.WriteAllBytes(path+".new",JsonSerializer.SerializeToUtf8Bytes(next,Options));File.Move(path+".new",path,true);}catch{failed++;}
         }
         return new(next.Values.SelectMany(s=>s.Items).ToArray(),failed,next.Count,ag);
         }
     }
+    static void Aggregate(State state)=>state.Items=state.Items.GroupBy(r=>(r.Agent,r.Session,r.Model,r.Hour))
+        .Select(g=>new Usage(g.Key.Agent,g.Key.Session,g.Key.Model,g.Key.Hour,
+            g.Sum(r=>r.Input),g.Sum(r=>r.Cache),g.Sum(r=>r.Output))).ToList();
     // Ignore text and media payloads: retain at most the first 64 KiB of a candidate line.
     static void ReadCodex(FileInfo f,State s,string session)
     {

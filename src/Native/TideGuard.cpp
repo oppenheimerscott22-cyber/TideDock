@@ -2,6 +2,8 @@
 // Vanilla Explorer remains running. No plugin, injection or persistent auto-hide state.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <dwmapi.h>
+#pragma comment(lib,"dwmapi.lib")
 #include <tlhelp32.h>
 #include <string>
 #include <vector>
@@ -53,6 +55,35 @@ static void watchShell(DWORD owner){
         trayWatch=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,onShow,
                                  owner,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
     }
+}
+// A normal shutdown returns the two native frames in ShellLiquid.Dispose.
+// If the parent dies, remove only its own still-matching temporary mix.
+static BOOL CALLBACK restoreMix(HWND h,LPARAM owner){
+    constexpr auto background=L"TideDock.ShellBackdrop";
+    const auto lease=reinterpret_cast<ULONG_PTR>(GetPropW(h,background));
+    if(lease && (lease>>8)==static_cast<ULONG_PTR>(owner)){
+        const int prior=int(lease&255)-1;
+        int current=0;
+        if(prior>=0 && prior<=4 && SUCCEEDED(DwmGetWindowAttribute(h,38,&current,sizeof(current))) && current==1)
+            DwmSetWindowAttribute(h,38,&prior,sizeof(prior));
+        RemovePropW(h,background);
+    }
+    constexpr auto tag=L"TideDock.ShellLiquid";
+    const auto stamp=reinterpret_cast<ULONG_PTR>(GetPropW(h,tag));
+    if(!stamp || (stamp>>8)!=static_cast<ULONG_PTR>(owner))return TRUE;
+    wchar_t cls[96]={};
+    GetClassNameW(h,cls,96);
+    if(wcscmp(cls,L"CabinetWClass") && wcscmp(cls,L"ControlCenterWindow") && wcscmp(cls,L"ApplicationFrameWindow") &&
+       wcscmp(cls,L"Windows.UI.Core.CoreWindow") && wcscmp(cls,L"WinUIDesktopWin32WindowClass"))return TRUE;
+    BYTE alpha=0;DWORD mode=0;COLORREF key=0;
+    auto style=GetWindowLongPtrW(h,GWL_EXSTYLE);
+    if((style&WS_EX_LAYERED) && GetLayeredWindowAttributes(h,&key,&alpha,&mode) &&
+       mode==LWA_ALPHA && alpha==static_cast<BYTE>(stamp)){
+        SetLayeredWindowAttributes(h,0,255,LWA_ALPHA);
+        SetWindowLongPtrW(h,GWL_EXSTYLE,style&~WS_EX_LAYERED);
+    }
+    RemovePropW(h,tag);
+    return TRUE;
 }
 static void reveal(){
     watchShell(0);
@@ -117,5 +148,6 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
             }
         }
     }
+    EnumWindows(restoreMix,pid);
     reveal();CloseHandle(proc);return 0;
 }

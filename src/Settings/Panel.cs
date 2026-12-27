@@ -90,7 +90,9 @@ sealed partial class Panel : Window {
     readonly List<Button> islandButtons=new();
     Button? strip;
     int seq,zoom=20,delay=335;
-    bool syncing,closed;
+    bool syncing,closed,layoutReady;
+    string layoutStatus="";
+    Action? layoutView;
     string overview="";
     static TextBlock Text(string s,double pt)=>new(){Text=s,FontSize=pt,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
     static FontIcon Glyph(string code,int pt=17)=>new(){Glyph=code,FontSize=pt};
@@ -194,6 +196,8 @@ sealed partial class Panel : Window {
         if(m.GetProperty("acknowledged").GetInt32()<seq)return;
         nav.IsEnabled=true;
         if(m.TryGetProperty("update",out var release))update=release;
+        layoutReady=m.TryGetProperty("layoutReady",out var canLayout) && canLayout.GetBoolean();
+        layoutStatus=m.TryGetProperty("layoutStatus",out var lsText)?lsText.GetString()??"":"";
         if(m.TryGetProperty("showUpdates",out var open) && open.GetBoolean()){
             nav.SelectedItem=nav.FooterMenuItems[0];
             scroll.ChangeView(null,0,null,true);
@@ -228,6 +232,7 @@ sealed partial class Panel : Window {
         try{
             PaintCards();
             SyncUpdates();
+            layoutView?.Invoke();
             if(fontPicker!=null)fontPicker.SelectedIndex=capsuleFont;
             if(islandInfo!=null)islandInfo.Text="Tide Island    /    "+islandState;
             if(toastInfo!=null)toastInfo.Text=ready?toastState:"智能岛未连接";
@@ -303,6 +308,27 @@ sealed partial class Panel : Window {
             info.Margin=new Thickness(36,0,0,1);info.Foreground=Resource("AccentTextFillColorPrimaryBrush");
             origins[name]=info;
             Card(icon,title??name,desc,t,info);
+        }else if(name=="音乐与视频联动"){
+            var library=new StackPanel{Spacing=5,Margin=new Thickness(36,1,0,0)};
+            var show=new Button{Content="本地喜欢",MinWidth=103,HorizontalAlignment=HorizontalAlignment.Left};
+            var songs=new ListView{MaxHeight=216,SelectionMode=ListViewSelectionMode.None,Visibility=Visibility.Collapsed};
+            int generation=0;
+            show.Click+=async (_,_)=>{
+                int ticket=++generation;
+                if(songs.Visibility==Visibility.Visible){
+                    show.Content="本地喜欢";songs.Visibility=Visibility.Collapsed;songs.ItemsSource=null;return;
+                }
+                show.Content="收起本地喜欢";songs.Visibility=Visibility.Visible;
+                string[] entries;
+                try{
+                    entries=await Task.Run(()=>TideMusic.LocalHearts.Library.Read()
+                        .Select(x=>x.Title+"  —  "+x.Artist+"      ·      "+x.Player).ToArray());
+                    if(entries.Length==0)entries=["还没有本地喜欢的歌曲。此列表不包含播放器账号内的收藏。"];
+                }catch{entries=["暂时无法读取本地喜欢列表。原文件已保留。"];}
+                if(!closed && generation==ticket)songs.ItemsSource=entries;
+            };
+            library.Children.Add(show);library.Children.Add(songs);
+            Card(icon,name,desc,t,library);
         }else if(name=="桌面歌词"){
             var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new Thickness(36,1,0,0)};
             foreach(var pair in new[]{("预览水滴动效","previewLyrics"),("关联 LRC","chooseLyrics")}){
@@ -386,6 +412,7 @@ sealed partial class Panel : Window {
     }
     void Build(int i){
         updateView=null;
+        layoutView=null;
         glassCards.Clear();paintedClassic=null;
         rows=null;manager=null;
         islandInfo=null;toastInfo=null;lyricInfo=null;fontPicker=null;islandButtons.Clear();
@@ -421,6 +448,8 @@ sealed partial class Panel : Window {
             break;
         case 2:
             Option("\uE7F4","副屏自适应","启用时按屏幕分配运行窗口，关闭时各屏展示相同的窗口列表。");
+            Option("\uE81E","多屏布局记忆","为每种屏幕组合分别记住桌面图标位置、每块屏幕的应用坞顺序。首次连接不移动图标。");
+            LayoutControls();
             Option("\uE71B","应用状态联动","在图标上显示播放、消息和任务活动提示。");
             Option("\uE945","本地智能体状态读取","读取本机 Codex、Claude Code、WorkBuddy 会话日志及可用的 Antigravity 标签，判断任务是否活跃。");
             break;
@@ -430,18 +459,19 @@ sealed partial class Panel : Window {
             Option("\uE790","全局应用毛玻璃","同时处理前后台兼容窗口。右键坞中图标可单独排除，文档正文和自绘的不透明内容保持原样。");
             Option("\uE91B","底栏液态玻璃","开：液态玻璃。关：经典毛玻璃。直接切换内置面板和兼容背景，保留底栏与顶部岛原有材质。");
             Exclusions();
-            Option("\uE8EF","弹出与收拢动效","最小化时向图标收拢，还原时平滑弹出。跟随系统动画开关。");
+            Option("\uE8EF","弹出与收拢动效","浮窗打开时轻轻上浮，应用最小化时收向图标。跟随系统动画开关。");
             break;
         case 4:
             Card("\uE8B7","文件","坞中左键打开文件面板，Shift + 单击切换原生窗口。",ActionButton("打开","files"));
             Card("\uE80F","开始","搜索应用、打开最近使用的程序。",ActionButton("打开","start"));
             Card("\uE7E7","通知与日历面板","媒体、日历和快捷设置，Win + N 查看原生通知。",ActionButton("打开","notifications"));
-            Card("\uE713","Windows 原生设置","直接打开系统设置首页。点击坞中的电池可直达电源和电池。",ActionButton("打开","system"));
+            Card("\uE713","Windows 原生设置","点击坞中的网络、音量或电池打开快速设置，再点卡片中的齿轮进入系统设置。",ActionButton("打开","system"));
             Option("\uECA5","双击桌面空白处","双击空白处隐藏或显示图标，双击文件仍由系统打开。");
-            Option("\uE8B7","资源管理器","原生亚克力，仅处理文件夹窗口，不改打开和另存为对话框。");
+            Option("\uE8B7","资源管理器","窗口化文件夹跟随底栏玻璃，弹出快速设置时保持原材质。此项不处理打开和另存为对话框。");
             Option("\uE80F","开始与搜索","在原生开始和搜索的可透区域绘制背景，保留系统控件。");
-            Option("\uE7E7","通知与日历","通知、日历、媒体分区绘制，保留面板间隙。");
-            Option("\uE713","Windows 设置","只请求系统自带的亚克力背景，不覆盖窗口。关闭后沿用 Windows 默认材质。");
+            Option("\uE7E7","通知与日历","调整原生通知与日历的背景。");
+            Option("\uE713","潮汐快速设置","底栏液态玻璃开启时，网络、音量和电池使用潮汐面板。关闭此项恢复系统面板。Win + A 始终打开 Windows 原版。");
+            Option("\uE713","Windows 设置","液态玻璃开启时，窗口后方使用底栏同款模糊，文字和控件保留高对比度。关闭此项恢复系统默认。");
             break;
         case 6:
             Option("\uE7F4","顶部智能岛","沿用原有玻璃与液态分裂动效。");
@@ -465,9 +495,9 @@ sealed partial class Panel : Window {
                 var b=ActionButton(pair.Item1,pair.Item2);demos.Children.Add(b);islandButtons.Add(b);
             }
             Card("\uE7E7","动态气泡","消息越密集，轮播越快。悬停暂停，右键收起。",toastInfo,demos);
-            Option("\uE8D6","音乐与视频联动","播放时分出音乐胶囊，左键展开控制，右键暂停或继续。中键点击主岛可再次呼出。");
+            Option("\uE8D6","音乐与视频联动","悬停音乐胶囊或歌词，展开切歌、播放和喜欢。播放器未提供喜欢时，仅保存在本机。中键点击主岛可再次呼出。");
             Option("\uE8D2","桌面歌词","接管网易云或 QQ 音乐的桌面歌词，仅在本机识别。关掉此处开关即恢复原歌词。");
-            Option("\uE93C","顶边黑胶唱片","只露出下半圆，横向跟随胶囊。播放时旋转，暂停时碎裂，结束会话后消散。单击播放或暂停，悬停查看控制。");
+            Option("\uE93C","顶边黑胶唱片","沿顶边露出下半圆。播放时合拢旋转，暂停时碎裂，结束会话后消散。单击播放或暂停，右键展开歌词控制。");
             Option("\uE715","Windows 通知气泡","显示系统通知的应用名与正文，仅在本机临时展示。点击查看通知中心，不影响原横幅。");
             Option("\uE7F4","应用闪烁提醒","任务栏闪烁时显示应用名。点击返回对应窗口，重复闪烁自动合并。");
             Option("\uE896","任务进度气泡","提醒坞检测到的复制、下载进度及 Codex 任务完成。不会把进度消失视为完成。");

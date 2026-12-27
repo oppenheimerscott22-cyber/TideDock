@@ -98,7 +98,7 @@ public sealed partial class DesktopPanel {
         Info("系统通知","按 Win + N 查看 Windows 消息。","\uE7E7");
         if(visited.Count>0)Info("本次打开的应用",visited[0].Name,"\uE8A7");
         Put(top,Btn(Txt("清除",12),"清除本页消息",()=>{messages.Children.Clear();Put(messages,Pad(Txt("没有新消息",13,Soft),20,14,0,0));},52,28,Card),2);
-        Put(alerts,Pad(Btn(Label("\uE7E7","打开 Windows 通知中心"),"系统通知中心",()=>{Hide();openNotifications();},0,34),12,0,12,8),0,2);
+        Put(alerts,Pad(Btn(Label("\uE7E7","打开 Windows 通知中心"),"系统通知中心",()=>{Dismiss();openNotifications();},0,34),12,0,12,8),0,2);
         var cal=Box("*","72 46 31 * 48");Put(right,Pane(cal,book.Glass("Notifications","Grid#CalendarCenterGrid")),0,2);
         var line=Put(cal,Pad(Box("a *"),20,0,22,0));clock=Put(line,Txt(DateTime.Now.ToString("HH:mm"),30,Ink,true));
         var today=Put(line,Txt(DateTime.Today.ToString("M月d日 dddd",new System.Globalization.CultureInfo("zh-CN")),13,Soft),1);

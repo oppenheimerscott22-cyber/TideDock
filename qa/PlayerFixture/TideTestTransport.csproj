@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <Product>Tide Desktop test transport (no audio or account)</Product>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NuGetAudit>false</NuGetAudit>
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+</Project>

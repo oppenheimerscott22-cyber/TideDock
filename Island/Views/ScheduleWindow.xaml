@@ -5,18 +5,8 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="日程与备忘">
     <Grid x:Name="Root" Background="Transparent">
-        <Border x:Name="Card" CornerRadius="20" Background="#B8FFFFFF"
+        <Border x:Name="Card" CornerRadius="20" Background="Transparent"
                 BorderThickness="1" Padding="18,14,18,12">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#66FFFFFF" Offset="0"/>
-                    <GradientStop Color="#22FFFFFF" Offset="0.5"/>
-                    <GradientStop Color="#2696B8D8" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.BorderBrush>
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="34" ShadowDepth="0" Opacity="0.28"/>
-            </Border.Effect>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -36,7 +26,7 @@
                 </Grid>
 
                 <!-- 新增行 -->
-                <Border Grid.Row="1" Background="#26FFFFFF" CornerRadius="12" Padding="10,8"
+                <Border Grid.Row="1" Background="{DynamicResource PaneFill}" CornerRadius="12" Padding="10,8"
                         Margin="0,8,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -45,10 +35,10 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="InpDate" FontSize="12" Padding="6,4"
-                                 Background="#30FFFFFF" Foreground="{DynamicResource InkText}"
+                                 Background="{DynamicResource FieldFill}" Foreground="{DynamicResource InkText}"
                                  CaretBrush="{DynamicResource InkText}"/>
                         <TextBox x:Name="InpTitle" Grid.Column="1" FontSize="12" Padding="6,4"
-                                 Margin="6,0,0,0" Background="#30FFFFFF"
+                                 Margin="6,0,0,0" Background="{DynamicResource FieldFill}"
                                  Foreground="{DynamicResource InkText}"
                                  CaretBrush="{DynamicResource InkText}"/>
                         <Button Grid.Column="2" Style="{StaticResource MacButtonStyle}"

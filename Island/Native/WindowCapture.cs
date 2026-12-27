@@ -63,7 +63,16 @@ public static class WindowCapture
 	[DllImport("gdi32.dll")]
 	private static extern int GetDIBits(nint hdc, nint hbmp, uint start, int cLines, byte[] lpvBits, ref BITMAPINFOHEADER lpbmi, int usage);
 
-	public static (byte[] data, int w, int h)? Capture(nint hwnd)
+	public static (byte[] data, int w, int h)? Capture(nint hwnd)=>CaptureCore(hwnd,null,false);
+
+	internal static (byte[] data, int w, int h)? LyricFrame(nint hwnd,byte[]? scratch)=>CaptureCore(hwnd,scratch,true);
+
+	// Bottom-up BGRX, just the player's footer. Never return the playlist,
+	// account area or desktop to the transport recognizer.
+	internal static (byte[] data, int w, int h)? TransportStrip(nint hwnd,int rows)=>
+		rows is >0 and <=320?CaptureCore(hwnd,null,false,rows):null;
+
+	static (byte[] data, int w, int h)? CaptureCore(nint hwnd,byte[]? scratch,bool lyric,int footer=0)
 	{
 		try
 		{
@@ -73,10 +82,11 @@ public static class WindowCapture
 			}
 			int num = lpRect.Right - lpRect.Left;
 			int num2 = lpRect.Bottom - lpRect.Top;
-			if (num < 60 || num2 < 60)
+			if (num < 60 || num2 < (lyric?35:60) || (lyric && (num>7680 || num2>560)))
 			{
 				return null;
 			}
+			if(footer>0 && (num>8192 || num2>8192 || num2<2*footer || (long)num*num2>36000000))return null;
 			nint windowDC = GetWindowDC(hwnd);
 			if (windowDC == 0)
 			{
@@ -92,18 +102,20 @@ public static class WindowCapture
 				{
 					biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
 					biWidth = num,
-					biHeight = -num2,
+					biHeight = footer>0?num2:-num2,
 					biPlanes = 1,
 					biBitCount = 32,
 					biCompression = 0u
 				};
-				byte[] array = new byte[num * num2 * 4];
-				int dIBits = GetDIBits(num3, num4, 0u, num2, array, ref lpbmi, 0);
-				if (!flag || dIBits == 0)
+				int rows=footer>0?footer:num2;
+				int bytes=checked(num * rows * 4);
+				byte[] array = scratch?.Length==bytes?scratch:new byte[bytes];
+				int dIBits = GetDIBits(num3, num4, 0u, rows, array, ref lpbmi, 0);
+				if (!flag || dIBits == 0 || ((lyric || footer>0) && dIBits!=rows))
 				{
 					return null;
 				}
-				return (array, num, num2);
+				return (array, num, rows);
 			}
 			finally
 			{

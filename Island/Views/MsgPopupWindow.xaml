@@ -1,30 +1,42 @@
 <Window x:Class="AI_Island.Views.MsgPopupWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:AI_Island.Views"
  Width="396" Height="124" Title="潮汐 · 动态提醒" WindowStyle="None" ResizeMode="NoResize"
  AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False"
  Topmost="True" UseLayoutRounding="True" SnapsToDevicePixels="True"
  FontFamily="Microsoft YaHei UI, Segoe UI Emoji" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
   <Style TargetType="TextBlock">
+   <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
    <Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Foreground" Value="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Window}}"/>
+  </Style>
+  <Style x:Key="AlertGlyph" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+   <Setter Property="Foreground" Value="#FF9F3300"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Foreground.Color,RelativeSource={RelativeSource AncestorType=Window}}" Value="White">
+     <Setter Property="Foreground" Value="#FFFFA486"/>
+    </DataTrigger>
+   </Style.Triggers>
   </Style>
   <Style TargetType="Button">
+   <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Foreground" Value="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Window}}"/>
    <Setter Property="FontSize" Value="14"/>
    <Setter Property="Width" Value="30"/><Setter Property="Height" Value="30"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="bg" Background="#01000000" CornerRadius="15">
+      <Grid x:Name="bg" Background="Transparent">
+       <Border x:Name="Light" CornerRadius="15" Background="{TemplateBinding Foreground}" Opacity="0"/>
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </Border>
+      </Grid>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="{DynamicResource Wash}"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Light" Property="Opacity" Value=".12"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="bg" Property="Opacity" Value=".60"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bg" Property="Opacity" Value=".36"/></Trigger>
       </ControlTemplate.Triggers>
@@ -32,58 +44,79 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <ControlTemplate x:Key="GlassTip" TargetType="ToolTip">
+   <Grid Margin="7">
+    <Border CornerRadius="15" Background="{TemplateBinding Background}" IsHitTestVisible="False"
+            BorderThickness="1,1,1,0" BorderBrush="{TemplateBinding BorderBrush}">
+     <Border.Effect><DropShadowEffect BlurRadius="9" ShadowDepth="2" Direction="270" Opacity=".24"/></Border.Effect>
+    </Border>
+    <TextBlock x:Name="TipText" Margin="14,9,14,8" Style="{x:Null}" TextOptions.TextHintingMode="Fixed"
+               Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}"
+               FontFamily="{TemplateBinding FontFamily}" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"
+               MaxWidth="360" Foreground="{TemplateBinding Foreground}"/>
+   </Grid>
+  </ControlTemplate>
  </Window.Resources>
  <Grid>
-  <Ellipse x:Name="Drop" Width="14" Height="14" Fill="{DynamicResource Face}" IsHitTestVisible="False" Opacity="0" VerticalAlignment="Top"/>
-  <Border x:Name="Card" Margin="12,14" CornerRadius="29" BorderThickness="1" Background="{DynamicResource Face}"
+  <Border x:Name="Card" Margin="12,14" CornerRadius="29" Background="Transparent"
           MouseLeftButtonUp="Card_Click" MouseRightButtonUp="Dismiss_Click">
-   <Border.BorderBrush>
-    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-     <GradientStop Color="#88FFFFFF" Offset="0"/><GradientStop Color="#25BDD0E3" Offset=".55"/><GradientStop Color="#40667991" Offset="1"/>
-    </LinearGradientBrush>
-   </Border.BorderBrush>
-   <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity=".24"/></Border.Effect>
    <Border.RenderTransform>
-    <TransformGroup><ScaleTransform x:Name="Scale"/><TranslateTransform x:Name="Slide"/></TransformGroup>
+    <TransformGroup><ScaleTransform x:Name="Scale"/><RotateTransform x:Name="Lean"/><TranslateTransform x:Name="Slide"/></TransformGroup>
    </Border.RenderTransform>
-   <Grid x:Name="Details" Margin="16,9,10,9">
+   <Grid>
+   <!-- This layer contains only the material: detail tips can
+        sample it without ever mirroring text, icons or album art. -->
+   <Grid IsHitTestVisible="False">
+    <Grid.Effect><DropShadowEffect BlurRadius="9" ShadowDepth="2" Direction="270" Opacity=".24"/></Grid.Effect>
+    <Grid x:Name="Glass">
+     <Grid.Clip><RectangleGeometry x:Name="GlassClip" Rect="0,0,372,96" RadiusX="29" RadiusY="29"/></Grid.Clip>
+     <Image x:Name="Backdrop" Stretch="UniformToFill" SnapsToDevicePixels="True"/>
+     <Grid x:Name="Sheen"/>
+     <Rectangle x:Name="ReadVeil" Fill="#58FFFFFF"/>
+    </Grid>
+    <Border x:Name="Rim" CornerRadius="29"/>
+   </Grid>
+   <Grid x:Name="Details" Margin="17,10,11,10">
     <Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border Width="46" Height="46" HorizontalAlignment="Left" CornerRadius="15" Background="{DynamicResource Wash}">
-     <Grid>
+    <Grid Width="46" Height="46" HorizontalAlignment="Left">
+      <Border CornerRadius="15" Background="{Binding Foreground,ElementName=TxtBody}" Opacity=".10"/>
       <TextBlock x:Name="Symbol" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center"/>
       <Border CornerRadius="14"><Border.Background><ImageBrush x:Name="Cover" Stretch="UniformToFill"/></Border.Background></Border>
-     </Grid>
-    </Border>
+    </Grid>
     <Grid Grid.Column="1" Margin="11,0,0,0">
      <Grid.RowDefinitions><RowDefinition Height="27"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="TxtTitle" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Sub}" Margin="0,0,6,0"/>
-      <TextBlock x:Name="TxtTime" Grid.Column="1" FontSize="11" FontFamily="Segoe UI" Foreground="{DynamicResource Sub}"/>
-      <Button Grid.Column="2" FontSize="11" Content="&#xE711;" ToolTip="收起" AutomationProperties.Name="收起" Click="Dismiss_Click"/>
+      <TextBlock x:Name="TxtTitle" FontSize="12" FontWeight="SemiBold" Opacity=".94" Margin="0,0,6,0"/>
+      <TextBlock x:Name="TxtTime" Grid.Column="1" FontSize="11" FontFamily="Segoe UI" Opacity=".86"/>
+      <Button x:Name="Dismiss" Grid.Column="2" FontSize="11" Content="&#xE711;" AutomationProperties.Name="收起" Click="Dismiss_Click"/>
      </Grid>
      <TextBlock Grid.Row="1" x:Name="TxtBody" Margin="0,0,9,2" FontSize="14" FontWeight="Medium" TextWrapping="Wrap" LineHeight="20" MaxHeight="40"/>
      <Grid Grid.Row="1" x:Name="NowPlaying" Visibility="Collapsed">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <StackPanel VerticalAlignment="Center" Margin="0,0,5,2">
        <TextBlock x:Name="Track" FontSize="15" FontWeight="SemiBold"/>
-       <TextBlock x:Name="Artist" FontSize="12" Foreground="{DynamicResource Sub}"/>
+       <TextBlock x:Name="Artist" FontSize="12" Opacity=".88"/>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,3,0">
-       <Button x:Name="Prev" Content="&#xE892;" ToolTip="上一首" AutomationProperties.Name="上一首" Click="Control_Click"/>
-       <Border CornerRadius="17" Width="34" Height="34" Background="{DynamicResource Wash}">
+       <Button x:Name="Prev" Content="&#xE892;" AutomationProperties.Name="上一首" Click="Control_Click"/>
+       <Grid Width="34" Height="34">
+        <Border CornerRadius="17" Background="{Binding Foreground,ElementName=Play}" Opacity=".10"/>
         <Button x:Name="Play" FontSize="16" AutomationProperties.Name="播放或暂停" Click="Control_Click"/>
-       </Border>
-       <Button x:Name="Next" Content="&#xE893;" ToolTip="下一首" AutomationProperties.Name="下一首" Click="Control_Click"/>
+       </Grid>
+       <Button x:Name="Next" Content="&#xE893;" AutomationProperties.Name="下一首" Click="Control_Click"/>
       </StackPanel>
      </Grid>
     </Grid>
-    <Border Grid.ColumnSpan="2" x:Name="Rail" VerticalAlignment="Bottom" Height="3" Margin="14,0,16,-2" CornerRadius="2" Background="{DynamicResource Wash}" Visibility="Collapsed">
-     <Border Background="{DynamicResource Accent}" CornerRadius="2" RenderTransformOrigin="0,0.5">
+    <Grid Grid.ColumnSpan="2" x:Name="Rail" VerticalAlignment="Bottom" Height="3" Margin="14,0,16,-2" Visibility="Collapsed">
+     <Border Background="{Binding Foreground,ElementName=TxtBody}" CornerRadius="2" Opacity=".16"/>
+     <Border Background="{Binding Foreground,ElementName=TxtBody}" CornerRadius="2" RenderTransformOrigin="0,0.5">
       <Border.RenderTransform><ScaleTransform x:Name="ProgressScale"/></Border.RenderTransform>
      </Border>
-    </Border>
+    </Grid>
+   </Grid>
    </Grid>
   </Border>
+  <local:LyricFilament x:Name="Wire" IsHitTestVisible="False"/>
  </Grid>
 </Window>

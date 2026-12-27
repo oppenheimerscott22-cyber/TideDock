@@ -2,21 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Width="368" Height="580" PreviewKeyDown="Window_PreviewKeyDown"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowActivated="False" ShowInTaskbar="False" Topmost="True" Title="AI 岛">
     <Grid x:Name="Root" Background="Transparent">
-        <Border x:Name="Card" CornerRadius="22" Background="#B8FFFFFF"
+        <Border x:Name="Card" CornerRadius="22" Background="Transparent"
                 BorderThickness="1" Padding="0" SnapsToDevicePixels="True">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#66FFFFFF" Offset="0"/>
-                    <GradientStop Color="#22FFFFFF" Offset="0.5"/>
-                    <GradientStop Color="#2696B8D8" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.BorderBrush>
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="34" ShadowDepth="0" Opacity="0.28"/>
-            </Border.Effect>
+            <Border.Clip><RectangleGeometry Rect="0,0,368,580" RadiusX="22" RadiusY="22"/></Border.Clip>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <!-- Right rail lives in the glass gutter, never inside the padded content. -->
                 <ScrollViewer.Template>
@@ -89,7 +81,7 @@
                 </Grid>
 
                 <!-- 天气 -->
-                <Border x:Name="WeatherCard" Margin="0,10,0,0" CornerRadius="14" Background="#38FFFFFF"
+                <Border x:Name="WeatherCard" Margin="0,10,0,0" CornerRadius="14" Background="{DynamicResource PaneFill}"
                         Padding="12,9" BorderThickness="1" BorderBrush="#38FFFFFF">
                     <StackPanel>
                         <DockPanel>
@@ -109,7 +101,7 @@
                         <TextBlock x:Name="TxtWeatherSource" FontSize="11.5" Margin="0,3,0,0"
                                    TextWrapping="Wrap" Foreground="{DynamicResource InkDim}"/>
                         <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="更多天气 ›" FontSize="12" Foreground="#0069CA" Cursor="Hand"
+                            <TextBlock Text="更多天气 ›" FontSize="12" Foreground="{DynamicResource InkAccent}" Cursor="Hand"
                                        DockPanel.Dock="Right" VerticalAlignment="Center" MouseLeftButtonUp="EdgeWeather_Click"/>
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="BtnLocate" Content="切换地区 ›" Style="{StaticResource MacButtonStyle}"
@@ -121,7 +113,7 @@
                     </StackPanel>
                 </Border>
                 <Border x:Name="LocateRow" Margin="0,10,0,0" Visibility="Collapsed" CornerRadius="14"
-                        Padding="13,12" Background="#38FFFFFF">
+                        Padding="13,12" Background="{DynamicResource PaneFill}">
                     <StackPanel>
                         <TextBlock Text="天气地区" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource InkText}"/>
                         <Grid Margin="0,9,0,0">
@@ -145,7 +137,7 @@
                                     Style="{StaticResource MacButtonStyle}" Padding="11,4" Margin="6,0,0,0"
                                     FontSize="13" Click="Search_Click"/>
                             <TextBox x:Name="InpCity" MaxLength="80" FontSize="13" Padding="7,5"
-                                     Background="#58FFFFFF" Foreground="{DynamicResource InkText}"
+                                     Background="{DynamicResource FieldFill}" Foreground="{DynamicResource InkText}"
                                      BorderBrush="#75A4D9FF" CaretBrush="{DynamicResource InkText}"
                                      AutomationProperties.Name="城市、区县或纬度和经度"
                                      TextChanged="InpCity_TextChanged" KeyDown="InpCity_KeyDown"/>
@@ -153,7 +145,7 @@
                         <TextBlock x:Name="TxtSearchHint" Margin="0,6,0,6" TextWrapping="Wrap"
                                    FontSize="11.5" Foreground="{DynamicResource InkDim}"/>
                         <ListBox x:Name="LocationResults" Height="114" FontSize="12.5" Padding="3"
-                                 Background="#22FFFFFF" BorderThickness="0" Foreground="{DynamicResource InkText}"
+                                 Background="{DynamicResource PaneFill}" BorderThickness="0" Foreground="{DynamicResource InkText}"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  SelectionChanged="LocationResults_SelectionChanged" KeyDown="LocationResults_KeyDown"
                                  AutomationProperties.Name="地区搜索结果">
@@ -176,7 +168,7 @@
 
                 <StackPanel x:Name="MainContent">
                 <!-- DeepSeek 账本 -->
-                <Border x:Name="DeepLedger" Margin="0,10,0,0" CornerRadius="14" Background="#30FFFFFF"
+                <Border x:Name="DeepLedger" Margin="0,10,0,0" CornerRadius="14" Background="{DynamicResource PaneFill}"
                         Padding="14,10" BorderThickness="1" BorderBrush="#30FFFFFF">
                     <Grid>
                         <StackPanel>
@@ -188,14 +180,14 @@
                                        Foreground="{DynamicResource InkDim}"/>
                         </StackPanel>
                         <TextBlock Text="⚡ 快速充值 ›" FontSize="13"
-                                   Foreground="#0071E3" Cursor="Hand"
+                                   Foreground="{DynamicResource InkAccent}" Cursor="Hand"
                                    HorizontalAlignment="Right" VerticalAlignment="Top"
                                    MouseLeftButtonUp="BtnRecharge_Click"/>
                     </Grid>
                 </Border>
 
                 <!-- 千问（阿里云）账本 -->
-                <Border x:Name="CloudLedger" Margin="0,10,0,0" CornerRadius="14" Background="#30FFFFFF"
+                <Border x:Name="CloudLedger" Margin="0,10,0,0" CornerRadius="14" Background="{DynamicResource PaneFill}"
                         Padding="14,10" BorderThickness="1" BorderBrush="#30FFFFFF">
                     <StackPanel>
                         <TextBlock Text="千问（阿里云）账本 · 本机每一笔" FontSize="12"
@@ -248,7 +240,7 @@
                 <!-- 日程头 -->
                 <Grid Margin="0,12,0,0">
                     <TextBlock Text="今天" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource InkText}"/>
-                    <TextBlock Text="查看更多日程 ›" FontSize="13" Foreground="#0071E3"
+                    <TextBlock Text="查看更多日程 ›" FontSize="13" Foreground="{DynamicResource InkAccent}"
                                HorizontalAlignment="Right" Cursor="Hand"
                                MouseLeftButtonUp="ScheduleMore_Click"/>
                 </Grid>
@@ -263,7 +255,7 @@
                     <TextBlock x:Name="TxtStatus" Text="运行中" FontSize="13"
                                Foreground="{DynamicResource InkFaint}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="RestoreWxLink" Text="打开微信 ›" FontSize="13"
-                               Foreground="#0071E3" Margin="14,0,0,0" Cursor="Hand"
+                               Foreground="{DynamicResource InkAccent}" Margin="14,0,0,0" Cursor="Hand"
                                MouseEnter="RefreshWxAction"
                                MouseLeftButtonUp="RestoreWx_Click"/>
                     <Button x:Name="CloseWxLink" Content="关闭窗口" FontSize="13" Padding="4,1"

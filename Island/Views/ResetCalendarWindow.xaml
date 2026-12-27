@@ -4,17 +4,7 @@
         Width="504" Height="724" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" ResizeMode="NoResize" ShowInTaskbar="False"
         Topmost="True" Title="Codex 重置日历" PreviewKeyDown="Window_KeyDown">
-    <Border CornerRadius="22" Background="#B8FFFFFF" BorderThickness="1" Padding="18,14">
-        <Border.BorderBrush>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#66FFFFFF" Offset="0"/>
-                <GradientStop Color="#22FFFFFF" Offset="0.5"/>
-                <GradientStop Color="#2696B8D8" Offset="1"/>
-            </LinearGradientBrush>
-        </Border.BorderBrush>
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="34" ShadowDepth="0" Opacity="0.28"/>
-        </Border.Effect>
+    <Border CornerRadius="22" Background="Transparent" BorderThickness="1" Padding="18,14">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -47,7 +37,7 @@
             </DockPanel>
 
             <StackPanel Grid.Row="1" Margin="0,10,0,0">
-                <Border CornerRadius="12" Background="#30FFFFFF" Padding="11,6">
+                <Border CornerRadius="12" Background="{DynamicResource PaneFill}" Padding="11,6">
                     <TextBlock x:Name="Upcoming" Text="下一次重置 · 等待官方公告"
                                TextTrimming="CharacterEllipsis" FontSize="12"
                                Foreground="{DynamicResource InkText}"/>
@@ -69,7 +59,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border x:Name="Tile" CornerRadius="12" Margin="3,0" Padding="10,7"
-                                        BorderThickness="1" BorderBrush="#38FFFFFF" Background="#30FFFFFF">
+                                        BorderThickness="1" BorderBrush="#38FFFFFF" Background="{DynamicResource PaneFill}">
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>

@@ -51,11 +51,10 @@ try {
                     $t.GetMethod('ApplyTheme',$binding).Invoke($p,@($night))
                     if($Live){$p.UpdateLayout()}
                     $edge=$p.TryFindResource('GlassInk')
-                    if($liquid -and $null -ne $edge){throw 'Classic edge leaked into liquid'}
-                    if($n -eq 1 -and !$night){
-                        if($edge -or $p.TryFindResource('TitleInk')){throw 'Light Start retained a halo'}
-                    }elseif(!$liquid){
-                        if(!$edge){throw 'No local contrast'}
+                    if($n -eq 1){
+                        if($edge -or $p.TryFindResource('TitleInk')){throw 'Start retained a halo'}
+                    }else{
+                        if(!$edge -or ![object]::ReferenceEquals($p.TryFindResource('TitleInk'),$edge)){throw "No matching body and title contrast: $n liquid=$liquid"}
                         if($edge.GetType().Name -eq 'InkEdge' -and ($edge.Rim.R -eq 0) -ne $night){throw 'Wrong contrast polarity'}
                     }
                     foreach($layer in $layers){
@@ -64,8 +63,9 @@ try {
                         $alpha=$surface.Background.Color.A
                         if(!$liquid -and $alpha -ne 0){throw "Classic panel $n has an extra fill $alpha"}
                         if($liquid){
-                            $expected=if($night){133}else{162}
-                            if($alpha -ne $expected){throw "Liquid fill changed: $n"}
+                            if($alpha -ne 0){throw "Extra liquid veil: $n"}
+                            if(![object]::ReferenceEquals($surface.BorderBrush,[TideDock.Panels.CapsuleGlass]::Rim)){throw "Different liquid rim: $n"}
+                            if($Live -and $type.GetField('appliedTint',$binding).GetValue($layer) -ne [TideDock.Panels.CapsuleGlass]::TintArgb){throw "Different liquid tint: $n"}
                         }
                         if($n -in 1,2){
                             $spec=($type.GetFields($binding)|Where-Object Name -match 'spec').GetValue($layer)
@@ -96,6 +96,11 @@ try {
         if($Live){
             "Panel $n : $($layers.Count) live layers, classic and liquid, gap=$($root.Margin.Top)"
             $t.GetMethod('WatchPointer',$binding).Invoke($p,@())
+            if($p.IsDismissing){
+                # Offscreen tests may not receive CompositionTarget.Rendering.
+                Start-Sleep -Milliseconds 250
+                $t.GetMethod('WatchPointer',$binding).Invoke($p,@())
+            }
             if($p.IsVisible -or $t.GetField('leaveWatch',$binding).GetValue($p).IsEnabled){throw "Auto hide failed $n"}
             $p.Show();$p.UpdateLayout()
             $t.GetMethod('WatchPointer',$binding).Invoke($p,@())

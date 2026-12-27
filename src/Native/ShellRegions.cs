@@ -54,17 +54,20 @@ internal sealed class ShellRegions : IDisposable {
         });
     }
     readonly List<GlassPane> glass=[];
+    readonly ShellBackdrop backdrop=new();
+    internal bool Intact=>backdrop.Intact;
     HwndSource? overlay;
     static SolidColorBrush Brush(uint c)=>new(Color.FromArgb((byte)(c>>24),(byte)(c>>16),(byte)(c>>8),(byte)c));
     public bool Place(nint h,Rect[] parts,double scale,ShellAdapter.Surface profile,bool liquid=false){
         Dispose();
         if(h!=GetForegroundWindow() || parts.Length==0)return false;
         try{
+            if(liquid && !backdrop.Acquire(h))return false;
             foreach(Rect r in parts){
                 int l=(int)Math.Ceiling(r.Left),t=(int)Math.Ceiling(r.Top);
                 int width=(int)Math.Floor(r.Right)-l,height=(int)Math.Floor(r.Bottom)-t;
                 if(liquid||profile.Flag!=8){
-                    var pane=new GlassPane(profile.Blur,profile.Blur,false,liquid?0x14090909u:profile.Tint,true,liquid);
+                    var pane=new GlassPane(profile.Blur,profile.Blur,false,liquid?Panels.CapsuleGlass.TintArgb:profile.Tint,true,liquid);
                     glass.Add(pane);
                     if(!pane.Place(h,l,t,width,height,scale,profile.Radius*scale))throw new IOException();
                     continue;
@@ -100,5 +103,6 @@ internal sealed class ShellRegions : IDisposable {
     public void Dispose(){
         foreach(var pane in glass)pane.Dispose();
         glass.Clear();overlay?.Dispose();overlay=null;
+        backdrop.Dispose();
     }
 }

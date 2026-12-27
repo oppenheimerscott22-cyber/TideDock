@@ -94,15 +94,10 @@ public partial class ResetCalendarWindow : Window
         AccountResetService.Start();
         var window = new ResetCalendarWindow();
         _instance = window;
-        var area = SystemParameters.WorkArea;
-        window.Width = Math.Min(window.Width, area.Width);
-        window.Height = Math.Min(window.Height, area.Height);
+        GlassDrag.FitPage(window,504,724,anchor);
         if (window.Height < 670) window.Days.Height = Math.Max(132, window.Height - 486);
-        window.Left = Math.Clamp(anchor.Left + (anchor.Width - window.Width) / 2, area.Left, area.Right - window.Width);
-        window.Top = Math.Clamp(anchor.Top, area.Top, area.Bottom - window.Height);
         window.Show();
-        InkTheme.ExcludeSelfFromCapture(window);
-        InkTheme.Apply(window);
+        GlassDrag.FitPage(window,504,724,anchor);
     }
 
     private void Render()
@@ -343,7 +338,7 @@ public partial class ResetCalendarWindow : Window
             row.Children.Add(source);
             DayNotices.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)),
+                Background = InkTheme.Res(this, "PaneFill", Colors.Transparent),
                 CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 0, 6),
                 Padding = new Thickness(10, 7, 10, 7), Child = row
             });

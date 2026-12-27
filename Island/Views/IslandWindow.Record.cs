@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Threading;
 using AI_Island.Native;
 using AI_Island.Services;
 
@@ -41,7 +40,7 @@ public partial class IslandWindow {
         if(!IsVisible || _fsHidden || SystemUiTracker.IsFullscreen || !_recordEnabled){
             _rim?.Clear();return;
         }
-        if(!IsLoaded)return;
+        if(!IsLoaded || WaitingForEntrance)return;
         if(_recordSong==null){_rim?.Exit();return;}
         try{
             _rim??=new RecordRim(this);
@@ -52,15 +51,15 @@ public partial class IslandWindow {
     // One owned top strip. Local y=0 is the spindle. The upper half is clipped
     // in the visual tree so a monitor above the primary never receives it.
     sealed class RecordRim : Window {
-        const int HalfWidth=44,Radius=22;
+        const int HalfWidth=44,Radius=32;
         readonly IslandWindow host;
         readonly RecordFace face=new();
-        readonly DispatcherTimer hover=new(){Interval=TimeSpan.FromMilliseconds(190)};
         MediaCard? item;
         bool leaving;
         int lastX=int.MinValue,lastWidth;
         internal RecordRim(IslandWindow island){
             host=island;
+            IslandScreen.OwnSurface(this);
             Owner=island;Title="潮汐 · 顶边唱片";
             Width=HalfWidth*2;Height=HalfWidth;
             ResizeMode=ResizeMode.NoResize;WindowStyle=WindowStyle.None;
@@ -76,20 +75,13 @@ public partial class IslandWindow {
             strip.Children.Add(hit);
             Content=strip;
             SourceInitialized+=(_,_)=>((HwndSource)PresentationSource.FromVisual(this)).AddHook(Filter);
-            hover.Tick+=(_,_)=>{
-                hover.Stop();
-                if(hit.IsMouseOver && item!=null && !MsgPopupWindow.Showing && !PopupPageWindow.IsOpen)
-                    IslandMedia.Reveal();
-            };
-            hit.MouseEnter+=(_,_)=>{if(item!=null)hover.Start();};
-            hit.MouseLeave+=(_,_)=>hover.Stop();
             hit.MouseLeftButtonUp+=async (_,e)=>{
-                hover.Stop();e.Handled=true;
+                e.Handled=true;
                 if(item is {} song && (!song.Toggle || !await IslandMedia.Control(song,0)) && item==song)
-                    IslandMedia.Reveal();
+                    LyricConductor.OpenControls(true);
             };
-            hit.MouseRightButtonUp+=(_,e)=>{hover.Stop();e.Handled=true;if(item!=null)IslandMedia.Reveal();};
-            Closed+=(_,_)=>{hover.Stop();item=null;face.Reset();};
+            hit.MouseRightButtonUp+=(_,e)=>{e.Handled=true;if(item!=null)LyricConductor.OpenControls(true);};
+            Closed+=(_,_)=>{item=null;face.Reset();};
         }
         nint Filter(nint h,int msg,nint w,nint l,ref bool handled){
             if(msg==0x21){handled=true;return 3;} // MA_NOACTIVATE
@@ -106,16 +98,18 @@ public partial class IslandWindow {
             if(!IsVisible){Position();Show();lastX=int.MinValue;}
             Follow();
             face.Set(song);
+            if(IsVisible)SuiteLink.RecordStatus(song.Playing?"rotating":"broken");
         }
         internal void Exit(){
             if(!IsVisible || leaving)return;
-            hover.Stop();item=null;leaving=true;
+            item=null;leaving=true;
             face.Dissolve(()=>{if(leaving && item==null)Clear();});
         }
         internal void Clear(){
-            hover.Stop();item=null;leaving=false;
+            item=null;leaving=false;
             face.Reset();
             if(IsVisible)Hide();
+            SuiteLink.RecordStatus("off");
             lastX=int.MinValue;
         }
         internal void DisplayChanged(){face.RefreshRate();lastX=int.MinValue;Follow();}
@@ -127,17 +121,13 @@ public partial class IslandWindow {
         }
         void Position(){
             if(!Win32.GetWindowRect(new WindowInteropHelper(host).Handle,out var r))return;
-            var (work,dpi)=Win32.PrimaryWorkArea();
-            double scale=dpi/96d;
-            int Px(double dip)=>(int)Math.Round(scale*dip);
-            int center=Center(work.Left,work.Right,(r.Left+r.Right)/2,Px(host.Card.Width),Px(Radius),Px(8));
-            int x=center-Px(HalfWidth),width=Px(Width);
-            if(lastX==x && lastWidth==width)return;
-            var handle=new WindowInteropHelper(this).Handle;
-            if(handle==0){Left=x/scale;Top=0;return;}
-            if(Win32.SetWindowPos(handle,0,x,0,width,Px(Height),Win32.SWP_NOACTIVATE|Win32.SWP_NOZORDER)){
-                lastX=x;lastWidth=width;
-            }
+            var work=IslandScreen.Primary();
+            int center=Center(work.Left,work.Right,(r.Left+r.Right)/2,work.Pixels(host.Card.Width),work.Pixels(Radius),work.Pixels(8));
+            int x=center-work.Pixels(HalfWidth),width=work.Pixels(2*HalfWidth);
+            if(lastX==x && lastWidth==width && Width==HalfWidth*2 && Height==HalfWidth)return;
+            Width=HalfWidth*2;Height=HalfWidth;
+            work.Position(this,new Win32.RECT{Left=x,Top=work.Top,Right=x+width,Bottom=work.Top+work.Pixels(HalfWidth)});
+            lastX=x;lastWidth=width;
         }
     }
 }

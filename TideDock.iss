@@ -2,6 +2,9 @@
 #define ProductVersion Trim(FileRead(VersionFile))
 #expr FileClose(VersionFile)
 #define DockMutex "Local\TideDock.2026"
+#if !FileExists("app\TideLayout.dll")
+  #error Build the desktop layout helper before packaging.
+#endif
 #define Cache GetEnv("USERPROFILE") + "\.nuget\packages\"
 #if !FileExists("app\Island\AI-Island.exe") || !FileExists("app\Island\AI-Island.dll") || !FileExists("app\Island\System.Management.dll") || !FileExists("app\TideDock.Panels.dll") || !FileExists("app\Settings\TideDock.Settings.exe") || !FileExists("app\Settings\TideDock.Settings.pri") || !FileExists("app\Settings\App.xbf") || !FileExists("app\TideGuard.exe") || !FileExists("app\TideGlass.dll") || !FileExists("app\TideDock.exe") || !FileExists("app\coreclr.dll")
   #error Build native modules and publish the self-contained x64 application first.

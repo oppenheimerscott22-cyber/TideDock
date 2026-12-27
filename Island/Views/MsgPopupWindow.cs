@@ -3,10 +3,10 @@ using AI_Island.Services;
 using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace AI_Island.Views;
@@ -48,7 +48,25 @@ public partial class MsgPopupWindow : Window {
     Bubble item;
     long shownAt;
     int direction=1;
-    bool closing,dragged;
+    bool closing;
+    // Let a simultaneous lyric claim the upper mount before a notice is
+    // dequeued. Only a real pendant can extend the short coalescing window.
+    static DispatcherTimer? admission;
+    static long queuedAt;
+    static void Later(int ms){
+        // Post can first be called by an IM worker. Create the timer here,
+        // after dispatch to the same UI thread as the two pendants.
+        if(admission==null){
+            admission=new(DispatcherPriority.Background);
+            admission.Tick+=(_,_)=>{admission.Stop();Pump();};
+        }
+        admission.Stop();admission.Interval=TimeSpan.FromMilliseconds(ms);admission.Start();
+    }
+    internal static int WaitForLyrics(long elapsed,bool forming,bool probing){
+        if(elapsed<180)return (int)(180-elapsed);
+        if(forming)return 35;
+        return probing && elapsed<650?50:0;
+    }
     static bool Quiet=>App.ShuttingDown || locked || SystemUiTracker.IsFullscreen || island is not { IsVisible:true };
 
     internal static void Attach(IslandWindow host){
@@ -69,6 +87,7 @@ public partial class MsgPopupWindow : Window {
         });
     }
     internal static void StopAll(){
+        admission?.Stop();queuedAt=0;
         queue.Clear();
         if(current is {} win){current=null;win.closing=true;win.Close();}
     }
@@ -100,23 +119,29 @@ public partial class MsgPopupWindow : Window {
             if((queue.Count==0 && (notice.Kind!="progress" || notice.Progress==1)) || immediate)active.shownAt=Environment.TickCount64;
             active.Schedule();return;
         }
+        if(queue.Count==0)queuedAt=Environment.TickCount64;
         queue.Add(notice,immediate);
         if(current==null)Pump();
         else if(immediate)current.Retract();
         else current.Schedule();
     }
     internal static void Pump(){
-        if(current!=null || PopupPageWindow.IsOpen)return;
+        if(current!=null || PopupPageWindow.IsOpen || island?.WaitingForEntrance==true)return;
+        admission?.Stop();
         if(Quiet){queue.Clear();return;}
-        var next=queue.Next(Environment.TickCount64);
+        long now=Environment.TickCount64;
+        if(queue.Count>0){
+            int wait=WaitForLyrics(now-queuedAt,LyricConductor.Arriving,LyricConductor.Probing);
+            if(wait>0){Later(wait);return;}
+        }
+        var next=queue.Next(now);
         if(next==null){LyricConductor.Surfaces();return;}
         try{
             var win=new MsgPopupWindow(next);
             current=win;
-            LyricConductor.Surfaces();
             win.ArrangeAtIsland();
             win.Show();
-            if(next.Kind is "im" or "toast" or "balance" or "agent")InkTheme.ExcludeSelfFromCapture(win);
+            if(win.PrivateNotice)InkTheme.ExcludeSelfFromCapture(win);
             win.Animate();
         }catch(Exception ex){
             App.Log("bubble show "+ex.GetType().Name);
@@ -129,10 +154,18 @@ public partial class MsgPopupWindow : Window {
         item=notice;InitializeComponent();
         ShowActivated=false;
         Opacity=0;
-        if(island?.TryFindResource("CapsuleFace") is FontFamily face)FontFamily=face;
-        GlassDrag.Attach(this,()=>dragged=true);
+        if(island is {} host)IslandGlass.Link(host,this,Backdrop,Sheen,ReadVeil,Rim);
+        Glass.SizeChanged+=(_,e)=>GlassClip.Rect=new Rect(e.NewSize);
+        // Restrict the sample to the straight portion between the rounded ends.
+        detailSample=new VisualBrush(Glass){AutoLayoutContent=false,Stretch=Stretch.Fill,
+            ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Viewbox=new Rect(.12,0,.76,1)};
+        foreach(var button in new[]{Dismiss,Prev,Play,Next})
+            button.ToolTip=GlassTip(System.Windows.Automation.AutomationProperties.GetName(button));
+        GlassDrag.SnapText(this);
+        IslandScreen.OwnSurface(this);
+        SetupPendant();
         Bind(notice);
-        timer.Tick+=(_,_)=>{timer.Stop();if(!Card.IsMouseOver && !IsMouseCaptured)Retract();};
+        timer.Tick+=(_,_)=>{timer.Stop();if(!Card.IsMouseOver && !Card.IsMouseCaptured)Retract();};
         Card.MouseEnter+=(_,_)=>timer.Stop();
         Card.MouseLeave+=(_,_)=>{shownAt=Environment.TickCount64;Schedule();};
         LostMouseCapture+=(_,_)=>Schedule();
@@ -141,55 +174,55 @@ public partial class MsgPopupWindow : Window {
             src.AddHook(NoActivate);
             ArrangeAtIsland();
         };
-        if(island!=null){island.LocationChanged+=Follow;island.SizeChanged+=Follow;}
+        DpiChanged+=(_,_)=>Dispatcher.InvokeAsync(()=>Follow(null,EventArgs.Empty),DispatcherPriority.Loaded);
+        if(island!=null){island.LocationChanged+=Follow;island.SizeChanged+=Follow;island.Card.SizeChanged+=Follow;}
         Closed+=(_,_)=>{
-            closing=true;timer.Stop();
-            if(island!=null){island.LocationChanged-=Follow;island.SizeChanged-=Follow;}
+            closing=true;timer.Stop();CloseTips();Rest();
+            if(island!=null){island.LocationChanged-=Follow;island.SizeChanged-=Follow;island.Card.SizeChanged-=Follow;}
             if(current!=this)return;
             current=null;
             if(!Dispatcher.HasShutdownStarted)Dispatcher.InvokeAsync(Pump,DispatcherPriority.Background);
         };
     }
-    static nint NoActivate(nint hwnd,int msg,nint w,nint l,ref bool handled){
-        if(msg==0x21){handled=true;return 3;} // MA_NOACTIVATE
-        return 0;
+    void Follow(object? s,EventArgs e){if(!closing)ArrangeAtIsland();}
+    internal static void Reanchor(bool display=false){
+        if(current is {closing:false} win)win.ArrangeAtIsland();
     }
-    void Follow(object? s,EventArgs e){if(!dragged && !closing)ArrangeAtIsland();}
     internal static (int X,int Y,bool Above) Place(int cx,int top,int bottom,int left,int right,int minY,int maxY,int width,int height){
         bool up=bottom+height>maxY && top-height>=minY;
         return (Math.Clamp(cx-width/2,left,Math.Max(left,right-width)),
             Math.Clamp(up?top-height:bottom,minY,Math.Max(minY,maxY-height)),up);
     }
-    void ArrangeAtIsland(){
-        if(island==null || !Win32.GetWindowRect(new WindowInteropHelper(island).Handle,out var r))return;
-        var (area,dpi)=Win32.PrimaryWorkArea();
-        double scale=Math.Max(1,dpi/96.0);
-        int w=(int)Math.Round(Width*scale),h=(int)Math.Round(Height*scale);
-        int cx=r.Left+(r.Right-r.Left)/2;
-        var p=Place(cx,r.Top,r.Bottom,area.Left,area.Right,area.Top,area.Bottom,w,h);
-        direction=p.Above?-1:1;
-        double origin=Math.Clamp((cx-p.X)/scale,24,Width-24);
-        Card.RenderTransformOrigin=new((origin-12)/(Width-24),p.Above?1:0);
-        Drop.VerticalAlignment=p.Above?VerticalAlignment.Bottom:VerticalAlignment.Top;
-        Drop.RenderTransform=new TranslateTransform(origin-Width*.5,0);
-        var handle=new WindowInteropHelper(this).Handle;
-        if(handle==0){Left=p.X/scale;Top=p.Y/scale;}
-        else Win32.SetWindowPos(handle,0,p.X,p.Y,w,h,Win32.SWP_NOACTIVATE|Win32.SWP_NOZORDER);
+    readonly VisualBrush detailSample;
+    bool PrivateNotice=>item.Kind is "im" or "toast" or "balance" or "agent";
+    ToolTip GlassTip(string text){
+        // ToolTip opens in its own HWND and doesn't inherit the window's ink.
+        var tip=new ToolTip{Content=text,HasDropShadow=false,
+            Background=detailSample,Template=(ControlTemplate)Resources["GlassTip"]};
+        GlassDrag.SnapText(tip);
+        tip.SetBinding(ForegroundProperty,new Binding(nameof(Foreground)){Source=this});
+        tip.SetBinding(FontFamilyProperty,new Binding(nameof(FontFamily)){Source=this});
+        tip.SetBinding(BorderBrushProperty,new Binding(nameof(Border.BorderBrush)){Source=Rim});
+        tip.Opened+=(_,_)=>{
+            if(PrivateNotice && PresentationSource.FromVisual(tip) is HwndSource src)
+                Win32.ExcludeFromCapture(src.Handle);
+        };
+        return tip;
+    }
+    void CloseTips(){
+        foreach(var element in new FrameworkElement[]{TxtBody,Dismiss,Prev,Play,Next})
+            if(element.ToolTip is ToolTip {IsOpen:true} tip)tip.IsOpen=false;
     }
     void Bind(Bubble notice){
         item=notice;
-        bool dark=Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme",1),0);
-        SolidColorBrush Brush(string night,string day)=>new((Color)ColorConverter.ConvertFromString(dark?night:day));
-        Resources["Face"]=Brush("#F0181B21","#F5FAFBFE");
-        Resources["Ink"]=Brush("#FFF5F8FC","#FF0D1420");
-        Resources["Sub"]=Brush("#FFC1CDDB","#FF394657");
-        Resources["Wash"]=Brush("#21FFFFFF","#100E2640");
-        Resources["Accent"]=notice.Alert?Brush("#FFFFA486","#FF9F3300"):Brush("#FF8BDCFD","#FF005D86");
-        Symbol.Foreground=(Brush)Resources["Accent"];
+        Symbol.Style=(Style)Resources[notice.Alert?(object)"AlertGlyph":typeof(TextBlock)];
         Symbol.Text=notice.Glyph;
         TxtTitle.Text=notice.Title;
         TxtBody.Text=notice.Body;
-        TxtBody.ToolTip=notice.Body.Length>44?new TextBlock{Text=notice.Body,TextWrapping=TextWrapping.Wrap,MaxWidth=360,Foreground=SystemColors.InfoTextBrush}:null;
+        if(notice.Body.Length>44){
+            if(TxtBody.ToolTip is ToolTip tip)tip.Content=notice.Body;
+            else TxtBody.ToolTip=GlassTip(notice.Body);
+        }else if(TxtBody.ToolTip is ToolTip old){old.IsOpen=false;TxtBody.ToolTip=null;}
         Card.Cursor=notice.Open!=null?Cursors.Hand:Cursors.Arrow;
         Rail.Visibility=notice.Progress>=0?Visibility.Visible:Visibility.Collapsed;
         ProgressScale.ScaleX=Math.Clamp(notice.Progress,0,1);
@@ -201,36 +234,17 @@ public partial class MsgPopupWindow : Window {
         if(notice.Song is {} song){
             Track.Text=song.Title;Artist.Text=song.Artist;
             Prev.IsEnabled=song.Previous;Next.IsEnabled=song.Next;Play.IsEnabled=song.Toggle;
-            Play.Content=song.Playing?"\uE769":"\uE768";Play.ToolTip=song.Playing?"暂停":"播放";
+            Play.Content=song.Playing?"\uE769":"\uE768";
+            ((ToolTip)Play.ToolTip).Content=song.Playing?"暂停":"播放";
         }
         System.Windows.Automation.AutomationProperties.SetName(Card,notice.Title);
     }
     void Schedule(){
         if(closing)return;
         TxtTime.Text=queue.Count>0?"还有 "+queue.Count+" 条":item.Clock;
-        if(Card.IsMouseOver || IsMouseCaptured)return;
+        if(!landed || Card.IsMouseOver || Card.IsMouseCaptured)return;
         long remaining=BubbleQueue.Dwell(item.Duration,queue.Count)-(Environment.TickCount64-shownAt);
         timer.Stop();timer.Interval=TimeSpan.FromMilliseconds(Math.Max(60,remaining));timer.Start();
-    }
-    static void Keys(Animatable target,DependencyProperty prop,params (int ms,double v)[] frames){
-        var a=new DoubleAnimationUsingKeyFrames();
-        foreach(var f in frames)a.KeyFrames.Add(new SplineDoubleKeyFrame(f.v,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(f.ms)),new KeySpline(.2,.78,.31,1)));
-        target.BeginAnimation(prop,a);
-    }
-    void Animate(){
-        shownAt=Environment.TickCount64;
-        if(SystemParameters.ClientAreaAnimation){
-            Keys(Scale,ScaleTransform.ScaleXProperty,(0,.09),(158,.85),(261,1.021),(390,1));
-            Keys(Scale,ScaleTransform.ScaleYProperty,(0,.16),(137,1.08),(255,.97),(390,1));
-            Keys(Slide,TranslateTransform.YProperty,(0,-13*direction),(210,3*direction),(360,0));
-            Drop.BeginAnimation(OpacityProperty,new DoubleAnimationUsingKeyFrames{KeyFrames={
-                new LinearDoubleKeyFrame(.88,TimeSpan.Zero),new LinearDoubleKeyFrame(.84,TimeSpan.FromMilliseconds(78)),
-                new LinearDoubleKeyFrame(0,TimeSpan.FromMilliseconds(215))}});
-            Details.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(138)){BeginTime=TimeSpan.FromMilliseconds(115)});
-            Details.Opacity=0;
-            BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(92)));
-        }else Opacity=1;
-        Schedule();
     }
     async void Control_Click(object sender,RoutedEventArgs e){
         e.Handled=true;
@@ -243,16 +257,5 @@ public partial class MsgPopupWindow : Window {
         if(closing || item.Song!=null)return;
         try{item.Open?.Invoke();}catch(Exception ex){App.Log("bubble open "+ex.GetType().Name);}
         Retract();
-    }
-    public void Retract(){
-        if(closing)return;
-        closing=true;timer.Stop();Card.IsHitTestVisible=false;
-        if(!SystemParameters.ClientAreaAnimation){Close();return;}
-        var fade=new DoubleAnimation(Opacity,0,TimeSpan.FromMilliseconds(172));
-        fade.Completed+=(_,_)=>{if(IsVisible)Close();};
-        Keys(Scale,ScaleTransform.ScaleXProperty,(0,Scale.ScaleX),(172,.24));
-        Keys(Scale,ScaleTransform.ScaleYProperty,(0,Scale.ScaleY),(172,.12));
-        Keys(Slide,TranslateTransform.YProperty,(0,Slide.Y),(172,-12*direction));
-        BeginAnimation(OpacityProperty,fade);
     }
 }

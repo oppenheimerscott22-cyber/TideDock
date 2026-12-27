@@ -15,16 +15,51 @@
             <SolidColorBrush x:Key="InkText"  Color="#FF1D1D1F"/>
             <SolidColorBrush x:Key="InkDim"   Color="#FF2C2C2E"/>
             <SolidColorBrush x:Key="InkFaint" Color="#FF6E6E73"/>
-            <SolidColorBrush x:Key="InkHalo"  Color="#FFFFFFFF"/>
-            <DropShadowEffect x:Key="TextGlow" BlurRadius="2.5" ShadowDepth="0.8"
-                              Opacity="0.55" Color="#101418" Direction="90"/>
+            <SolidColorBrush x:Key="InkAccent" Color="#FF003D79"/>
+            <SolidColorBrush x:Key="PaneFill" Color="#38FFFFFF"/>
+            <SolidColorBrush x:Key="FieldFill" Color="#85FFFFFF"/>
+            <!-- Inherit the metrics of the transparent surface. A local
+                 TextBlock mode would override the window for dynamic rows. -->
             <Style TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="MiSans, Microsoft YaHei UI, Segoe UI"/>
-                <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
-                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+                <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+            </Style>
+            <Style TargetType="TextBox">
+                <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+            </Style>
+            <!-- Automatic tips have their own presentation source. -->
+            <Style TargetType="ToolTip">
+                <EventSetter Event="Opened" Handler="PopupTipOpened"/>
+                <Setter Property="HasDropShadow" Value="False"/>
+                <Setter Property="OverridesDefaultStyle" Value="True"/>
+                <Setter Property="Background" Value="#F222252B"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="MaxWidth" Value="400"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToolTip">
+                            <Grid Margin="7">
+                                <Border CornerRadius="15" Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1,1,1,0">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="9" ShadowDepth="2" Direction="270" Opacity=".24"/>
+                                    </Border.Effect>
+                                </Border>
+                                <ContentPresenter Margin="14,9,14,8" TextOptions.TextHintingMode="Fixed"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="UseLayoutRounding" Value="True"/>
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+                <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale"/>
+                <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
             </Style>
             <Style x:Key="MacButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="#38FFFFFF"/>
+                <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+                <Setter Property="Background" Value="{DynamicResource PaneFill}"/>
                 <Setter Property="BorderBrush" Value="#40FFFFFF"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="Foreground" Value="{DynamicResource InkText}"/>

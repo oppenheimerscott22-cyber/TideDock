@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using System.Windows.Media.Imaging;
 using AI_Island.Services;
 using System.Runtime.InteropServices;
 
@@ -12,11 +13,13 @@ namespace AI_Island.Views;
 // Only the rotor is animated during playback. Idle pieces use frozen geometry.
 internal sealed class RecordFace : Grid {
     readonly Grid rotor=new(){Width=40,Height=40,RenderTransformOrigin=new(.5,.5)};
-    readonly RotateTransform turn=new();
+    const double RestAngle=142; // same orientation as the original desktop reference
+    readonly RotateTransform turn=new(RestAngle);
     readonly List<(TranslateTransform Move,double X,double Y)> chips=[];
     readonly ImageBrush sleeve=new(){Stretch=Stretch.UniformToFill};
-    readonly Ellipse label=new(){Width=17,Height=17,Stroke=Brushes.Black,StrokeThickness=.7};
-    static readonly Brush paper=new LinearGradientBrush(Color.FromRgb(255,224,180),Color.FromRgb(197,45,59),55);
+    readonly Ellipse label=new(){Width=12.3,Height=12.3,Stroke=Brushes.Black,StrokeThickness=.7};
+    static readonly Brush paper=Brushes.Gainsboro;
+    readonly Border pressing=new(){Visibility=Visibility.Hidden};
     readonly Canvas dust=new(){Width=40,Height=40,Visibility=Visibility.Collapsed};
     readonly ScaleTransform size=new();
     enum State { Idle, Playing, Broken, Leaving }
@@ -45,38 +48,68 @@ internal sealed class RecordFace : Grid {
     static readonly (double X,double Y)[] offsets=[(-1.15,0),(2.1,-2.5),(1.55,-.9),(2.4,.8),(.55,2.6)];
     readonly Grid plate=new();
     readonly Grid fragments=new();
-    static Brush Wax(){
+    // One immutable source, shared by all cut pieces. The source includes the
+    // label, cracks and loose chips; do not paint a second label over it at rest.
+    static readonly BitmapImage original=LoadPressing();
+    static BitmapImage LoadPressing(){
+        using var stream=typeof(RecordFace).Assembly.GetManifestResourceStream("Tide.OriginalPressing.png")
+            ??throw new InvalidOperationException("Missing vinyl art");
+        var image=new BitmapImage();
+        image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;
+        image.StreamSource=stream;image.EndInit();image.Freeze();
+        return image;
+    }
+    static readonly ImageBrush shard=OriginalBrush();
+    static readonly ImageBrush blankLabel=OriginalBrush(true);
+    static ImageBrush OriginalBrush(bool labelOnly=false){
+        var b=new ImageBrush(original){Stretch=Stretch.Fill};
+        if(labelOnly)b.Viewbox=new Rect(.342,.352,.289,.289);
+        b.Freeze();return b;
+    }
+    static Brush Joined(){
+        // Pair two intact arcs from the original, about the spindle, to close
+        // the gaps. Retain the actual grooves rather than a replacement gradient.
         var g=new DrawingGroup();
         using(var d=g.Open()){
-            var wax=new LinearGradientBrush{StartPoint=new(.15,.07),EndPoint=new(.85,.93)};
-            foreach(var (at,c) in new (double,byte)[]{(0,7),(.25,24),(.39,73),(.43,38),(.5,13),(.61,55),(.68,30),(.94,6),(1,35)})
-                wax.GradientStops.Add(new(Color.FromRgb(c,c,(byte)(c+4)),at));
-            d.DrawEllipse(wax,new Pen(new SolidColorBrush(Color.FromArgb(196,212,213,217)),.65),new(20,20),19.6,19.6);
-            for(double r=9;r<19;r+=1.15)d.DrawEllipse(null,new Pen(new SolidColorBrush(Color.FromArgb(115,2,3,5)),.55),new(20,20),r,r);
-            foreach(int angle in new[]{0,180}){
-                d.PushTransform(new RotateTransform(angle,20,20));
-                d.DrawGeometry(new SolidColorBrush(Color.FromArgb(40,240,244,255)),null,Geometry.Parse("M20,20 L24,1.5 A19,19 0 0 1 32,5 Z"));
-                d.Pop();
+            var middle=new Point(20,20);
+            d.DrawEllipse(Brushes.Black,null,middle,19.4,19.4);
+            d.PushClip(new EllipseGeometry(middle,19.6,19.6));
+            foreach(double side in new[]{1d,-1d}){
+                d.PushTransform(new ScaleTransform(side,1,20,20));
+                d.PushClip(new RectangleGeometry(new Rect(0,0,20.05,40)));
+                d.PushTransform(new RotateTransform(-19,20,20));
+                d.DrawImage(original,new Rect(-.12,-.55,41.3,41.3));
+                d.Pop();d.Pop();d.Pop();
             }
+            d.Pop();
+            d.DrawEllipse(null,new Pen(new SolidColorBrush(Color.FromArgb(136,177,180,188)),.28),middle,19.6,19.6);
         }
         var b=new DrawingBrush(g);b.Freeze();return b;
     }
-    static readonly Brush wax=Wax();
+    static readonly Brush wax=Joined();
     internal RecordFace(){
         Width=Height=40;Background=Brushes.Transparent;
         IsHitTestVisible=false;
         rotor.RenderTransform=turn;Children.Add(rotor);
-        plate.Background=wax;rotor.Children.Add(plate);
+        RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
+        plate.Background=wax;
+        // Cache just the assembled disc. Rotation does not resample the 1254px
+        // source on every display refresh; changing the cover invalidates it.
+        plate.CacheMode=new BitmapCache(4);
         for(int i=0;i<cuts.Length;i++){
             var clip=Geometry.Parse("M"+cuts[i]+" Z").Clone();
             clip.Transform=new ScaleTransform(40d/1254,40d/1254);clip.Freeze();
             var move=new TranslateTransform();
             chips.Add((move,offsets[i].X,offsets[i].Y));
-            fragments.Children.Add(new Border{Background=wax,Clip=clip,RenderTransform=move});
+            fragments.Children.Add(new Border{Background=shard,Clip=clip,RenderTransform=move});
         }
+        pressing.Background=shard;
+        fragments.RenderTransform=pressing.RenderTransform=new TranslateTransform(.51,.096);
+        rotor.Children.Add(pressing);
         rotor.Children.Add(fragments);
-        rotor.Children.Add(label);
-        rotor.Children.Add(new Ellipse{Width=3.2,Height=3.2,Fill=Brushes.Black,Stroke=Brushes.White,StrokeThickness=.45});
+        rotor.Children.Add(plate);
+        plate.Children.Add(label);
+        plate.Children.Add(new Ellipse{Width=1.55,Height=1.55,Fill=Brushes.Black,Stroke=Brushes.White,StrokeThickness=.16});
         IsVisibleChanged+=(_,_)=>Spin();
         Children.Add(dust);
         RenderTransform=size;RenderTransformOrigin=new(.5,.5);
@@ -132,7 +165,7 @@ internal sealed class RecordFace : Grid {
     }
     internal void Set(MediaCard song){
         sleeve.ImageSource=song.Cover;
-        label.Fill=song.Cover==null?paper:sleeve;
+        label.Fill=song.Cover==null?blankLabel:sleeve;
         var next=song.Playing?State.Playing:State.Broken;
         if(phase==next)return;
         bool first=phase==State.Idle;
@@ -143,30 +176,28 @@ internal sealed class RecordFace : Grid {
         Ease(rotor,OpacityProperty,1,ms/2);
         Ease(this,OpacityProperty,1,ms/2);
         Scale(1,ms);
+        pressing.Visibility=Visibility.Hidden;
         fragments.Visibility=Visibility.Visible;
         if(song.Playing){
             Spread(0,ms);
             Ease(plate,OpacityProperty,1,ms,()=>fragments.Visibility=Visibility.Hidden);
         }else{
-            Ease(plate,OpacityProperty,0,0);
-            if(ms==0)Spread(1.55,0);
-            else{
-                foreach(var c in chips){
-                    // Overshoot, then float back to a readable broken silhouette.
-                    void Recoil(DependencyProperty key,double offset){
-                        double start=(double)c.Move.GetValue(key);
-                        c.Move.BeginAnimation(key,null);c.Move.SetValue(key,offset*1.55);
-                        var keys=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
-                        keys.KeyFrames.Add(new LinearDoubleKeyFrame(start,KeyTime.FromTimeSpan(TimeSpan.Zero)));
-                        keys.KeyFrames.Add(new EasingDoubleKeyFrame(offset*2.55,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(155)),new CubicEase{EasingMode=EasingMode.EaseOut}));
-                        keys.KeyFrames.Add(new EasingDoubleKeyFrame(offset*1.55,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(480)),new SineEase{EasingMode=EasingMode.EaseInOut}));
-                        Timeline.SetDesiredFrameRate(keys,Rate);
-                        c.Move.BeginAnimation(key,keys);
-                    }
-                    Recoil(TranslateTransform.XProperty,c.X);
-                    Recoil(TranslateTransform.YProperty,c.Y);
-                }
-            }
+            Spin();
+            // Stop at the supplied orientation via the shorter arc. The complete
+            // uncut PNG replaces moving clips at rest to avoid subpixel seams.
+            double angle=turn.Angle;
+            turn.BeginAnimation(RotateTransform.AngleProperty,null);
+            turn.Angle=angle;
+            Ease(turn,RotateTransform.AngleProperty,angle+Math.IEEERemainder(RestAngle-angle,360),ms);
+            Ease(plate,OpacityProperty,0,ms/2);
+            Spread(.88,ms/3);
+            Ease(fragments,OpacityProperty,1,ms/3,()=>{
+                Spread(0,ms*2/3);
+                Ease(fragments,OpacityProperty,1,ms*2/3,()=>{
+                    pressing.Visibility=Visibility.Visible;
+                    fragments.Visibility=Visibility.Hidden;
+                });
+            });
         }
         Spin();
     }
@@ -177,6 +208,7 @@ internal sealed class RecordFace : Grid {
             Reset();finished();return;
         }
         generation++;phase=State.Leaving;Spin();
+        pressing.Visibility=Visibility.Hidden;
         fragments.Visibility=Visibility.Visible;
         Ease(plate,OpacityProperty,0,0);
         Spread(6.5,525);
@@ -209,6 +241,8 @@ internal sealed class RecordFace : Grid {
         Ease(rotor,OpacityProperty,1,0);
         Ease(plate,OpacityProperty,0,0);
         fragments.Visibility=Visibility.Hidden;
+        pressing.Visibility=Visibility.Hidden;
+        turn.BeginAnimation(RotateTransform.AngleProperty,null);turn.Angle=RestAngle;
         sleeve.ImageSource=null;label.Fill=paper;
     }
 }

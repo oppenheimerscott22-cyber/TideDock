@@ -19,7 +19,7 @@ function Check($ok,$name){if(!$ok){throw $name}}
 $rim=$lib.GetType('AI_Island.Views.IslandWindow+RecordRim',$true)
 $anchor=$rim.GetMethod('Center',$stat)
 foreach($scale in 1,1.25,1.5,2){
-    $rad=[int](22*$scale);$gap=[int](8*$scale)
+    $rad=[int](32*$scale);$gap=[int](8*$scale)
     foreach($w in 360,600,914){
         $width=[int]($w*$scale)
         foreach($center in 1920,([int]($width/2)),(3840-[int]($width/2))){
@@ -30,8 +30,7 @@ foreach($scale in 1,1.25,1.5,2){
     }
 }
 'PASS: 36 top-edge positions, side selection and clearance'
-# Render the actual cropped host with no window shown. At 150% scale a 44 DIP
-# pressing spans 66 physical pixels and the visible lower half is 33 px high.
+# 64 DIP at 150% scaling -> 96 by 48 visible pixels, upper half clipped.
 $owner=[AI_Island.Views.IslandWindow]::new()
 $null=[Windows.Interop.WindowInteropHelper]::new($owner).EnsureHandle()
 $surface=$rim.GetConstructors($inst)[0].Invoke(@($owner))
@@ -54,7 +53,7 @@ try{
         $x1=[math]::Min($x1,$x);$x2=[math]::Max($x2,$x)
         $top=[math]::Min($top,$y);$bottom=[math]::Max($bottom,$y)
     }
-    Check ($panel.ClipToBounds -and $top -eq 0 -and $bottom -in 31,32,33 -and ($x2-$x1+1) -in 64,65,66,67) 'Only the lower half must be visible'
+    Check ($panel.ClipToBounds -and $top -eq 0 -and $bottom -in 46,47,48 -and ($x2-$x1+1) -in 94,95,96,97,98) "Only lower half should show: $top $bottom $x1 $x2"
     "PASS: lower semicircle $($x2-$x1+1)x$($bottom+1) at 150% scale"
 }finally{$surface.Close();$owner.Close()}
 function Tick([int]$ms){
@@ -102,7 +101,12 @@ try{
     Song $false
     Tick 540
     $pieces=Val fragments
-    Check ((Val phase).ToString() -eq 'Broken' -and !(Val moving) -and $pieces.Children.Count -eq 5 -and $pieces.Children[0].RenderTransform.X -lt 0) 'Broken pause'
+    $art=(Val pressing).Background.ImageSource
+    Check ((Val phase).ToString() -eq 'Broken' -and !(Val moving) -and $pieces.Children.Count -eq 5 -and (Val pressing).Visibility -eq 'Visible') 'Broken pause'
+    Check ($art.IsFrozen -and $art.PixelWidth -eq 1254 -and $art.PixelHeight -eq 1254 -and [math]::Abs([math]::IEEERemainder((Val turn).Angle-142,360)) -lt .01) 'Original art or orientation lost'
+    $stream=$lib.GetManifestResourceStream('Tide.OriginalPressing.png')
+    try{Check ((Get-FileHash -InputStream $stream).Hash -eq (Get-FileHash "$PSScriptRoot\..\Island\Assets\Shattered.png").Hash) 'Pressing changed'}
+    finally{$stream.Dispose()}
     Song $true 'Next'
     Tick 85
     QuitSong

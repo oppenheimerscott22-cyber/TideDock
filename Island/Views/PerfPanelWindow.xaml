@@ -6,18 +6,8 @@
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="性能监控"
         MouseMove="Wnd_MouseMove" MouseLeftButtonUp="Wnd_MouseLeftButtonUp"
         PreviewMouseLeftButtonUp="Wnd_PreviewMouseLeftButtonUp">
-    <Border x:Name="Card" CornerRadius="22" Background="#B8FFFFFF"
+    <Border x:Name="Card" CornerRadius="22" Background="Transparent"
             BorderThickness="1" Padding="18,16,18,12">
-        <Border.BorderBrush>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#66FFFFFF" Offset="0"/>
-                <GradientStop Color="#22FFFFFF" Offset="0.5"/>
-                <GradientStop Color="#2696B8D8" Offset="1"/>
-            </LinearGradientBrush>
-        </Border.BorderBrush>
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="36" ShadowDepth="0" Opacity="0.30"/>
-        </Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -36,7 +26,7 @@
                     <TextBlock x:Name="TxtRefresh" FontSize="11" Foreground="{DynamicResource InkFaint}"
                                Margin="10,4,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Border Background="#28FFFFFF" CornerRadius="9" Padding="9,4"
+                <Border Background="{DynamicResource PaneFill}" CornerRadius="9" Padding="9,4"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock Text="三击关闭" FontSize="11" Foreground="{DynamicResource InkFaint}"/>
                 </Border>
@@ -46,7 +36,7 @@
             <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <!-- 总览 -->
-                    <Border Background="#26FFFFFF" CornerRadius="14" Padding="14,10">
+                    <Border Background="{DynamicResource PaneFill}" CornerRadius="14" Padding="14,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition/>
@@ -79,18 +69,18 @@
                             <TextBlock x:Name="TxtMem" Text="内存 —" FontSize="12"
                                        Foreground="{DynamicResource InkDim}"/>
                             <ProgressBar x:Name="MemBar" Height="6" Minimum="0" Maximum="100"
-                                         Value="0" Foreground="#2FD06F" Background="#30FFFFFF"/>
+                                         Value="0" Foreground="#2FD06F" Background="{DynamicResource PaneFill}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
                             <TextBlock x:Name="TxtVram" Text="显存 —" FontSize="12"
                                        Foreground="{DynamicResource InkDim}"/>
                             <ProgressBar x:Name="VramBar" Height="6" Minimum="0" Maximum="100"
-                                         Value="0" Foreground="#2FD06F" Background="#30FFFFFF"/>
+                                         Value="0" Foreground="#2FD06F" Background="{DynamicResource PaneFill}"/>
                         </StackPanel>
                     </Grid>
 
                     <!-- 温度/功耗/网速/电池/寿命 -->
-                    <Border Margin="0,8,0,0" Background="#26FFFFFF" CornerRadius="14"
+                    <Border Margin="0,8,0,0" Background="{DynamicResource PaneFill}" CornerRadius="14"
                             Padding="14,8">
                         <StackPanel>
                             <TextBlock x:Name="TxtGpuTemp" Text="GPU 温度 —" FontSize="11"
@@ -121,7 +111,7 @@
                     <StackPanel x:Name="SmartDiskPanel" Margin="0,8,0,0"/>
 
                     <!-- 占用趋势(最近 1 分钟) -->
-                    <Border Margin="0,8,0,0" Background="#26FFFFFF" CornerRadius="14"
+                    <Border Margin="0,8,0,0" Background="{DynamicResource PaneFill}" CornerRadius="14"
                             Padding="10,6">
                         <StackPanel>
                             <TextBlock Text="占用趋势(最近 1 分钟)" FontSize="12"
@@ -154,7 +144,7 @@
             </ScrollViewer>
 
             <!-- 警报 -->
-            <TextBlock x:Name="TxtAlert" Grid.Row="2" FontSize="12" Foreground="#FF8080"
+            <TextBlock x:Name="TxtAlert" Grid.Row="2" FontSize="12" Foreground="{DynamicResource InkWarn}"
                        Margin="0,6,0,0" TextWrapping="Wrap"/>
         </Grid>
     </Border>

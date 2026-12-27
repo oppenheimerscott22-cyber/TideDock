@@ -5,18 +5,8 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="课表">
     <Grid x:Name="Root" Background="Transparent">
-        <Border x:Name="Card" CornerRadius="20" Background="#B8FFFFFF"
+        <Border x:Name="Card" CornerRadius="20" Background="Transparent"
                 BorderThickness="1" Padding="18,14,18,12">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#66FFFFFF" Offset="0"/>
-                    <GradientStop Color="#22FFFFFF" Offset="0.5"/>
-                    <GradientStop Color="#2696B8D8" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.BorderBrush>
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="34" ShadowDepth="0" Opacity="0.28"/>
-            </Border.Effect>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -37,7 +27,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <ComboBox x:Name="WeekBox" Width="100" FontSize="12"
                                   VerticalAlignment="Center"
-                                  Background="#30FFFFFF" Foreground="{DynamicResource InkText}"
+                                  Background="{DynamicResource PaneFill}" Foreground="{DynamicResource InkText}"
                                   SelectionChanged="WeekBox_SelectionChanged"/>
                         <Button Style="{StaticResource MacButtonStyle}" Content="导入课表"
                                 FontSize="12" Padding="12,4" Margin="8,0,0,0"

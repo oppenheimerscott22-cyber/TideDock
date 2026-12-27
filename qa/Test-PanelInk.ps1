@@ -5,6 +5,21 @@ $ErrorActionPreference='Stop';Add-Type -AssemblyName WindowsBase,PresentationCor
 $lib=[Reflection.Assembly]::LoadFrom((Join-Path $target 'TideDock.Panels.dll'))
 $t=$lib.GetType('TideDock.Panels.DesktopPanel',$true)
 $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+$switchInk=$t.GetMethod('DarkInk',[Reflection.BindingFlags]'Static,NonPublic')
+foreach($prior in $false,$true){
+ foreach($level in 0,95,118,144,255){
+  $wanted=if($level -eq 118){$prior}else{$level -gt 118}
+  if($switchInk.Invoke($null,@($level,$prior)) -ne $wanted){throw "Unstable ink for $level"}
+ }
+}
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PanelDwm {
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int key,out int value,int size);
+ public static int Read(IntPtr h)=>DwmGetWindowAttribute(h,38,out int v,4)==0?v:-1;
+}
+'@
 [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
 function GetInk([Windows.DependencyObject]$o){
  if($o -is [Windows.Controls.TextBlock] -or $o -is [Windows.Controls.TextBox]){$o}
@@ -24,6 +39,12 @@ foreach($n in 0..2){
  $l=$layers[0];$actual=$l.GetType().GetField("acrylic",$binding).GetValue($l)
  if($n -eq 0 -and !$liquid -and !$night){"System acrylic: $actual"}
  foreach($layer in $layers){
+  if($liquid){
+   $back=$layer.GetType().GetField('hwnd',$binding).GetValue($layer)
+   $face=$t.GetField('handle',$binding).GetValue($p)
+   if($layer.GetType().GetField('acrylic',$binding).GetValue($layer) -or
+      [PanelDwm]::Read($back) -ne 1 -or [PanelDwm]::Read($face) -ne 1){throw "Panel $n double backdrop"}
+  }
   if($layer.GetType().GetField('acrylic',$binding).GetValue($layer)){continue}
   $tint=$layer.GetType().GetField('appliedTint',$binding).GetValue($layer).ToString('X8')
   $expected=if($liquid){'14090909'}elseif($night){'A6101114'}else{'A6F6F7F9'}
@@ -33,16 +54,17 @@ foreach($n in 0..2){
  $edges=@($texts|? {$null -ne $_.Effect -and $_.Effect.GetType().Name -eq "InkEdge"})
  $edits=@($texts|? {$_ -is [Windows.Controls.TextBox]})
  $edgedEdits=@($edges|? {$_ -is [Windows.Controls.TextBox]})
- if($n -eq 1 -and !$night){
-  if($texts.Count -lt 2 -or ($texts|? {$null -ne $_.Effect})){throw 'Light Start has a glow, shadow or missing content'}
-  if(($texts|? {$_.Foreground.Color -eq '#FF080B10'}).Count -lt 1){throw 'Missing solid ink on light Start'}
- }elseif((!$liquid -and ($edges.Count -le 1 -or $edgedEdits.Count -ne $edits.Count)) -or ($liquid -and $edges.Count)){throw "Effects not bound on $n"}
- if(!$liquid -and ($edges |? {($_.Effect.Rim.R -eq 0) -ne $night})){throw "Stale edge $n"}
+ if($n -eq 1){
+  if($texts.Count -lt 2 -or $edits.Count -lt 1 -or ($texts|? {$null -ne $_.Effect})){throw 'Start has a glow, shadow or missing content'}
+  $ink=if($night){'#FFFFFFFF'}else{'#FF080B10'}
+  if(@($texts|? {$_.Foreground.Color -eq $ink}).Count -lt 1){throw "Missing solid Start ink $ink"}
+ }elseif($edges.Count -le 1 -or $edgedEdits.Count -ne $edits.Count){throw "Effects not bound on $n, liquid=$liquid"}
+ if($edges |? {($_.Effect.Rim.R -eq 0) -ne $night}){throw "Stale edge $n, liquid=$liquid"}
  }
  }
  }finally{$p.Close()}
 }
-"PASS: 3 panels, live light/dark glass tint and ink, classic/liquid/classic, no glow on light Start"
+"PASS: 3 panels, no DWM backdrop in liquid mode, classic/liquid/classic, solid Start ink in both themes"
 $effectType=$lib.GetType('TideDock.Panels.InkEdge',$true)
 foreach($night in $false,$true){
  $sample=[Windows.Controls.Canvas]::new();$sample.Width=48;$sample.Height=32

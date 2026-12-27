@@ -26,6 +26,29 @@ public partial class PopupPageWindow : Window
 	private readonly DispatcherTimer _outside = new() { Interval = TimeSpan.FromMilliseconds(20) };
 	private bool _pressed;
 	private nint _anchorHwnd, _popupHwnd;
+	private IslandWindow? anchor;
+	private bool dragged;
+	internal static void Reanchor(bool display=false)
+	{
+		if(_instance is not { _retracting:false } popup)return;
+		if(display)popup.dragged=false;
+		popup.Follow(null,EventArgs.Empty);
+	}
+	private void Follow(object? sender,EventArgs e)
+	{
+		if(dragged || _retracting || anchor==null || _anchorHwnd==0 ||
+		   !Win32.GetWindowRect(_anchorHwnd,out var owner))return;
+		var screen=IslandScreen.Primary();
+		int cx=anchor.MainCenter(owner,screen);
+		Width=Math.Min(368,Math.Max(1,screen.Width-12));
+		Height=Math.Min(580,Math.Max(1,screen.Height-12));
+		if(Card.Clip is not RectangleGeometry clip || clip.Rect.Width!=Width || clip.Rect.Height!=Height)
+			Card.Clip=new RectangleGeometry(new Rect(0,0,Width,Height),22,22);
+		var target=screen.Below(cx,owner.Top,owner.Bottom,Width,Height);
+		Card.RenderTransformOrigin=new System.Windows.Point(
+			Math.Clamp((cx-target.Left)/(screen.Scale*Width),.03,.97),target.Top<owner.Top?1:0);
+		screen.Position(this,target);
+	}
 
 	private bool _retracting;
 	private CancellationTokenSource? _search;
@@ -41,7 +64,9 @@ public partial class PopupPageWindow : Window
 	private PopupPageWindow()
 	{
 		InitializeComponent();
-		GlassDrag.Attach(this);
+		GlassDrag.Attach(this,()=>dragged=true);
+		SourceInitialized+=Follow;
+		DpiChanged+=(_,_)=>Dispatcher.InvokeAsync(()=>Follow(null,EventArgs.Empty),DispatcherPriority.Loaded);
 		UpdateWxLinks();
 		TxtDate.Text = DateTime.Now.ToString("M月d日 dddd");
 		WeatherService.Changed += RenderWeather;
@@ -49,6 +74,10 @@ public partial class PopupPageWindow : Window
 		base.Closed += delegate
 		{
 			WeatherService.Changed -= RenderWeather;
+			if(anchor!=null){
+				anchor.LocationChanged-=Follow;anchor.SizeChanged-=Follow;anchor.Card.SizeChanged-=Follow;
+				anchor=null;
+			}
 			_search?.Cancel();
 			_outside.Stop();
 			if (_instance == this) _instance = null;
@@ -69,24 +98,16 @@ public partial class PopupPageWindow : Window
 			popupPageWindow.Retract();
 			island.AdjustPositionOnce();
 		};
-		popupPageWindow.Left = island.Left + (island.Width - popupPageWindow.Width) / 2.0;
-		popupPageWindow.Top = island.Top + island.Height + 10.0;
-		var (work, dpi) = Win32.PrimaryWorkArea();
-		double toDip = 96.0 / dpi;
-		var workArea = new Rect(work.Left * toDip, work.Top * toDip,
-			(work.Right - work.Left) * toDip, (work.Bottom - work.Top) * toDip);
-		popupPageWindow.Height = Math.Min(popupPageWindow.Height, Math.Max(280, workArea.Height - 12));
-		if(popupPageWindow.Top+popupPageWindow.Height>workArea.Bottom-6 && island.Top-popupPageWindow.Height-10>=workArea.Top)
-			popupPageWindow.Top=island.Top-popupPageWindow.Height-10;
-		popupPageWindow.Left = Math.Max(workArea.Left + 6, Math.Min(popupPageWindow.Left, workArea.Right - popupPageWindow.Width - 6));
-		popupPageWindow.Top = Math.Max(workArea.Top + 6, Math.Min(popupPageWindow.Top, workArea.Bottom - popupPageWindow.Height - 6));
+		popupPageWindow.anchor=island;
+		popupPageWindow._anchorHwnd=new WindowInteropHelper(island).Handle;
+		island.LocationChanged+=popupPageWindow.Follow;
+		island.SizeChanged+=popupPageWindow.Follow;
+		island.Card.SizeChanged+=popupPageWindow.Follow;
+		popupPageWindow.Follow(null,EventArgs.Empty);
 		popupPageWindow.Show();
-		// 让整页文字跟着背后屏幕底色自动反色（先把窗口自己排除出捕获，再采样一次）
-		InkTheme.ExcludeSelfFromCapture(popupPageWindow);
-		InkTheme.Apply(popupPageWindow, 0.5);
+		popupPageWindow.Follow(null,EventArgs.Empty);
 		popupPageWindow.AnimateIn();
 		popupPageWindow.LoadData();
-		popupPageWindow._anchorHwnd = new WindowInteropHelper(island).Handle;
 		popupPageWindow._popupHwnd = new WindowInteropHelper(popupPageWindow).Handle;
 		popupPageWindow._pressed = PointerDown();
 		popupPageWindow._outside.Tick += popupPageWindow.CheckClickAway;
@@ -209,8 +230,6 @@ public partial class PopupPageWindow : Window
 
 	private void RenderToday()
 	{
-		// 日程列表的文字颜色要跟着背景反色，顺手（带抖动过滤）重算一次
-		InkTheme.Apply(this, 0.5);
 		TodayList.Children.Clear();
 		List<ScheduleItem> list = ScheduleService.Today();
 		int num = 0;
@@ -234,7 +253,7 @@ public partial class PopupPageWindow : Window
 			{
 				Text = (item.Done ? "✓" : "·"),
 				FontSize = 14.0,
-				Foreground = (item.Done ? new SolidColorBrush(Color.FromRgb(47, 208, 111)) : InkTheme.Res(this, InkTheme.KeyText, Color.FromRgb(29, 29, 31)))
+				Foreground = (item.Done ? InkTheme.Res(this, "InkPositive", Color.FromRgb(47, 208, 111)) : InkTheme.Res(this, InkTheme.KeyText, Color.FromRgb(29, 29, 31)))
 			};
 			TextBlock element2 = new TextBlock
 			{

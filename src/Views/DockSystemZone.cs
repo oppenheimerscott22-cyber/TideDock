@@ -3,13 +3,14 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
+using TideDock.Native;
 using Windows.Networking.Connectivity;
 using static TideDock.Native.Win32;
 
 namespace TideDock.Views;
 
 // The right end of the same capsule. No extra HWND, overlay, background or input hook.
-internal sealed class DockSystemZone : IDisposable
+internal sealed partial class DockSystemZone : IDisposable
 {
     readonly Action openMenu,openTray;
     bool disposed;
@@ -129,9 +130,11 @@ internal sealed class DockSystemZone : IDisposable
         return null;
     }
     internal string ActionId(double x,double w)=>Hit(x,w)?.ToString()??"";
-    internal double AnchorX(double w){
+    internal double AnchorX(double w)=>Center(Part.Battery,w);
+    internal double TrayAnchorX(double w)=>Center(Part.Tray,w);
+    double Center(Part part,double w){
         Arrange(w);
-        for(int i=0;i<count;i++)if(cells[i].Kind==Part.Battery)return (cells[i].Start+cells[i].End)/2;
+        for(int i=0;i<count;i++)if(cells[i].Kind==part)return (cells[i].Start+cells[i].End)/2;
         return w/2;
     }
     public string Hint(double localX,double width)=>Hit(localX,width) switch {
@@ -139,7 +142,7 @@ internal sealed class DockSystemZone : IDisposable
         Part.Input=>(languageName==""?"输入法":languageName)+" · 切换输入法",
         Part.Network=>state.NetworkName+" · 快速设置",
         Part.Volume=>(state.Volume<0?"声音":state.Mute?"已静音":"音量 "+state.Volume+"%")+" · 快速设置",
-        Part.Battery=>$"电量 {battery}% · "+(charging?"正在充电":plugged?"已接电源":"使用电池")+" · 系统设置",
+        Part.Battery=>$"电量 {battery}% · "+(charging?"正在充电":plugged?"已接电源":"使用电池")+" · 快速设置",
         Part.Clock=>day+" · 通知中心",
         _=>""
     };
@@ -206,7 +209,19 @@ internal sealed class DockSystemZone : IDisposable
     [DllImport("user32.dll")]static extern int GetKeyboardLayoutList(int count,[Out] nint[] layouts);
     [DllImport("user32.dll")]static extern bool PostMessageW(nint hwnd,uint message,nint key,nint param);
     System.Windows.Forms.ContextMenuStrip? languages;
+    bool inputWasOpen,quickWasOpen,trayWasOpen;
+    public void Pressed(string? part,Desk screen,int zoneLeft,double width,int barY){
+        inputWasOpen=part=="Input" && GlassMenu.IsFor(languages);
+        quickWasOpen=part is "Network" or "Volume" or "Battery" && (ShellAdapter.QuickVisible || TideQuick.Showing);
+        if(!quickWasOpen && part is ("Network" or "Volume" or "Battery")){
+            var hit=part=="Network"?Part.Network:part=="Volume"?Part.Volume:Part.Battery;
+            TideQuick.Press(screen,zoneLeft+screen.Px(Center(hit,width)),barY);
+        }
+        trayWasOpen=part=="Tray" && TrayFlyout.Visible;
+    }
     void ChooseInput(){
+        if(inputWasOpen || GlassMenu.IsFor(languages)){if(languages!=null)GlassMenu.Dismiss(languages);return;}
+        if(GlassMenu.Resume(languages))return;
         var target=GetForegroundWindow();
         uint tid=GetWindowThreadProcessId(target,out uint owner);
         if(tid==0 || owner==Environment.ProcessId)return;
@@ -230,19 +245,25 @@ internal sealed class DockSystemZone : IDisposable
         }
         GlassMenu.Show(menu);
     }
-    public void Click(double localX,double width,bool rightClick) {
+    public void Click(double localX,double width,bool rightClick,Desk screen,int zoneLeft,int barY,bool motion) {
         var part=Hit(localX,width);
         if(part==null)return;
+        if(rightClick || part is not (Part.Network or Part.Volume or Part.Battery))TideQuick.Close();
         if(rightClick){openMenu();return;}
+        App.DismissPanels();
+        if(part!=Part.Input)GlassMenu.Dismiss();
         switch(part){
-            case Part.Tray:openTray();break;
+            case Part.Tray:if(!trayWasOpen || TrayFlyout.Visible)openTray();break;
             case Part.Input:ChooseInput();break;
             case Part.Network:
-            case Part.Volume:Shortcut(0x41);break;
-            case Part.Clock:if(!App.Present(2))Shortcut(0x4e);break;
+            case Part.Volume:
             case Part.Battery:
-                if(!App.OpenSettingsUri(power:true) && !App.OpenSettingsUri())openMenu();
+                int anchor=zoneLeft+screen.Px(Center(part.Value,width));
+                if(TideQuick.Showing || quickWasOpen && !ShellAdapter.QuickVisible){TideQuick.Close();return;}
+                if(!ShellAdapter.QuickVisible && TideQuick.TryOpen(screen,anchor,barY))return;
+                ShellAdapter.ToggleQuickSettings(screen,anchor,barY,motion,()=>Shortcut(0x41));
                 break;
+            case Part.Clock:Shortcut(0x4e);break; // Fallback if the dock panel failed.
         }
     }
 
@@ -266,11 +287,12 @@ internal sealed class DockSystemZone : IDisposable
         if(GetAsyncKeyState(0x5b)<0 || GetAsyncKeyState(0x5c)<0 || GetAsyncKeyState(0x11)<0 || GetAsyncKeyState(0x12)<0)return;
         SendInput(2,[new Key{Type=1,Code=0x5b,Flags=1},new Key{Type=1,Code=0x5b,Flags=3}],40);
     }
-    void Shortcut(ushort key){
+    bool Shortcut(ushort key){
         if(GetAsyncKeyState(0x5b)<0 || GetAsyncKeyState(0x5c)<0 || GetAsyncKeyState(0x10)<0 ||
-           GetAsyncKeyState(0x11)<0 || GetAsyncKeyState(0x12)<0){openMenu();return;}
+           GetAsyncKeyState(0x11)<0 || GetAsyncKeyState(0x12)<0){openMenu();return false;}
         Key K(ushort code,uint flags)=>new(){Type=1,Code=code,Flags=flags};
-        if(SendInput(4,[K(0x5b,1),K(key,0),K(key,2),K(0x5b,3)],40)!=4)openMenu();
+        if(SendInput(4,[K(0x5b,1),K(key,0),K(key,2),K(0x5b,3)],40)==4)return true;
+        openMenu();return false;
     }
 
     static long nextNetwork;
@@ -328,10 +350,10 @@ internal sealed class DockSystemZone : IDisposable
     [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IVolume {
         void RegisterControlChangeNotify();void UnregisterControlChangeNotify();void GetChannelCount();
-        void SetMasterVolumeLevel();void SetMasterVolumeLevelScalar();void GetMasterVolumeLevel();
+        void SetMasterVolumeLevel();void SetMasterVolumeLevelScalar(float value,nint context);void GetMasterVolumeLevel();
         void GetMasterVolumeLevelScalar(out float value);
         void SetChannelVolumeLevel();void SetChannelVolumeLevelScalar();void GetChannelVolumeLevel();
-        void GetChannelVolumeLevelScalar();void SetMute();void GetMute([MarshalAs(UnmanagedType.Bool)]out bool mute);
+        void GetChannelVolumeLevelScalar();void SetMute([MarshalAs(UnmanagedType.Bool)]bool value,nint context);void GetMute([MarshalAs(UnmanagedType.Bool)]out bool mute);
     }
-    public void Dispose(){disposed=true;if(languages!=null){GlassMenu.Dismiss(languages);languages.Dispose();}labels.Clear();}
+    public void Dispose(){disposed=true;TideQuick.Close();if(languages!=null){GlassMenu.Dismiss(languages);languages.Dispose();}labels.Clear();}
 }

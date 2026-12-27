@@ -104,15 +104,17 @@ internal sealed class AgentActivityFeed
 
     public async Task Watch(Action<AgentSample[]> send,CancellationToken token){
         var roots=new[]{
-            new Source(Path.Combine(home,".workbuddy-ai","projects"),"WorkBuddy"),
-            new Source(Path.Combine(home,".workbuddy","projects"),"WorkBuddy"),
+            new Source(Path.Combine(home,".workbuddy","projects"),LocalTokenStats.BuddyCN),
+            new Source(Path.Combine(home,".workbuddy-ai","projects"),LocalTokenStats.BuddyAI),
+            new Source(Path.Combine(home,".dsh","sessions"),DshJournal.App),
             new Source(Path.Combine(home,".claude","projects"),"Claude Code")
         };
         var watchers=new Dictionary<string,FileSystemWatcher>();
         var waiting=new Dictionary<string,FileSystemWatcher>();
         AgentSample[] last=[];
         void Mark(string path,string app){
-            if(!Guid.TryParse(Path.GetFileNameWithoutExtension(path),out _))return;
+            if(app==DshJournal.App ? !DshJournal.IsSession(path) :
+                !Guid.TryParse(Path.GetFileNameWithoutExtension(path),out _))return;
             dirty[path]=app; Ping();
         }
         try{
@@ -123,6 +125,8 @@ internal sealed class AgentActivityFeed
                     next=clock+60000;
                     foreach(var src in roots){
                         try{
+                            bool dsh=src.App==DshJournal.App;
+                            string pattern=dsh?"session.v3.jsonl*":"*.jsonl";
                             if(!Directory.Exists(src.Folder)){
                                 if(watchers.Remove(src.Folder,out var removed))removed.Dispose();
                                 string parent=Path.GetDirectoryName(src.Folder)!;
@@ -139,7 +143,7 @@ internal sealed class AgentActivityFeed
                             }
                             if(waiting.Remove(src.Folder,out var old))old.Dispose();
                             if(!watchers.ContainsKey(src.Folder)){
-                                var w=new FileSystemWatcher(src.Folder,"*.jsonl"){
+                                var w=new FileSystemWatcher(src.Folder,pattern){
                                     IncludeSubdirectories=true,
                                     NotifyFilter=NotifyFilters.Size|NotifyFilters.LastWrite|NotifyFilters.FileName
                                 };
@@ -150,8 +154,8 @@ internal sealed class AgentActivityFeed
                                 w.Error+=(_,_)=>{dirty["*"]="";Ping();};
                                 watchers.Add(src.Folder,w);w.EnableRaisingEvents=true;
                             }
-                            foreach(var f in new DirectoryInfo(src.Folder).EnumerateFiles("*.jsonl",
-                                new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=1,
+                            foreach(var f in new DirectoryInfo(src.Folder).EnumerateFiles(pattern,
+                                new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=dsh?2:1,
                                     AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=true}))
                                 if(f.LastWriteTimeUtc>DateTime.UtcNow.AddMinutes(-20)) Mark(f.FullName,src.App);
                         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException){}
@@ -187,7 +191,7 @@ internal sealed class AgentActivityFeed
             if(p.Value.Last<now.AddMinutes(-20))sessions.Remove(p.Key);
         // Choose the latest state before filtering: a completed mirror wins over a stale active copy.
         return sessions
-            .GroupBy(x=>x.Value.App+":"+Path.GetFileName(x.Key),StringComparer.OrdinalIgnoreCase)
+            .GroupBy(x=>x.Value.App+":"+(x.Value.App==DshJournal.App?Path.GetFileName(Path.GetDirectoryName(x.Key)):Path.GetFileName(x.Key)),StringComparer.OrdinalIgnoreCase)
             .Select(g=>g.MaxBy(x=>(x.Value.Last,x.Value.Ended)).Value)
             .Where(s=>s.Running)
             .Select(s=>new AgentSample(s.App,s.Model,s.Sampled,s.Rate)).ToArray();
@@ -196,6 +200,11 @@ internal sealed class AgentActivityFeed
     internal void Tail(string path,string app){
         using var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
         long end=fs.Length;
+        if(app==DshJournal.App){
+            if(!sessions.TryGetValue(path,out var run) || run.Offset>end)sessions[path]=run=new Session(app);
+            if(run.Offset<end)run.Offset=DshJournal.Read(fs,run.Offset,end,entry=>DshEvent(run,entry));
+            return;
+        }
         if(!sessions.TryGetValue(path,out var s)||s.Offset>end){
             sessions[path]=s=new Session(app);
             s.Offset=Math.Max(0,end-1024*1024);s.Skip=s.Offset!=0;
@@ -216,6 +225,23 @@ internal sealed class AgentActivityFeed
             }
             s.Offset+=start;
         }
+    }
+
+    static void DshEvent(Session s,DshJournal.Entry e){
+        DateTime time=e.Time;
+        if(time>DateTime.UtcNow.AddMinutes(1) || time<s.Last)return;
+        if(e.Type is "turn/end" or "turn/cancel" or "turn/error" or "session/end-seed"){
+            s.End(time);return;
+        }
+        if(e.Type=="turn/start"){
+            var inherited=s.Model;
+            s.Start(time);s.Model=inherited;
+        }
+        if(e.Model!="" && s.Model!=e.Model){s.Model=e.Model;s.Rate=-1;s.Sampled=default;}
+        if(!s.Running)return;
+        s.Last=time;
+        if(e.Type=="step/start")s.Previous=time;
+        if(e.Type=="assistant/message")s.Count(time,e.Output,e.Id);
     }
 
     static JsonElement Get(JsonElement j,string key) =>
@@ -244,16 +270,22 @@ internal sealed class AgentActivityFeed
             else if(stamp.ValueKind==JsonValueKind.String && stamp.TryGetDateTimeOffset(out var dt))time=dt.UtcDateTime;
             else return;
             if(time>DateTime.UtcNow.AddMinutes(1) || time<s.Last)return;
-            if(s.App=="WorkBuddy"){
+            if(LocalTokenStats.IsBuddy(s.App)){
                 if(type is "acp-terminal-state" or "abort" or "cancelled"){s.End(time);return;}
-                if(type=="message" && Str(j,"role")=="user"){s.Start(time);return;}
-                if(s.Ended || type is not ("message" or "reasoning" or "function_call" or "function_call_result"))return;
+                bool start=type=="message" && Str(j,"role")=="user";
+                if(start)s.Start(time);
+                if(s.Ended || type=="model-usage" && !s.Running ||
+                   type is not ("message" or "reasoning" or "function_call" or "function_call_result" or "model-usage"))return;
                 s.Last=time;
                 var p=Get(j,"providerData");
-                string model=AgentSample.Label(Str(p,"requestModelName"));
-                if(model=="")model=AgentSample.Label(Str(p,"model"));
-                if(model!=""){if(model!=s.Model)s.Rate=-1;s.Model=model;}
+                // requestModelName may be a routing alias, or identical across regions.
+                string model=AgentSample.Label(Str(p,"model"));
+                if(model=="")model=AgentSample.Label(Str(p,"requestModelName"));
+                if(model=="")model=AgentSample.Label(Str(p,"requestModelId"));
+                if(model!=""){if(model!=s.Model){s.Rate=-1;s.Sampled=default;}s.Model=model;}
                 s.Running=true;
+                if(start)return;
+                if(type=="function_call_result"){s.Previous=time;return;}
                 var tokens=Num(Get(p,"usage"),"outputTokens");
                 if(tokens==0)tokens=Num(Get(p,"rawUsage"),"completion_tokens");
                 string step=Str(p,"messageId");

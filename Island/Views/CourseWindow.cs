@@ -104,13 +104,9 @@ public partial class CourseWindow : Window
 			return;
 		}
 		CourseWindow courseWindow = (_instance = new CourseWindow());
-		Rect workArea = SystemParameters.WorkArea;
-		courseWindow.Left = workArea.Left + Math.Max(10.0, (workArea.Width - courseWindow.Width) / 2.0);
-		courseWindow.Top = workArea.Top + Math.Max(10.0, (workArea.Height - courseWindow.Height) / 2.0);
+		GlassDrag.FitPage(courseWindow,1000,640);
 		courseWindow.Show();
-		// 文字跟着背后屏幕底色反色（先把窗口自己排除出捕获，再采样一次）
-		InkTheme.ExcludeSelfFromCapture(courseWindow);
-		InkTheme.Apply(courseWindow);
+		GlassDrag.FitPage(courseWindow,1000,640);
 		courseWindow.AnimateIn();
 		courseWindow.Render();
 	}
@@ -242,7 +238,7 @@ public partial class CourseWindow : Window
 				FontSize = 13.0,
 				FontWeight = (flag ? FontWeights.Bold : FontWeights.SemiBold),
 				Foreground = (flag
-					? new SolidColorBrush(Color.FromRgb(0, 122, byte.MaxValue))
+					? InkTheme.Res(this, InkTheme.KeyAccent, Color.FromRgb(0, 122, byte.MaxValue))
 					: InkTheme.Res(this, InkTheme.KeyText, Color.FromRgb(29, 29, 31))),
 				HorizontalAlignment = HorizontalAlignment.Center,
 				Margin = new Thickness(0.0, 4.0, 0.0, 6.0)
@@ -332,7 +328,7 @@ public partial class CourseWindow : Window
 		Border border = new Border
 		{
 			CornerRadius = new CornerRadius(9.0),
-			Background = new SolidColorBrush(Color.FromArgb(48, byte.MaxValue, byte.MaxValue, byte.MaxValue)),
+			Background = InkTheme.Res(this, "PaneFill", Colors.Transparent),
 			Margin = new Thickness(0.0, 0.0, 0.0, 4.0),
 			ToolTip = $"{c.Teacher}\n{c.Location} {c.Periods}\n{c.Weeks}"
 		};

@@ -22,6 +22,20 @@ public partial class App : Application
 
 	public static bool ShuttingDown;
 
+	private void PopupTipOpened(object sender, RoutedEventArgs args)
+	{
+		if (sender is not System.Windows.Controls.ToolTip tip ||
+			tip.ReadLocalValue(System.Windows.Controls.Control.TemplateProperty) != DependencyProperty.UnsetValue) return;
+		var target = tip.PlacementTarget ?? System.Windows.Input.Mouse.DirectlyOver as UIElement;
+		if (target == null || Window.GetWindow(target) is not { } owner) return;
+		tip.BorderBrush = IslandGlass.Rim;
+		if (owner.Resources["TipMaterial"] is System.Windows.Media.Brush material)
+		{
+			tip.Background = material;
+			tip.Foreground = owner.Foreground;
+		}
+	}
+
 
 	protected override void OnStartup(StartupEventArgs e)
 	{
@@ -88,6 +102,9 @@ public partial class App : Application
 		Log("wpf island started");
 		IslandWindow island = IslandWindow.Ensure();
 		MsgPopupWindow.Attach(island);
+		bool linked=e.Args.Contains("--arrival-linked");
+		if(linked || e.Args.Contains("--arrival-solo") || !SuiteLink.Managed)
+			island.PrepareArrival(linked);
 		if (openPerf) island.ShowActivated = false;
 		island.Show();
 		if (e.Args.Contains("--usage")) Dispatcher.InvokeAsync(TokenWindow.Open, DispatcherPriority.Loaded);

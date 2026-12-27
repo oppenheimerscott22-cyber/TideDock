@@ -1,9 +1,12 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using AI_Island.Native;
+using AI_Island.Services;
 namespace AI_Island.Views;
 
 public partial class IslandWindow
@@ -20,17 +23,55 @@ public partial class IslandWindow
     }
     static Destination[] Targets(params string[] names){
         var entries=new List<Destination>();
+        using var current=Process.GetCurrentProcess();
+        int session=current.SessionId;
         foreach(var name in names){
             foreach(var p in Process.GetProcessesByName(name)){
                 using(p)try{
                     nint h=p.MainWindowHandle;
-                    if(h==0 || p.SessionId!=Process.GetCurrentProcess().SessionId)continue;
+                    if(h==0 || p.SessionId!=session)continue;
                     string title=p.MainWindowTitle;
                     entries.Add(new(h,(uint)p.Id,title.Length>64?title[..63]+"…":title));
                 }catch(Exception){}
             }
         }
         return entries.DistinctBy(t=>t.H).ToArray();
+    }
+    // Both clients have Electron renderers and a separate launcher. Never
+    // search by a shared title or fall back to the other region's AppID.
+    static (string[] Processes,string AppId) AgentRoute(string app)=>app switch {
+        LocalTokenStats.BuddyCN=>(["WorkBuddy-app","WorkBuddy"],"WorkBuddy.WorkBuddy"),
+        LocalTokenStats.BuddyAI=>(["WorkBuddyAI-app","WorkBuddyAI"],"WorkBuddy.WorkBuddyAI"),
+        "Antigravity"=>(["Antigravity"],"electron.app.Antigravity"),
+        "Claude Code"=>(["Claude","ClaudeCode","claude-code"],""),
+        _=>([],"")
+    };
+    static bool DshTitle(string caption)=>caption.Contains("DeepSeek Harness",StringComparison.OrdinalIgnoreCase) ||
+        caption.Equals("DSH",StringComparison.OrdinalIgnoreCase) ||
+        caption.StartsWith("DSH ",StringComparison.OrdinalIgnoreCase) ||
+        caption.StartsWith("DSH ·",StringComparison.OrdinalIgnoreCase);
+    static async Task OpenDsh(ContentControl cell,Caption item){
+        try{
+            var targets=Targets("msedge","chrome","firefox","brave","dsh","WindowsTerminal","wezterm-gui",
+                "ConEmu64","alacritty","pwsh","powershell","cmd").Where(t=>DshTitle(t.Caption)).ToArray();
+            if(targets.Length==1 && targets[0].Activate())return;
+            if(targets.Length>0){AgentDetails(cell,item,targets,"选择 DSH 窗口");return;}
+            // Only reconnect to a running loopback instance, never start a second server.
+            const string address="http://127.0.0.1:3080/";
+            using var timeout=new CancellationTokenSource(1400);
+            using var client=new HttpClient(new HttpClientHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false});
+            using var response=await client.GetAsync(address,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
+            if(response.IsSuccessStatusCode){
+                using var body=await response.Content.ReadAsStreamAsync(timeout.Token);
+                var header=new byte[4096];
+                int count=await body.ReadAtLeastAsync(header,header.Length,false,timeout.Token);
+                if(Encoding.UTF8.GetString(header,0,count).Contains("DeepSeek Harness",StringComparison.OrdinalIgnoreCase)){
+                    using var launch=Process.Start(new ProcessStartInfo(address){UseShellExecute=true});return;
+                }
+            }
+        }catch(Exception ex) when(ex is HttpRequestException or System.IO.IOException or OperationCanceledException or System.ComponentModel.Win32Exception){}
+        if(cell.IsVisible && cell.Content is Caption {App:DshJournal.App})
+            AgentDetails(cell,item,null,"未找到运行中的 DSH 网页或终端，未新建会话");
     }
     static void AgentDetails(ContentControl cell,Caption label,Destination[]? choices=null,string? note=null){
         var menu=new ContextMenu{PlacementTarget=cell,Placement=PlacementMode.Bottom};
@@ -49,12 +90,9 @@ public partial class IslandWindow
                 using var opener=Process.Start(new ProcessStartInfo($"codex://threads/{item.Thread:D}"){UseShellExecute=true});
                 return true;
             }
-            Destination[] targets=item.App switch {
-                "WorkBuddy"=>Targets("WorkBuddyAI-app","WorkBuddy"),
-                "Antigravity"=>Targets("Antigravity"),
-                "Claude Code"=>Targets("Claude","ClaudeCode","claude-code"),
-                _=>[]
-            };
+            if(item.App==DshJournal.App){_=OpenDsh(cell,item);return true;}
+            var route=AgentRoute(item.App);
+            var targets=Targets(route.Processes);
             if(item.App=="Claude Code"){
                 var terminals=Targets("WindowsTerminal","wezterm-gui","Code","Cursor","ConEmu64","alacritty");
                 var named=terminals.Where(x=>x.Caption.Contains("claude",StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -68,11 +106,7 @@ public partial class IslandWindow
             if(targets.Length!=0){
                 AgentDetails(cell,item,targets,"选择要打开的窗口");return false;
             }
-            string id=item.App switch{
-                "WorkBuddy"=>"WorkBuddy.WorkBuddyAI",
-                "Antigravity"=>"electron.app.Antigravity",
-                _=>""
-            };
+            string id=route.AppId;
             if(id!=""){
                 using var launch=Process.Start(new ProcessStartInfo("explorer.exe",@"shell:AppsFolder\"+id){UseShellExecute=true});
                 return true;

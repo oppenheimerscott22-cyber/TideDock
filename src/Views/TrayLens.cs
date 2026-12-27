@@ -18,36 +18,52 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
     [DllImport("dwmapi.dll")]static extern int DwmRegisterThumbnail(nint dst,nint src,out nint t);
     [DllImport("dwmapi.dll")]static extern int DwmUnregisterThumbnail(nint t);
     [DllImport("dwmapi.dll")]static extern int DwmUpdateThumbnailProperties(nint t,ref Thumb p);
-    [DllImport("user32.dll")]static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")]static extern nint WindowFromPoint(POINT p);
     [DllImport("user32.dll")]static extern nint GetAncestor(nint h,uint flags);
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
     internal Rect[] Cells=[];
+    internal TrayGlyphs? Art;
     HwndSource? front;
     readonly DrawingVisual highlight=new();
     nint thumb;
-    Rect cell=Rect.Empty;
+    Rect cell=Rect.Empty,target=Rect.Empty;
     long stamp;
     double amount;
     bool running,dead;
-    Rect Hover(){
-        if(!GetCursorPos(out var p)||p.X<box.Left||p.X>=box.Right||p.Y<box.Top||p.Y>=box.Bottom ||
-           GetAsyncKeyState(1)<0||GetAsyncKeyState(2)<0||GetAncestor(WindowFromPoint(p),2)!=tray)return Rect.Empty;
-        foreach(var r in Cells)if(r.Contains(p.X-box.Left,p.Y-box.Top))return r;
-        return Rect.Empty;
-    }
-    internal void Poll(){
-        if(dead||running)return;
-        var hit=Hover();
-        if(hit==cell)return;
+    internal void Poll(Rect hit,POINT p){
+        if(dead)return;
+        // Use the same cursor sample that installed the hit region. A second
+        // sample during animation can land beyond it and flicker on fast moves.
+        if(!hit.IsEmpty){
+            var cfg=style();
+            if((!cfg.Focus && !cfg.Lens) || GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0 ||
+               GetAncestor(WindowFromPoint(p),2)!=tray)hit=Rect.Empty;
+        }
+        target=hit;
+        if(running || hit==cell)return;
         running=true;stamp=Environment.TickCount64-12;
         CompositionTarget.Rendering+=Draw;
     }
+    internal static RECT ZoomBounds(RECT core,double pitch,double amount,int zoom){
+        var lens=TideBar.LensAt(0,amount);
+        int side=core.Right-core.Left;
+        int extra=(int)Math.Round(side*(lens.Zoom-1)*Math.Clamp(zoom,0,35)/20);
+        int left=core.Left-extra/2;
+        // Lift from the bottom edge. The old icon must never peek out below
+        // the magnified one, including between frames at fractional DPI.
+        int top=Math.Clamp((int)Math.Round(core.Top-extra*.5+lens.Rise*pitch/55),core.Top-extra,core.Top);
+        return new RECT{Left=left,Top=top,Right=left+side+extra,Bottom=top+side+extra};
+    }
     void Stop(){CompositionTarget.Rendering-=Draw;running=false;}
+    internal void Reset(){
+        if(running)Stop();
+        cell=target=Rect.Empty;amount=0;
+        if(front!=null)ShowWindow(front.Handle,SW_HIDE);
+    }
     void Draw(object? sender,EventArgs args){
         try{
             if(dead||!IsWindowVisible(tray)){Dispose();return;}
-            var hit=Hover();
+            var hit=target;
             var cfg=style();
             bool active=!hit.IsEmpty && (cfg.Focus||cfg.Lens);
             if(active && hit!=cell){cell=hit;amount=0;}
@@ -56,8 +72,7 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
             stamp=now;
             amount+=((active?1:0)-amount)*step;
             if(!active && amount<.01){
-                Stop();cell=Rect.Empty;amount=0;
-                if(front!=null)ShowWindow(front.Handle,SW_HIDE);
+                Reset();
                 return;
             }
             if(active && amount>.99){amount=1;Stop();}
@@ -67,28 +82,27 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
                     PositionX=box.Left,PositionY=box.Top,UsesPerPixelOpacity=true
                 }){RootVisual=highlight,SizeToContent=SizeToContent.Manual};
                 front.CompositionTarget.BackgroundColor=Colors.Transparent;
+                TideDock.Panels.CapsuleGlass.ClearSystemBackdrop(front.Handle);
                 if(DwmRegisterThumbnail(front.Handle,tray,out thumb)!=0)thumb=0;
             }
             double x=cell.Left+cell.Width/2,y=cell.Top+cell.Height/2;
             var pitch=cell.Width/dpi;
+            var glyph=Art?.Find(cell);
             using(var dc=highlight.RenderOpen()){
                 dc.PushTransform(new MatrixTransform(front.CompositionTarget.TransformFromDevice));
                 dc.PushTransform(new ScaleTransform(dpi,dpi));
                 if(cfg.Focus)TideBar.DrawFocus(dc,x/dpi,y/dpi,pitch,amount,pitch/55);
-                dc.Pop();dc.Pop();
+                dc.Pop();
+                if(cfg.Lens && glyph!=null){
+                    var target=ZoomBounds(TrayGlass.IconCore(cell,dpi),cell.Width,amount,cfg.Zoom);
+                    dc.DrawImage(glyph,new Rect(target.Left,target.Top,target.Right-target.Left,target.Bottom-target.Top));
+                }
+                dc.Pop();
             }
             if(thumb!=0){
-                var lens=TideBar.LensAt(0,amount);
-                // Limit the source to the icon plus a small safety margin so its
-                // background never cuts through the top of the focus stroke.
-                double half=cell.Width*.238;
-                double size=half*(1+(lens.Zoom-1)*cfg.Zoom/20);
-                double lift=Math.Max(lens.Rise*cell.Width/55,size-cell.Width*.37);
-                static RECT Area(double x,double y,double r)=>new(){
-                    Left=(int)Math.Round(x-r),Top=(int)Math.Round(y-r),
-                    Right=(int)Math.Round(x+r),Bottom=(int)Math.Round(y+r)};
-                var props=new Thumb{Flags=15,Source=Area(x,y,half),Destination=Area(x,y+lift,size),
-                    Visible=cfg.Lens?1:0,Opacity=255};
+                var core=TrayGlass.IconCore(cell,dpi);
+                var props=new Thumb{Flags=15,Source=core,Destination=ZoomBounds(core,cell.Width,amount,cfg.Zoom),
+                    Visible=cfg.Lens && glyph==null?1:0,Opacity=255};
                 if(DwmUpdateThumbnailProperties(thumb,ref props)!=0){DwmUnregisterThumbnail(thumb);thumb=0;}
             }
             if(!IsWindowVisible(front.Handle))

@@ -25,6 +25,7 @@ internal sealed class TideBar:IDisposable
     [DllImport("user32.dll")]static extern bool PostMessageW(nint h,int msg,nint w,nint l);
     [DllImport("TideGlass.dll")]static extern int GlassCreate(nint window,int w,int h,float scale,out nint result);
     [DllImport("TideGlass.dll")]static extern int GlassResize(nint glass,int w,int h,float scale);
+    [DllImport("TideGlass.dll")]static extern int GlassReveal(nint glass,float x,float y,float width,float height,float scale);
     [DllImport("TideGlass.dll")]static extern void GlassClose(nint glass);
     readonly DockPreview preview=new();
     readonly WindowCue cue=new();
@@ -46,7 +47,11 @@ internal sealed class TideBar:IDisposable
     bool showing,enabled,disposed,dirty=true,sysDirty=true,previewed,wasMoving;
     long hover,leave,completed,pressTime,frameTime,tipSince;
     bool suppressTip,blockCard;
-    bool startShown;
+    bool startShown,panelWasOpen,holdStart;
+    static int PanelFor(int slot,string? app,string? part)=>slot switch{
+        0=>1,-2 when part=="Clock"=>2,>0 when app=="explorer"=>0,_=>-1
+    };
+    int startTicket;
     internal static bool CanHoverStart(int slot,long elapsed,bool shown,bool blocked,bool down)=>
         slot==0 && elapsed>=250 && !shown && !blocked && !down;
     bool StartDown()=>GetAsyncKeyState(1)<0||GetAsyncKeyState(2)<0||GetAsyncKeyState(4)<0||GetAsyncKeyState(27)<0;
@@ -55,9 +60,11 @@ internal sealed class TideBar:IDisposable
         return App.Present(1,(d,left+d.Px(Center(0)),top),button,passive);
     }
     void QueueStart(){
+        int ticket=++startTicket;
         startShown=suppressTip=true;
         tooltip.Hide();
         front.Dispatcher.BeginInvoke(new Action(()=>{
+            if(ticket!=startTicket || holdStart || App.VisiblePanel(1,d)!=null)return;
             if(disposed||!showing||!startShown||selected!=0||blockCard||GlassMenu.IsOpen||StartDown()||
                 !GetCursorPos(out var pt)||!Near(pt)||WindowFromPoint(pt)!=front.Handle||Hit((pt.X-left)/s)!=0)return;
             PresentStart(true);
@@ -65,13 +72,56 @@ internal sealed class TideBar:IDisposable
     }
     POINT blockedAt;
     string pressId="";
+    double pressX;
+    internal LayoutMemory? Layouts {get;init;}
     double mouse=-1;
     nint active;
     DockApp[] apps=[];
-    readonly Dictionary<string,long> launch=new();
+    bool AnimateIcons=>Motion && !Arriving && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    internal bool MovingIcon=>showing && cue.Active;
     readonly Dictionary<string,double> oldPos=new();
     long layoutStart;
+    double arrivalMs=DockArrival.Duration;
+    bool revealing,skipAperture;
+    internal bool Arriving=>arrivalMs<DockArrival.Duration;
+    internal bool OnScreen=>showing&&!disposed;
+    internal void BeginArrival(){
+        if(disposed || !Motion)return;
+        Leave();
+        power=0;
+        oldPos.Clear();cue.Clear();layoutStart=0;
+        arrivalMs=0;
+        StepArrival(0);
+    }
+    void RevealShell(){
+        if(glass==0 || skipAperture)return;
+        if(arrivalMs<480){
+            Rect part=DockArrival.Shell(arrivalMs,width,H);
+            try{
+                if(GlassReveal(glass,(float)(part.X*s),(float)(part.Y*s),
+                    (float)(part.Width*s),(float)(part.Height*s),(float)s)>=0){
+                    revealing=true;return;
+                }
+            }catch(EntryPointNotFoundException){ /* Older installed native component. */ }
+            skipAperture=true;
+        }
+        if(!revealing && !skipAperture)return;
+        revealing=false;
+        if(GlassResize(glass,w,h,(float)s)<0){
+            ShowWindow(back,SW_HIDE);GlassClose(glass);glass=0;
+        }
+    }
+    internal void StepArrival(double ms){
+        if(!Arriving)return;
+        arrivalMs=Motion?Math.Clamp(ms,0,DockArrival.Duration):DockArrival.Duration;
+        RevealShell();
+        double opacity=DockArrival.Tray(arrivalMs);
+        tray.Opacity=opacity;
+        tray.Transform=opacity is >0 and <1?new TranslateTransform(0,(1-opacity)*5):null;
+        dirty=true;
+    }
     Forms.ContextMenuStrip? context;
+    string? contextId;
     public Desk Display=>d;
     internal (Desk Screen,int X,int BarY)? SettingsAnchor(POINT p){
         if(!showing || disposed || p.X<d.X || p.X>=d.Right || p.Y<d.Top || p.Y>=d.Bottom)return null;
@@ -85,19 +135,13 @@ internal sealed class TideBar:IDisposable
     public string Details=>$"{d.Monitor}:{left},{top},{w}x{h} {Count} slots={slots+1} px={icon*s:0.#} {(glass!=0?"gpu":"solid")} {(showing?"visible":"away")}";
     public int ZoomPercent=20,PreviewDelay=335;
     public bool Focus=true,Lens=true,Links=true,Previews=true;
-    static readonly Brush tint=Frozen(new SolidColorBrush(Color.FromArgb(0x14,9,9,9))),
+    static readonly Brush tint=Panels.CapsuleGlass.Wash,
         fallback=Frozen(new SolidColorBrush(Color.FromArgb(224,32,33,36))),
         live=Frozen(new SolidColorBrush(Color.FromRgb(94,205,253))),
         dot=Frozen(new SolidColorBrush(Color.FromArgb(156,255,255,255))),
         startBrush=Frozen(new LinearGradientBrush(Color.FromRgb(121,226,255),Color.FromRgb(0,142,242),70));
-    static readonly Pen rim=MakeRim();
+    static readonly Pen rim=Frozen(new Pen(Panels.CapsuleGlass.Rim,1));
     static T Frozen<T>(T item)where T:Freezable{item.Freeze();return item;}
-    static Pen MakeRim(){
-        var b=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};
-        foreach(var (v,t,a) in new[]{(224,0d,105),(112,.1,112),(80,.25,112),(41,.5,112),(80,.75,112),(112,.9,112),(208,1d,101)})
-            b.GradientStops.Add(new(Color.FromArgb((byte)a,(byte)v,(byte)v,(byte)v),t));
-        return Frozen(new Pen(b,1));
-    }
     public TideBar(Desk display,DockCatalog data,Action menu,Action animate){
         d=display;s=d.Scale;catalog=data;openMenu=menu;wake=animate;
         system=new(menu,OpenTray);
@@ -110,12 +154,24 @@ internal sealed class TideBar:IDisposable
             ExtendedWindowStyle=0x08000088,UsesPerPixelOpacity=true
         }){SizeToContent=SizeToContent.Manual,RootVisual=root};
         front.AddHook(Message);
+        TideDock.Panels.CapsuleGlass.ClearSystemBackdrop(front.Handle);
+        front.DpiChanged+=(_,_)=>front.Dispatcher.BeginInvoke(new Action(()=>{
+            if(!disposed && showing)Place();
+        }));
         front.CompositionTarget.BackgroundColor=Colors.Transparent;
+    }
+    // The icon centre and the popup share the painter's cell and actual HWND
+    // origin, including after a display handoff or a change in the slot count.
+    (Desk Screen,int Center,int Top) TrayAnchor(){
+        int offset=d.Px(sys+system.TrayAnchorX(tw));
+        return GetWindowRect(front.Handle,out var b)?(d,b.Left+offset,b.Top):(d,left+offset,top);
     }
     internal async void OpenTray(){
         if(disposed || !showing)return;
-        var ok=await TrayFlyout.Show(d,left+d.Px(sys+18),top);
-        if(ok==true && !disposed && showing)await TrayGlass.Attach(()=>!disposed && showing,()=> (Focus,Lens,ZoomPercent));
+        if(TrayGlass.ToggleExisting(Motion))return;
+        var anchor=TrayAnchor();
+        var ok=await TrayFlyout.Show(d,anchor.Center,anchor.Top);
+        if(ok==true && !disposed && showing)await TrayGlass.Attach(()=>!disposed && showing,()=> (Focus,Lens,ZoomPercent),Motion,TrayAnchor);
         if(ok==false && !disposed && showing)openMenu();
     }
     internal static (int Slots,double Pitch,double Size,double Width) Fit(double screen,double zone,int count){
@@ -140,6 +196,7 @@ internal sealed class TideBar:IDisposable
                 if(hr<0)App.Log($"glass unavailable 0x{hr:X}");
             }catch(Exception e){App.Log("glass "+e.GetType().Name);}
         }else if(glass!=0 && GlassResize(glass,w,h,(float)s)<0){GlassClose(glass);glass=0;}
+        if(Arriving)RevealShell();
         if(showing)Place();
         dirty=sysDirty=true;
     }
@@ -163,6 +220,8 @@ internal sealed class TideBar:IDisposable
         showing=on;
         if(on){Place();wake();}
         else{
+            cue.Clear();
+            StepArrival(DockArrival.Duration);
             Leave();
             ShowWindow(front.Handle,SW_HIDE);
             if(back!=0)ShowWindow(back,SW_HIDE);
@@ -178,7 +237,8 @@ internal sealed class TideBar:IDisposable
         if(!layout){
             for(int i=0;i<items.Length;i++){
                 if(apps[i].Progress!=items[i].Progress || !apps[i].Windows.SequenceEqual(items[i].Windows) || apps[i].Icon!=items[i].Icon){
-                    if(items[i].Windows.Length>apps[i].Windows.Length)launch[items[i].Id]=now;
+                    if(AnimateIcons && items[i].Windows.Length>apps[i].Windows.Length)
+                        cue.Begin(items[i].Id,0,WindowCue.Kind.Launch,WindowCue.Now);
                     if(selected>0 && i==first+selected-1 && !apps[i].Windows.SequenceEqual(items[i].Windows)){
                         preview.Hide();previewed=false;hover=now;
                     }
@@ -187,9 +247,10 @@ internal sealed class TideBar:IDisposable
             }
         }else{
             oldPos.Clear();
-            if(back!=0 && SystemParameters.ClientAreaAnimation){
+            if(back!=0 && !Arriving && SystemParameters.ClientAreaAnimation){
                 for(int i=0;i<slots;i++)oldPos[apps[i+first].Id]=left/s+Center(i+1);
-                foreach(var item in items)if(!apps.Any(a=>a.Id==item.Id))launch[item.Id]=now;
+                if(AnimateIcons)foreach(var item in items)if(!apps.Any(a=>a.Id==item.Id))
+                    cue.Begin(item.Id,0,WindowCue.Kind.Launch,WindowCue.Now);
                 layoutStart=now;
             }
             Leave();
@@ -210,6 +271,7 @@ internal sealed class TideBar:IDisposable
     int Hit(double x)=>x<Pad?0:x>=sys?-2:Math.Clamp((int)((x-Pad)/pitch),0,slots);
     DockApp? At(int slot)=>slot>0 && slot<=slots?apps[first+slot-1]:null;
     void Leave(){
+        startTicket++;
         startShown=false;
         selected=-1;pressed=-1;previewed=false;mouse=-1;leave=0;suppressTip=false;tooltip.Hide();
         preview.Hide();dirty=sysDirty=true;
@@ -217,7 +279,10 @@ internal sealed class TideBar:IDisposable
     // Rendering stops when the lens reaches equilibrium. The existing 90 ms
     // housekeeping pulse must still dismiss a card after a fast mouse exit.
     public void CheckCards(long now,POINT p,bool cursorOk,bool changed){
-        cue.Expire();
+        cue.Expire(WindowCue.Now);
+        // A stationary lens stops rendering, even if focus blocked a tooltip.
+        if(blockCard && cursorOk && !Near(p))blockCard=false;
+        if(holdStart && cursorOk && (!Near(p)||Hit((p.X-left)/s)!=0))holdStart=false;
         if(disposed || (!preview.IsOpen && !tooltip.IsOpen && selected==-1))return;
         if(preview.IsDragging && cursorOk && !changed && !GlassMenu.IsOpen)return;
         bool invalid=preview.IsOpen && preview.Stale;
@@ -238,7 +303,8 @@ internal sealed class TideBar:IDisposable
         if(!showing||disposed)return false;
         if(active!=fg){active=fg;dirty=true;}
         double dt=Math.Clamp((now-frameTime)/1000d,.001,.08);frameTime=now;
-        bool inside=Near(p) && WindowFromPoint(p)==front.Handle && !GlassMenu.IsOpen;
+        // No preview or Start flyout just because a slot passes under the cursor.
+        bool inside=!Arriving && Near(p) && WindowFromPoint(p)==front.Handle && !GlassMenu.IsOpen;
         if(pressed!=-1 && now-pressTime>250 && GetAsyncKeyState(1)>=0 && GetAsyncKeyState(2)>=0){
             pressed=-1;dirty=true;
         }
@@ -262,7 +328,7 @@ internal sealed class TideBar:IDisposable
             mouse=x;
             DockApp? item=At(pick);
             if(GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0)hover=now;
-            if(pick==0 && CanHoverStart(pick,now-hover,startShown,blockCard,StartDown())){
+            if(pick==0 && CanHoverStart(pick,now-hover,startShown||holdStart,blockCard,StartDown())){
                 QueueStart();
             }else if(!blockCard && Previews && !previewed && item!=null && item.Windows.Length>0 && now-hover>=PreviewDelay){
                 preview.Show(item.Windows,left+d.Px(Center(pick)),top,d.X,d.Right);
@@ -279,6 +345,7 @@ internal sealed class TideBar:IDisposable
             if(leave==0)leave=now;
             if(now-leave>(preview.IsOpen?245:65))Leave();
         }
+        if(pick!=0)holdStart=false;
         bool hot=selected>=0 && (inside || overPreview);
         double target=hot?1:0;
         if(Math.Abs(target-power)>.001 || (hot && Math.Abs(mouse-focus)>.02)){
@@ -296,7 +363,8 @@ internal sealed class TideBar:IDisposable
             sysDirty=false;
         }
         string player=Links?DockLayout.Canon(signals.PlayingProcess):"";
-        bool moving=launch.Count>0 || layoutStart>0 || (Links && (completed>0|| now-signals.WeChatAt<950||
+        if(cue.Active && !AnimateIcons)cue.Clear();
+        bool moving=cue.Active || layoutStart>0 || (Links && (completed>0|| now-signals.WeChatAt<950||
             apps.Any(a=>busy.Contains(a.Key)||a.Key==player && player!="")));
         if(dirty||moving||wasMoving){
             Draw(now,busy,signals,player);
@@ -320,12 +388,18 @@ internal sealed class TideBar:IDisposable
     }
     void Draw(long now,ISet<string> busy,DockSignals signals,string player){
         using var dc=paint.RenderOpen();
-        dc.DrawRoundedRectangle(glass==0?fallback:tint,rim,new Rect(.5,.5,width-1,H-1),H*.5,H*.5);
+        bool growing=arrivalMs<480 && (glass==0 || !skipAperture);
+        Rect shell=growing?DockArrival.Shell(arrivalMs,width,H):new Rect(0,0,width,H);
+        dc.DrawRoundedRectangle(glass==0?fallback:tint,rim,Rect.Inflate(shell,-.5,-.5),shell.Height*.5,shell.Height*.5);
+        if(growing)dc.PushClip(new RectangleGeometry(shell,shell.Height*.5,shell.Height*.5));
         if(layoutStart>0 && now-layoutStart>=240){layoutStart=0;oldPos.Clear();}
         if(now-completed>=900)completed=0;
-        if(launch.Count>0)foreach(var id in launch.Keys.ToArray())if(now-launch[id]>=470)launch.Remove(id);
+        long iconTime=cue.Active?WindowCue.Now:0;
         for(int j=0;j<=slots;j++){
             double cx=Center(j),cy=H*.5-1;
+            var wave=Arriving?DockArrival.Icon(arrivalMs,cx*2/width-1):default;
+            if(Arriving && wave.Opacity<=0)continue;
+            using var reveal=Arriving?new DockArrival.Slot(dc,cx,cy,wave.Scale,wave.Offset,wave.Opacity):default;
             var app=At(j);
             if(app!=null && layoutStart>0 && oldPos.TryGetValue(app.Id,out double from))
                 cx+=(from-left/s-cx)*Math.Pow(1-(now-layoutStart)/240d,3);
@@ -339,12 +413,22 @@ internal sealed class TideBar:IDisposable
             if(Focus && power>0 && Math.Abs(dist)<pitch*.95){
                 DrawFocus(dc,cx,29,pitch,power*Math.Max(0,1-Math.Abs(dist)/pitch));
             }
-            if(app!=null && launch.TryGetValue(app.Id,out long start) && SystemParameters.ClientAreaAnimation){
-                double t=(now-start)/470d;
-                cy-=Math.Abs(Math.Sin(t*6.283))*6*(1-t);
-            }
             if(pressed==j && now-pressTime<750)size*=.91;
+            if(j>0 && selected==j && pressed>0 && pressed!=j && Layouts?.Ready==true &&
+               Math.Abs(mouse-pressX)>6 && GetAsyncKeyState(1)<0){
+                double edge=Center(j)+(j>pressed?1:-1)*pitch*.5;
+                dc.DrawRoundedRectangle(live,null,new Rect(edge-1,14,2,H-28),1,1);
+            }
             double x=Math.Round((cx-size/2)*s)/s,y=Math.Round((cy-size/2)*s)/s;
+            if(iconTime!=0 && app!=null && pressed!=j){
+                var pose=cue.At(app.Id,iconTime);
+                // Pixel-align the rest position only. Keep fractional movement
+                // at high refresh rates and clear the edge at maximum zoom.
+                double delta=size*(pose.Scale-1);
+                x-=delta*.5;
+                size+=delta;
+                y=Math.Clamp(y+pose.Y-delta*.5,1,H-size-1);
+            }
             if(j==0){
                 double a=(size-1.35)/2;
                 for(int k=0;k<4;k++)dc.DrawRoundedRectangle(startBrush,null,new Rect(x+(k%2)*(size-a),y+(k/2)*(size-a),a,a),.75,.75);
@@ -355,7 +439,7 @@ internal sealed class TideBar:IDisposable
             else{
                 var txt=new FormattedText(app.Label.Length>0?app.Label[..1]:"·",CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
                     new Typeface("Segoe UI Semibold"),size*.6,Brushes.White,s);
-                dc.DrawText(txt,new Point(cx-txt.Width/2,cy-txt.Height/2));
+                dc.DrawText(txt,new Point(x+(size-txt.Width)*.5,y+(size-txt.Height)*.5));
             }
             if(app.Windows.Length>0){
                 double a=app.Windows.Length>1?9:4.5;
@@ -387,48 +471,56 @@ internal sealed class TideBar:IDisposable
                 dc.DrawRoundedRectangle(live,null,new Rect(cx-span/2,H-5,span*value,2.4),1,1);
             }
         }
-        if(slots<apps.Length){
+        if(!Arriving && slots<apps.Length){
             if(first>0)dc.DrawEllipse(dot,null,new Point(Pad+pitch,30),2,2);
             if(first+slots<apps.Length)dc.DrawEllipse(dot,null,new Point(sys-3,30),2,2);
         }
+        if(growing)dc.Pop();
     }
-    nint requested;
-    long requestedUntil;
-    public bool ExternalMotion(nint target,bool restore,RECT? before){
-        if(disposed||!showing||!Motion)return false;
-        if(target==requested && Environment.TickCount64<requestedUntil)return true;
-        int pos=Array.FindIndex(apps,a=>a.Windows.Contains(target));
-        if(pos<0)return false;
-        int x=left+d.Px(Center(Math.Clamp(pos-first+1,0,slots)));
-        if(restore)RestoreCue(target,x);
-        else cue.Play(target,x,top,false,before);
-        return true;
+    internal void WindowChanged(nint target,bool restore,long at,bool pressedHere=false){
+        if(disposed || !showing || !AnimateIcons)return;
+        var app=Array.Find(apps,a=>a.Windows.Contains(target));
+        if(app==null)return;
+        var action=restore?WindowCue.Kind.Restore:WindowCue.Kind.Minimize;
+        if(cue.Begin(app.Id,target,action,at,pressedHere)){dirty=true;wake();}
     }
     void Switch(nint target,bool toggle){
         if(!IsWindowVisible(target))return;
-        int slot=Array.FindIndex(apps,a=>a.Windows.Contains(target))-first+1;
-        int x=left+d.Px(Center(Math.Clamp(slot,0,slots)));
-        if(toggle && GetForegroundWindow()==target && !IsIconic(target)){
-            if(Motion){requested=target;requestedUntil=Environment.TickCount64+420;cue.Play(target,x,top,false);}
-            ShowWindowAsync(target,6);return;
+        bool restore=IsIconic(target);
+        if(toggle && GetCursorPos(out var point)){
+            blockCard=true;blockedAt=point;
         }
-        if(IsIconic(target)){
-            if(Motion){requested=target;requestedUntil=Environment.TickCount64+420;}
-            ShowWindowAsync(target,SW_RESTORE);
-            if(Motion)RestoreCue(target,x);
+        if(restore || (toggle && GetForegroundWindow()==target)){
+            if(ShowWindowAsync(target,restore?SW_RESTORE:6u))
+                WindowChanged(target,restore,WindowCue.Now,toggle);
+            if(!restore)return;
         }
         SetForegroundWindow(target);
     }
-    async void RestoreCue(nint target,int x){
-        for(int i=0;i<8 && IsIconic(target);i++)await Task.Delay(16);
-        if(!disposed && Motion && showing && GetForegroundWindow()==target && !IsIconic(target))cue.Play(target,x,top,true);
-    }
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(nint h);
     [DllImport("user32.dll")]static extern nint GetLastActivePopup(nint h);
+    void MoveIcon(string source,string target){
+        if(disposed || Layouts?.Ready!=true || !apps.Any(a=>a.Id==source) || !apps.Any(a=>a.Id==target))return;
+        Update(Layouts.Reorder(d,apps,source,target));
+        wake();
+    }
     void AppMenu(DockApp item){
+        if(contextId==item.Id && GlassMenu.DismissSame(context))return;
+        contextId=item.Id;
         context?.Dispose();var menu=context=new Forms.ContextMenuStrip{ShowImageMargin=false};
         if(item.Key=="explorer")menu.Items.Add("潮汐坞文件",null,(_,_)=>App.Present(0));
         menu.Items.Add(item.Label,null,(_,_)=>catalog.Launch(item));
+        if(Layouts?.Ready==true){
+            int i=Array.FindIndex(apps,a=>a.Id==item.Id);
+            if(i>0){
+                var prev=apps[i-1].Id;
+                menu.Items.Add("向左移一位",null,(_,_)=>MoveIcon(item.Id,prev));
+            }
+            if(i>=0 && i<apps.Length-1){
+                var next=apps[i+1].Id;
+                menu.Items.Add("向右移一位",null,(_,_)=>MoveIcon(item.Id,next));
+            }
+        }
         if(item.Windows.Length>0)App.FrostOption(menu,item.Windows[0]);
         for(int i=0;i<item.Windows.Length;i++){
             nint target=item.Windows[i];
@@ -456,12 +548,20 @@ internal sealed class TideBar:IDisposable
         if(msg==0x21){handled=true;return 3;}
         if(!showing||disposed)return 0;
         if(msg==0x200){wake();return 0;}
+        if(Arriving && msg is 0x201 or 0x203 or 0x204 or 0x207 or 0x20a){
+            StepArrival(DockArrival.Duration);wake();
+        }
         if(msg==0x20a && preview.IsOpen && !preview.IsDragging && At(selected)?.Windows.Length>1){
             preview.Wheel(unchecked((short)((long)wp>>16)));handled=true;return 0;
         }
         if(msg==0x20a && slots<apps.Length){
             int dir=Math.Sign(unchecked((short)((long)wp>>16)));
             first=Math.Clamp(first-dir,0,apps.Length-slots);Leave();wake();handled=true;return 0;
+        }
+        // Some HWND classes report the second button down as WM_LBUTTONDBLCLK.
+        if(msg==0x203){
+            int clicked=Hit(unchecked((short)lp)/s);
+            if(clicked<=0 || At(clicked)?.Key=="explorer")msg=0x201;
         }
         if(msg is not (0x201 or 0x202 or 0x205 or 0x208))return 0;
         handled=true;
@@ -470,27 +570,43 @@ internal sealed class TideBar:IDisposable
             var slot=Hit(x);var item=At(slot);tooltip.Hide();
             long now=Environment.TickCount64;
             if(msg==0x201){
+                pressX=x;
+                if(slot==0)startTicket++;
+                var part=slot==-2?system.ActionId(x-sys,tw):null;
+                panelWasOpen=App.VisiblePanel(PanelFor(slot,item?.Key,part),d)!=null;
+                if(slot==-2)system.Pressed(part,d,left+d.Px(sys),tw,top);
                 pressed=slot;pressId=slot==-2?system.ActionId(x-sys,tw):item?.Id??"";pressTime=now;dirty=true;wake();return 0;
             }
             bool valid=pressed==slot && pressId==(slot==-2?system.ActionId(x-sys,tw):item?.Id??"");
+            bool reorder=msg==0x202 && pressed>0 && slot>0 && pressed!=slot && At(pressed)?.Id==pressId &&
+                Math.Abs(x-pressX)>6 && item!=null && Layouts?.Ready==true;
             pressed=-1;dirty=true;hover=now;wake();
+            if(reorder){preview.Hide();previewed=false;MoveIcon(pressId,item!.Id);return 0;}
             if(msg==0x202 && !valid)return 0;
             preview.Hide();previewed=false;
+            if(msg==0x202){
+                int panel=PanelFor(slot,item?.Key,pressId);
+                if(panel>=0 && (panel!=0 || GetAsyncKeyState(0x10)>=0)){
+                    if(panel==1)holdStart=startShown=suppressTip=true;
+                    // Snapshot on mouse-down as well: focus can move before button-up.
+                    var activePanel=App.VisiblePanel(panel,d);
+                    if(panelWasOpen || activePanel!=null){activePanel?.Dismiss();return 0;}
+                    if(panel==1){if(!PresentStart(false))DockSystemZone.StartMenu();return 0;}
+                    if(App.Present(panel,(d,left+d.Px(x),top)))return 0;
+                }
+            }
             if(slot==-2){
                 if(msg==0x208)return 0;
                 if(x>=sys+tw)openMenu();
-                else system.Click(x-sys,tw,msg==0x205);
+                else system.Click(x-sys,tw,msg==0x205,d,left+d.Px(sys),top,Motion);
             }else if(msg==0x205){
                 if(item!=null)AppMenu(item);else openMenu();
-            }else if(slot==0){
-                if(msg==0x202){
-                    startShown=suppressTip=true;
-                    if(!PresentStart(false))DockSystemZone.StartMenu();
-                }
             }else if(item!=null){
-                if(msg==0x202 && item.Key=="explorer" && GetAsyncKeyState(0x10)>=0 && App.Present(0))return 0;
                 if(msg==0x202 && item.Key=="systemsettings" && item.Windows.Length==0 && App.Present(3))return 0;
-                if(msg==0x208 || item.Windows.Length==0){launch[item.Id]=now;catalog.Launch(item);}
+                if(msg==0x208 || item.Windows.Length==0){
+                    if(AnimateIcons)cue.Begin(item.Id,0,WindowCue.Kind.Launch,WindowCue.Now,msg==0x202);
+                    catalog.Launch(item);
+                }
                 else if(item.Windows.Length==1)Switch(item.Windows[0],true);
                 else{
                     preview.Show(item.Windows,left+d.Px(Center(slot)),top,d.X,d.Right);
@@ -503,7 +619,7 @@ internal sealed class TideBar:IDisposable
     public void Dispose(){
         if(disposed)return;disposed=true;
         Enable(false);Leave();if(context!=null)GlassMenu.Dismiss(context);
-        cue.Dispose();tooltip.Dispose();context?.Dispose();preview.Dispose();system.Dispose();
+        cue.Clear();tooltip.Dispose();context?.Dispose();preview.Dispose();system.Dispose();
         front.RemoveHook(Message);front.Dispose();
         if(glass!=0){GlassClose(glass);glass=0;}
         if(back!=0){DestroyWindow(back);back=0;}

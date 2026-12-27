@@ -127,6 +127,7 @@ internal sealed class DockPreview : IDisposable
             };
             _source=new HwndSource(args){SizeToContent=SizeToContent.Manual,RootVisual=_visual};
             _source.AddHook(WindowMessage);
+            TideDock.Panels.CapsuleGlass.ClearSystemBackdrop(_source.Handle);
             _source.CompositionTarget.BackgroundColor=Colors.Transparent;
         }
         IsOpen=true;

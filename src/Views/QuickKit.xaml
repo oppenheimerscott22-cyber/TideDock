@@ -1,0 +1,55 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ControlTemplate x:Key="QuickButton" TargetType="Button">
+    <Border CornerRadius="{TemplateBinding Tag}" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}"
+            BorderBrush="{TemplateBinding BorderBrush}" SnapsToDevicePixels="True">
+      <Grid>
+        <Border x:Name="hot" CornerRadius="{TemplateBinding Tag}" Background="Transparent"/>
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Border x:Name="ring" CornerRadius="{TemplateBinding Tag}" BorderBrush="{TemplateBinding Foreground}" BorderThickness="0"/>
+      </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hot" Property="Background" Value="#23FFFFFF"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="hot" Property="Background" Value="#27000000"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="BorderThickness" Value="1"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+  <ControlTemplate x:Key="QuickTrack" TargetType="RepeatButton">
+    <Grid Background="Transparent"><Border VerticalAlignment="Center" Height="4" CornerRadius="2" Background="{TemplateBinding Background}" Margin="-1,0"/></Grid>
+  </ControlTemplate>
+  <ControlTemplate x:Key="QuickLevel" TargetType="Slider">
+    <Grid Background="Transparent">
+      <Border x:Name="focus" CornerRadius="6" BorderBrush="{TemplateBinding Background}" BorderThickness="0"/>
+      <Track x:Name="PART_Track" HorizontalAlignment="Stretch" Height="32">
+        <Track.DecreaseRepeatButton>
+          <RepeatButton Template="{StaticResource QuickTrack}" Background="{TemplateBinding Foreground}" Focusable="False" Command="Slider.DecreaseLarge"/>
+        </Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton>
+          <RepeatButton Template="{StaticResource QuickTrack}" Background="{TemplateBinding Background}" Focusable="False" Command="Slider.IncreaseLarge"/>
+        </Track.IncreaseRepeatButton>
+        <Track.Thumb>
+          <Thumb Width="20" Height="20" Focusable="False" Background="{TemplateBinding Foreground}">
+            <Thumb.Template>
+              <ControlTemplate TargetType="Thumb">
+                <Grid>
+                  <Ellipse Fill="#F33C3C40" Stroke="#44FFFFFF"/>
+                  <Ellipse x:Name="dot" Fill="{TemplateBinding Background}" Width="10" Height="10"/>
+                </Grid>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="dot" Property="Width" Value="14"/><Setter TargetName="dot" Property="Height" Value="14"/></Trigger>
+                  <Trigger Property="IsDragging" Value="True"><Setter TargetName="dot" Property="Width" Value="8"/><Setter TargetName="dot" Property="Height" Value="8"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Thumb.Template>
+          </Thumb>
+        </Track.Thumb>
+      </Track>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="focus" Property="BorderThickness" Value="1"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.50"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+</ResourceDictionary>

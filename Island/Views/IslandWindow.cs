@@ -16,7 +16,6 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -208,24 +207,27 @@ public partial class IslandWindow : Window
 		_weatherTxt = "";
 		_msgTxt = "";
 		InitializeComponent();
-		RestoreAnchor();
+		TxtTime.Text=DateTime.Now.ToString("HH:mm");
+		Closed+=(_,_)=>EndArrival(false);
+		PreviewMouseDown+=(_,_)=>EndArrival(false);
+		RestoreAnchor(IslandScreen.Primary());
+		DpiChanged+=(_,_)=>QueueDisplayRecenter("WPF.DpiChanged");
 		_positionTimeout.Tick += (_,_) => { if (!IsMouseCaptured) LockPosition(); };
 		Closed += (_,_) => _positionTimeout.Stop();
 		PositionHandle.MouseLeftButtonUp += (_,e) => { e.Handled=true; LockPosition(); };
 		bool moved=false;
-		GlassDrag.Attach(this, () => { moved=true; _freeCenter=Left+ActualWidth/2; _freeTop=Top; PopupPageWindow.CloseSelf(); });
+		GlassDrag.Attach(this, () => {
+			var screen=IslandScreen.Primary();
+			if (_anchorProfile!=screen.Profile || !Win32.GetWindowRect(new WindowInteropHelper(this).Handle,out var box))return;
+			_anchor=screen.Fraction((box.Left+box.Right)*.5,box.Top);
+			moved=true; PopupPageWindow.CloseSelf();
+		});
 		void CommitAnchor()
 		{
-			if (!moved || _freeCenter is not double x) return;
+			if (!moved) return;
+			moved=false;
 			LockPosition();
-			try
-			{
-				Directory.CreateDirectory(System.IO.Path.GetDirectoryName(AnchorFile)!);
-				File.WriteAllText(AnchorFile+".tmp", FormattableString.Invariant($"{x:R},{_freeTop:R}"));
-				File.Move(AnchorFile+".tmp", AnchorFile, true);
-				moved=false;
-			}
-			catch (Exception ex) { Debug.WriteLine(ex.Message); }
+			if(_anchorProfile==IslandScreen.Primary().Profile)SaveAnchor();
 		}
 		LostMouseCapture+=(_,e)=>{ if(e.OriginalSource==this) CommitAnchor(); };
 		PreviewMouseLeftButtonUp+=(_,_)=>CommitAnchor();
@@ -237,11 +239,11 @@ public partial class IslandWindow : Window
 		hover.Tick += (_, _) =>
 		{
 			hover.Stop();
-			if (!AdjustingPosition && Card.IsMouseOver && !AgentRail.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
+			if (!InArrival && !AdjustingPosition && Card.IsMouseOver && !AgentRail.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
 				&& System.Windows.Input.Mouse.Captured == null && !PopupPageWindow.PointerDown())
 				PopupPageWindow.OpenBelow(this);
 		};
-		Card.MouseEnter += (_, _) => { if (!PopupPageWindow.IsOpen && !PopupPageWindow.PointerDown()) hover.Start(); };
+		Card.MouseEnter += (_, _) => { if (!InArrival && !PopupPageWindow.IsOpen && !PopupPageWindow.PointerDown()) hover.Start(); };
 		Card.MouseLeave += (_, _) => hover.Stop();
 		PreviewMouseDown += (_, _) => hover.Stop();
 		PreviewMouseDown+=(_,e)=>{
@@ -338,12 +340,8 @@ public partial class IslandWindow : Window
 				_hwndSource = null;
 			};
 		}
-		Card.Effect = new DropShadowEffect
-		{
-			BlurRadius = 26.0,
-			ShadowDepth = 0.0,
-			Opacity = 0.3
-		};
+		// This HWND ends exactly at the glass edge. An outer shadow would
+		// be cut to a grey rectangle. Keep TextRow's contrast effect inside.
 		UpdateBlurAsync();
 		_blurTimer = new DispatcherTimer
 		{
@@ -413,35 +411,7 @@ public partial class IslandWindow : Window
 			_guardStarted = true;
 			val2.Start();
 		}
-		// A detached storyboard must settle at full size, never 86% of the actual panel.
-		Card.RenderTransform = new ScaleTransform(1.0, 1.0);
-		Card.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-		Storyboard storyboard = new Storyboard();
-		DoubleAnimation doubleAnimation = new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260L))
-		{
-			EasingFunction = new CubicEase
-			{
-				EasingMode = EasingMode.EaseOut
-			}
-		};
-		Storyboard.SetTarget((DependencyObject)(object)doubleAnimation, (DependencyObject)(object)Card.RenderTransform);
-		Storyboard.SetTargetProperty((DependencyObject)(object)doubleAnimation, new PropertyPath(ScaleTransform.ScaleXProperty));
-		DoubleAnimation doubleAnimation2 = new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260L))
-		{
-			EasingFunction = new CubicEase
-			{
-				EasingMode = EasingMode.EaseOut
-			}
-		};
-		Storyboard.SetTarget((DependencyObject)(object)doubleAnimation2, (DependencyObject)(object)Card.RenderTransform);
-		Storyboard.SetTargetProperty((DependencyObject)(object)doubleAnimation2, new PropertyPath(ScaleTransform.ScaleYProperty));
-		DoubleAnimation doubleAnimation3 = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(260L));
-		Storyboard.SetTarget((DependencyObject)(object)doubleAnimation3, (DependencyObject)(object)Card);
-		Storyboard.SetTargetProperty((DependencyObject)(object)doubleAnimation3, new PropertyPath(UIElement.OpacityProperty));
-		storyboard.Children.Add(doubleAnimation);
-		storyboard.Children.Add(doubleAnimation2);
-		storyboard.Children.Add(doubleAnimation3);
-		Card.BeginStoryboard(storyboard);
+		ArrivalLoaded();
 	}
 
 	private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -456,7 +426,7 @@ public partial class IslandWindow : Window
 		{
 			int xy = unchecked((int)lParam);
 			var point = Card.PointFromScreen(new System.Windows.Point(unchecked((short)xy), xy >> 16));
-			if (!Card.Child.Clip.FillContains(point))
+			if (_awaitingArrival || (ArrivalFace.Clip!=null && !ArrivalFace.Clip.FillContains(point)) || !Card.Child.Clip.FillContains(point))
 			{
 				handled = true;
 				return new IntPtr(-1);
@@ -492,10 +462,11 @@ public partial class IslandWindow : Window
 					{
 						return;
 					}
+					RefreshFlow();
 					CenterOnPrimaryScreen();
+					RefreshOverlays();
 				}
 				// 等分辨率、主屏及 DPI 都稳定后再移动已打开的面板，不抢焦点。
-				RefreshFlow();
 				_rim?.DisplayChanged();
 				PerfPanelWindow.FollowPrimaryDisplay();
 				SystemUiTracker.RefreshNow();
@@ -526,6 +497,7 @@ public partial class IslandWindow : Window
 	internal bool AdjustingPosition => PositionHandle.Visibility==Visibility.Visible;
 	internal void AdjustPositionOnce()
 	{
+		EndArrival(false);
 		PositionHandle.Visibility=Visibility.Visible;
 		_positionTimeout.Stop();
 		_positionTimeout.Start();
@@ -535,83 +507,64 @@ public partial class IslandWindow : Window
 		_positionTimeout.Stop();
 		PositionHandle.Visibility=Visibility.Collapsed;
 	}
-	private double? _freeCenter;
+	private IslandAnchor _anchor=IslandAnchor.Default;
 	private static string AnchorFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AI-Island","capsule-position.txt");
-	private void RestoreAnchor()
+	private string? _anchorProfile;
+	private static string RatioFile=>System.IO.Path.ChangeExtension(AnchorFile,"ratio.txt");
+	private void SaveAnchor()
 	{
+		if(!_anchor.Valid)return;
 		try
 		{
-			if(!File.Exists(AnchorFile))return;
-			var p=File.ReadAllText(AnchorFile).Split(',');
+			var file=RatioFile;
+			Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+			File.WriteAllText(file+".tmp",FormattableString.Invariant($"{_anchor.CenterX:R},{_anchor.TopY:R}"));
+			File.Move(file+".tmp",file,true);
+		}
+		catch(Exception ex){Debug.WriteLine(ex.Message);}
+	}
+	private void RestoreAnchor(IslandScreen screen)
+	{
+		if(_anchorProfile==screen.Profile)return;
+		_anchorProfile=screen.Profile;
+		try
+		{
+			bool legacy=!File.Exists(RatioFile);
+			var file=legacy?AnchorFile:RatioFile;
+			if(!File.Exists(file))return;
+			var p=File.ReadAllText(file).Split(',');
 			var culture=System.Globalization.CultureInfo.InvariantCulture;
 			if(p.Length==2 && double.TryParse(p[0],System.Globalization.NumberStyles.Float,culture,out var x)
 				&& double.TryParse(p[1],System.Globalization.NumberStyles.Float,culture,out var y)
 				&& double.IsFinite(x) && double.IsFinite(y))
-			{ _freeCenter=x; _freeTop=y; }
+			{
+				if(legacy && (!screen.AcceptLegacy(x) || y<0 || y*screen.Scale>=screen.PanelHeight))return;
+				var candidate=legacy?screen.Fraction(x*screen.Scale,y*screen.Scale):new IslandAnchor(x,y);
+				if(!candidate.Valid)return;
+				_anchor=candidate;
+				if(legacy)SaveAnchor(); // preserve the old DIP file for rollback
+			}
 		}
 		catch(Exception ex){ Debug.WriteLine(ex.Message); }
 	}
-	private double _freeTop;
 	private void CenterOnPrimaryScreen()
 	{
-		if (_freeCenter is double center)
-		{
-			var area=SystemParameters.WorkArea;
-			Left=Math.Clamp(center-Width/2,area.Left,Math.Max(area.Left,area.Right-Width));
-			Top=Math.Clamp(_freeTop,area.Top,Math.Max(area.Top,area.Bottom-Height));
-			return;
-		}
-		double windowWidth = Width;
-		double windowHeight = (ActualHeight > 0.0) ? ActualHeight : Height;
-		nint hwnd = new WindowInteropHelper(this).Handle;
-		int screenWidth = Win32.GetSystemMetrics(0);
-		if (hwnd != 0 && screenWidth > 0)
-		{
-			uint dpi = Win32.PrimaryWorkArea().Dpi;
-			int windowWidthPx = (int)Math.Round(windowWidth * (double)dpi / 96.0);
-			int windowHeightPx = (int)Math.Round(windowHeight * (double)dpi / 96.0);
-
-			int x = (screenWidth - windowWidthPx) / 2;
-			int y = (int)Math.Round(19.0 * (double)dpi / 96.0);
-			Left = (double)x * 96.0 / (double)dpi;
-			Top = 19.0;
-			bool positioned = Win32.SetWindowPos(hwnd, nint.Zero, x, y, windowWidthPx, windowHeightPx, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
-
-			uint actualDpi = Win32.GetDpiForWindow(hwnd);
-			if (actualDpi == 0u)
-			{
-				actualDpi = dpi;
-			}
-			if (actualDpi != dpi)
-			{
-				dpi = actualDpi;
-				windowWidthPx = (int)Math.Round(windowWidth * (double)dpi / 96.0);
-				windowHeightPx = (int)Math.Round(windowHeight * (double)dpi / 96.0);
-			}
-			x = (screenWidth - windowWidthPx) / 2;
-			y = (int)Math.Round(19.0 * (double)dpi / 96.0);
-			Left = (double)x * 96.0 / (double)dpi;
-			Top = 19.0;
-			if (!Win32.SetWindowPos(hwnd, nint.Zero, x, y, windowWidthPx, windowHeightPx, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE))
-			{
-				positioned = false;
-			}
-			if (!positioned)
-			{
-				App.Log($"display: SetWindowPos failed ({Marshal.GetLastWin32Error()})");
-			}
-			else if (!Win32.GetWindowRect(hwnd, out Win32.RECT finalRect) || Math.Abs(finalRect.Left - x) > 2 || Math.Abs(finalRect.Top - y) > 2 || Math.Abs((finalRect.Right - finalRect.Left) - windowWidthPx) > 2)
-			{
-				App.Log($"display: geometry differs; target x={x}px width={windowWidthPx}px primary={screenWidth}px dpi={dpi}");
-			}
-			else
-			{
-				App.Log($"display: centered x={x}px width={windowWidthPx}px primary={screenWidth}px dpi={dpi}");
-			}
-			return;
-		}
-		Left = (SystemParameters.PrimaryScreenWidth - windowWidth) / 2.0;
-		Top = 19.0;
+		var screen=IslandScreen.Primary();
+		RestoreAnchor(screen);
+		if(Width!=_layoutWidth)Width=_layoutWidth;
+		if(Height!=LayoutHeight)Height=LayoutHeight;
+		screen.Position(this,screen.Host(_anchor,_layoutWidth,LayoutHeight));
+	}
+	private void RefreshOverlays()
+	{
+		// A change of DPI may keep the same DIP size and not fire SizeChanged.
+		InvalidateMeasure();
+		PopupPageWindow.Reanchor(true);
+		MsgPopupWindow.Reanchor(true);
+		TokenWindow.Reanchor();
+		GlassDrag.RefitPages();
+		LyricConductor.Reanchor();
+		_rim?.DisplayChanged();
 	}
 
 	// One worker at a time. The UI reads pixels only after the copy has completed.
@@ -687,8 +640,9 @@ public partial class IslandWindow : Window
 			int iw=(int)Math.Round(Card.Width*sc);
 			int ih=(int)Math.Round(ActualHeight*sc);
 			if (iw<=0 || ih<=0) return;
-			int ix=(int)Math.Round((Left+(Width-Card.Width)*.5)*sc);
-			int iy=(int)Math.Round(Top*sc);
+			if(!Win32.GetWindowRect(new WindowInteropHelper(this).Handle,out var host))return;
+			int ix=host.Left+(host.Right-host.Left-iw)/2;
+			int iy=host.Top;
 			var rect = new System.Drawing.Rectangle(Math.Max(0,ix-18),Math.Max(0,iy-18),iw+36,ih+36);
 			if(ix<rect.X || iy<rect.Y) return;
 			bool changed=await Task.Run(()=>CopyGlass(rect,ix-rect.X,iy-rect.Y,iw,ih));
@@ -739,6 +693,7 @@ public partial class IslandWindow : Window
 			{
 				App.Log("fullscreen: hiding island");
 				_fsHidden = true;
+				EndArrival(false);
 				SyncRecord();
 				MsgPopupWindow.StopAll();
 				PopupPageWindow.CloseSelf();
@@ -800,60 +755,24 @@ public partial class IslandWindow : Window
 	}
 
 	// ===== 岛文字自动反色 =====
-	// 玻璃罩(半透白雾)在中段大约会把底色提亮这么多，取色时先算进去，不然判深浅会偏暗。
-	private const double GlassVeil = 0.1;
-
-	/// <summary>
-	/// 岛盖住的屏幕一变色，就把三段字改成"跟底色反着来"的颜色。
-	/// 取反色(255-底色)之后按 WCAG 对比度校验：不够清楚就往纯黑/纯白拉，保证一定看得见。
-	/// </summary>
+	/// <summary>按玻璃底色切换纯色文字，保留明暗切换的滞回区间。</summary>
 	private void UpdateInkFromBackground(int bgArgb)
 	{
 		if (bgArgb < 0)
 		{
 			return;
 		}
-		byte br = (byte)((bgArgb >> 16) & 0xFF);
-		byte bgc = (byte)((bgArgb >> 8) & 0xFF);
-		byte bb = (byte)(bgArgb & 0xFF);
-		System.Windows.Media.Color bg = System.Windows.Media.Color.FromRgb(
-			(byte)(br * (1.0 - GlassVeil) + 255.0 * GlassVeil),
-			(byte)(bgc * (1.0 - GlassVeil) + 255.0 * GlassVeil),
-			(byte)(bb * (1.0 - GlassVeil) + 255.0 * GlassVeil));
-		double lum=RelLum(bg);
-		bool useWhite=lum<(_inkArgb==0?.21:(_inkArgb & 255)>128?.26:.16);
-		System.Windows.Media.Color ink = useWhite ? Colors.White : System.Windows.Media.Color.FromRgb(10,13,21);
-		if (_inkArgb != 0 && TextRow.Effect != null)
-		{
-			// 底色一直在轻微抖动，差别不大就别重刷，免得文字闪
-			int or = (_inkArgb >> 16) & 0xFF;
-			int og = (_inkArgb >> 8) & 0xFF;
-			int ob = _inkArgb & 0xFF;
-			if (Math.Abs(or - ink.R) + Math.Abs(og - ink.G) + Math.Abs(ob - ink.B) < 12)
-			{
-				return;
-			}
-		}
-		_inkArgb = (1 << 24) | (ink.R << 16) | (ink.G << 8) | ink.B;
-		ReadVeil.Fill = new SolidColorBrush(useWhite
-			? System.Windows.Media.Color.FromArgb(88,5,9,17)
-			: System.Windows.Media.Color.FromArgb(92,255,255,255));
+		bool useWhite = IslandGlass.WhiteText(bgArgb, _inkArgb == 0 ? null : (_inkArgb & 255) > 128);
+		var ink = IslandGlass.Ink(useWhite);
+		int nextInk = (1 << 24) | (ink.R << 16) | (ink.G << 8) | ink.B;
+		if (nextInk == _inkArgb) return;
+		_inkArgb = nextInk;
+		ReadVeil.Fill = new SolidColorBrush(IslandGlass.Veil(useWhite));
 		SolidColorBrush brush = new SolidColorBrush(ink);
 		((Freezable)brush).Freeze();
 		TxtTime.Foreground = brush;
 		TxtCenter.Foreground = brush;
 		TxtRight.Foreground = brush;
-		// 一圈反向描边：底色半亮半暗/花里胡哨时字形也咬得住
-		System.Windows.Media.Color halo = System.Windows.Media.Color.FromRgb(
-			(byte)(255 - ink.R), (byte)(255 - ink.G), (byte)(255 - ink.B));
-		TextRow.Effect = new DropShadowEffect
-		{
-			Color = halo,
-			BlurRadius = 2,
-			ShadowDepth = 0.0,
-			Opacity = 0.72,
-			Direction = 0.0
-		};
 	}
 
 	/// <summary>尽可能保留反色；中间调优先选择实际对比度更高的端点。</summary>

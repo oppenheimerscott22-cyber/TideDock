@@ -12,7 +12,7 @@ namespace AI_Island.Services;
 
 // Observe SMTC metadata, never an audio stream. Commands stay bound to the
 // exact session represented by the card, even if Windows changes its default.
-internal static class IslandMedia {
+internal static partial class IslandMedia {
     internal static Action<MediaCard?>? ChangedSong;
     static Manager? manager;
     static Session? target;
@@ -44,6 +44,13 @@ internal static class IslandMedia {
             _ when key.Contains("applemusic")=>"Apple Music",
             _ when key.Contains("kugou")=>"酷狗音乐",
             _ when key.Contains("kuwo")||key.Contains("kwmusic")=>"酷我音乐",
+            _ when key.Contains("sodamusic")=>"汽水音乐",
+            _ when key.Contains("migumusic")=>"咪咕音乐",
+            _ when key.Contains("tidal")=>"TIDAL",
+            _ when key.Contains("deezer")=>"Deezer",
+            _ when key.Contains("foobar2000")=>"foobar2000",
+            _ when key.Contains("musicbee")=>"MusicBee",
+            _ when key.Contains("aimp")=>"AIMP",
             _ when key.Contains("zunemusic")=>"媒体播放器",
             _ when key.Contains("potplayer")=>"PotPlayer",
             _ when key.Contains("bilibili")=>"哔哩哔哩",
@@ -57,6 +64,7 @@ internal static class IslandMedia {
     internal static void Configure(bool on){
         if(on==enabled)return;
         enabled=on;++revision;
+        WatchPlayers(on);
         if(on){Queue();return;}
         manual=false;again=false;last=null;target=null;
         Unwatch();
@@ -89,6 +97,7 @@ internal static class IslandMedia {
             MsgPopupWindow.Post(new("preview","媒体控制","请先在顶部智能岛设置中开启音乐与视频联动。","\uE8D6"),true);
             return;
         }
+        if(last!=null){LyricConductor.OpenControls(true);return;}
         manual=true;Queue();
     }
     static void Empty(string text)=>MsgPopupWindow.Post(new("media","媒体控制",text,"\uE8D6",Key:"media",Duration:3600),true);
@@ -122,7 +131,7 @@ internal static class IslandMedia {
         long ticket=revision;
         bool requested=false;
         try{
-            await Task.Delay(180);
+            await Task.Delay(70);
             if(!enabled || ticket!=revision)return;
             again=false;requested=manual;manual=false;
             if(manager==null){
@@ -145,12 +154,12 @@ internal static class IslandMedia {
             if(current!=null && !Available(current))current=null;
             var active=current!=null && Playing(current)?current:sessions.FirstOrDefault(Playing)??current??sessions.FirstOrDefault(Available);
             if(active==null){
-                last=null;target=null;
-                ChangedSong?.Invoke(null);
-                if(requested)Empty("暂无媒体会话。在音乐或视频软件播放后重试。");
-                else MsgPopupWindow.Forget("media");
+                target=null;
+                if(localPlayer==null && last!=null){last=null;ChangedSong?.Invoke(null);MsgPopupWindow.Forget("media");}
+                SampleOutput(requested);
                 return;
             }
+            if(!Playing(active) && localPlayer is {Playing:true}){if(requested && last!=null)LyricConductor.OpenControls(true);return;}
             var props=await active.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
             if(ticket!=revision || !enabled)return;
             var info=active.GetPlaybackInfo();
@@ -171,12 +180,9 @@ internal static class IslandMedia {
                 controls.IsPlayPauseToggleEnabled || (playing?controls.IsPauseEnabled:controls.IsPlayEnabled),
                 controls.IsNextEnabled,art);
             bool changed=song!=last;
-            last=song;target=active;
+            localPlayer=null;last=song;target=active;
             if(changed)ChangedSong?.Invoke(song);
-            if(announce || (changed && MsgPopupWindow.HasMedia)){
-                MsgPopupWindow.Post(new("media",Label(id)+(playing?"  ·  正在播放":"  ·  已暂停"),
-                    "","\uE8D6",Key:"media",Duration:requested?7200:4700,Song:song){AutomaticSong=!requested},requested);
-            }else if(changed && !playing)MsgPopupWindow.Forget("media");
+            if(requested)LyricConductor.OpenControls(true);
         }catch(Exception ex){
             if(ticket==revision && requested)Empty("当前播放器未提供媒体信息。");
             App.Log("media status "+ex.GetType().Name);
@@ -185,7 +191,16 @@ internal static class IslandMedia {
         }
     }
     internal static async Task<bool> Control(MediaCard card,int direction){
-        if(!enabled || busy || target is not {} session || card!=last)return false;
+        if(!enabled || busy || card!=last)return false;
+        if(localPlayer is {} app){
+            busy=true;
+            try{
+                if(manager?.GetSessions().Any(Playing)==true)return false;
+                return await Task.Run(()=>PlayerActivity.Control(app,direction));
+            }catch{return false;}
+            finally{busy=false;SampleOutput(false);}
+        }
+        if(target is not {} session)return false;
         busy=true;
         try{
             var info=session.GetPlaybackInfo();

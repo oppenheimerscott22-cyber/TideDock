@@ -141,7 +141,6 @@ public partial class PerfPanelWindow : Window
 		}
 		var panel = _instance = new PerfPanelWindow { Opacity = 0, ShowActivated = false };
 		panel.Show();
-		InkTheme.ExcludeSelfFromCapture(panel);
 		panel.DockToPrimary();
 		panel._timer.Start();
 		// 等 WPF 布局完成后在 UI 调度器里启动首次采样，异步返回也在 UI 线程更新控件。
@@ -222,7 +221,6 @@ public partial class PerfPanelWindow : Window
 				Win32.GetWindowRect(hwnd, out var r) &&
 				Win32.MonitorFromPoint(new Win32.POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 }, 0) == 0)
 				DockToPrimary();
-			InkTheme.Apply(this);
 			var snap = await Task.Run(() => PerfService.Snapshot());
 			if (_closing) return;
 			LastSnapshot = snap;
@@ -257,7 +255,7 @@ public partial class PerfPanelWindow : Window
 					? $"硬盘温度 {diskMaxTemp.Value:0}°C（{disksWithTemperature}块中最高）"
 					: $"硬盘温度 {diskMaxTemp.Value:0}°C");
 				TxtDiskTemp.ToolTip = snap.SmartStatus;
-				TxtDiskTemp.Foreground = new SolidColorBrush(TempColor(diskMaxTemp.Value));
+				TxtDiskTemp.Foreground = TempBrush(diskMaxTemp.Value);
 			}
 			else
 			{
@@ -357,7 +355,7 @@ public partial class PerfPanelWindow : Window
 				Maximum = 100.0,
 				Value = item2,
 				Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString((item2 >= 90.0) ? "#FF6B6B" : ((item2 >= 75.0) ? "#FFB84D" : "#2FD06F"))),
-				Background = new SolidColorBrush(Color.FromArgb(48, byte.MaxValue, byte.MaxValue, byte.MaxValue))
+				Background = InkTheme.Res(this, "PaneFill", Colors.Transparent)
 			};
 			TextBlock element3 = new TextBlock
 			{
@@ -429,7 +427,7 @@ public partial class PerfPanelWindow : Window
 				Text = (temp.HasValue ? $"{temp.Value:0}°C" : "—"),
 				FontSize = 10.0,
 				Foreground = (temp.HasValue
-					? new SolidColorBrush(TempColor(temp.Value))
+					? TempBrush(temp.Value)
 					: Res(InkTheme.KeyFaint, Color.FromRgb(110, 110, 115))),
 				HorizontalAlignment = HorizontalAlignment.Right,
 				Margin = new Thickness(6.0, 0.0, 6.0, 0.0),
@@ -440,7 +438,7 @@ public partial class PerfPanelWindow : Window
 				Text = (life.HasValue ? $"{life.Value:0}%" : "寿命 —") + (poh.HasValue ? $" · {poh}h" : ""),
 				FontSize = 10.0,
 				Foreground = life.HasValue
-					? new SolidColorBrush((Color)ColorConverter.ConvertFromString((life.Value < 20.0) ? "#FF6B6B" : ((life.Value < 50.0) ? "#FFB84D" : "#2FD06F")))
+					? Res(life.Value < 20 ? "InkWarn" : life.Value < 50 ? "DataOrange" : "InkPositive", Colors.Gray)
 					: Res(InkTheme.KeyFaint, Color.FromRgb(110, 110, 115)),
 				HorizontalAlignment = HorizontalAlignment.Right
 			};
@@ -556,14 +554,8 @@ public partial class PerfPanelWindow : Window
 	}
 
 	/// <summary>硬盘温度配色：凉(&lt;45℃)绿 / 温(&lt;60℃)橙 / 热(≥60℃)红。</summary>
-	private static Color TempColor(double t)
-	{
-		if (t < 45.0)
-		{
-			return (Color)ColorConverter.ConvertFromString("#2FD06F");
-		}
-		return (t < 60.0) ? (Color)ColorConverter.ConvertFromString("#FFB84D") : (Color)ColorConverter.ConvertFromString("#FF6B6B");
-	}
+	private SolidColorBrush TempBrush(double temperature) =>
+		Res(temperature < 45 ? "InkPositive" : temperature < 60 ? "DataOrange" : "InkWarn", Colors.Gray);
 
 	private void Drag_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 	{

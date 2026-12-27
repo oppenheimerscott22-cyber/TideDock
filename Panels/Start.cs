@@ -88,7 +88,7 @@ public sealed partial class DesktopPanel {
         Button Link(Entry x,bool tile){
             var img=new Image{Width=tile?36:29,Height=tile?36:29};
             img.Loaded+=(_,_)=>_ = GetIconAsync(img,x.Link);
-            var name=Txt(x.Name,13);var block=Box(tile?"*":"51 *",tile?"50 24":"*");
+            var name=Txt(x.Name,13.5);var block=Box(tile?"*":"51 *",tile?"50 24":"*");
             if(tile)name.TextAlignment=TextAlignment.Center;
             Put(block,img);Put(block,Pad(name,5,0,5,0),tile?0:1,tile?1:0);
             return Btn(block,x.Name,()=>Run(x),0,tile?88:53,null,tile?StartTile:StartRow);
@@ -97,6 +97,7 @@ public sealed partial class DesktopPanel {
         var change=Put(header,Box("104"),1);
         void Paint(){
             if(dead||page!=1)return;
+            nextInkCheck=Environment.TickCount64+65;
             var key=query.Text.Trim();bool expanded=all||key.Length>0;
             var matches=data.Where(x=>x.Name.Contains(key,StringComparison.CurrentCultureIgnoreCase)).ToList();
             var fav=data.OrderBy(x=>{int n=Array.FindIndex(favourites,f=>x.Name.Equals(f,StringComparison.OrdinalIgnoreCase));return n<0?100:n;}).ToList();
@@ -111,7 +112,10 @@ public sealed partial class DesktopPanel {
             if(expanded){
                 int count=0;
                 void More(){for(int i=0;i<26&&count<matches.Count;i++)Put(stack,Link(matches[count++],false));}
-                More();sc.ScrollChanged+=(_,_)=>{if(sc.ScrollableHeight-sc.VerticalOffset<180)More();};
+                More();sc.ScrollChanged+=(_,e)=>{
+                    if(sc.ScrollableHeight-sc.VerticalOffset<180)More();
+                    if(e.VerticalChange!=0)nextInkCheck=Environment.TickCount64+80;
+                };
                 return;
             }
             var tiles=Put(stack,new UniformGrid{Columns=6});

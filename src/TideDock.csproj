@@ -19,9 +19,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Island\Services\LyricLease.cs" Link="Services\LyricLease.cs" />
+    <Compile Include="..\Island\Services\HeartWindow.cs" Link="Services\HeartWindow.cs" />
     <ProjectReference Include="..\Panels\TideDock.Panels.csproj" />
     <None Update="TideDock.ico;TideDock.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="Views\DockOrbit.cs;Views\DockEdge.cs;Views\DockStrip.cs" />
-    <None Update="Native\out\TideGlass.dll;Native\out\TideGuard.exe" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Native\out\TideGlass.dll;Native\out\TideGuard.exe;Native\out\TideLayout.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

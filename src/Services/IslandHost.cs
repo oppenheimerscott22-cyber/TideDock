@@ -8,7 +8,6 @@ namespace TideDock.Services;
 // commands in, ready and activity flags out. No chat text or file paths.
 internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,AgentSample[]> activity):IDisposable {
     Process? child;
-    System.IO.MemoryMappedFiles.MemoryMappedFile? lyricOutline;
     bool enabled,agents,stopping,closed;
     int failures;
     long started;
@@ -17,8 +16,9 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     public string ToastState {get;private set;}="";
     public string LyricState {get;private set;}="";
     public string LyricMode {get;private set;}="off";
+    public string RecordState {get;private set;}="off";
     public string State {get;private set;}="已关闭";
-    public void Configure(bool on,bool feed){
+    public void Configure(bool on,bool feed,bool welcome=false,bool linked=false){
         bool retry=on && !enabled;
         enabled=on;agents=feed;
         if(!on){
@@ -26,11 +26,11 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
                 stopping=true;Ready=false;State="正在收起";
                 try{child.StandardInput.Close();}catch(IOException){}
             }else if(child==null)State="已关闭";
-        }else if(child==null){if(retry)failures=0;Start();}
+        }else if(child==null){if(retry)failures=0;Start(welcome,linked);}
         else if(!stopping)Send(feed?"feed:on":"feed:off");
         changed();
     }
-    void Start(){
+    void Start(bool welcome=false,bool linked=false){
         if(closed||!enabled||child!=null)return;
         string file=Path.Combine(AppContext.BaseDirectory,"Island","AI-Island.exe");
         if(!File.Exists(file)){State="缺少组件，请重新安装";return;}
@@ -41,6 +41,7 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
             CreateNoWindow=true
         };
         info.ArgumentList.Add("--suite");
+        if(welcome)info.ArgumentList.Add(linked?"--arrival-linked":"--arrival-solo");
         if(agents)info.ArgumentList.Add("--agents");
         var p=new Process{StartInfo=info,EnableRaisingEvents=true};
         p.Exited+=(_,_)=>ui.BeginInvoke(new Action(()=>Exited(p)));
@@ -60,11 +61,22 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     void Receive(Process p,string message){
         if(child!=p || stopping || closed)return;
         if(message=="ready"){
-            lyricOutline??=TideLyrics.LyricLease.Protect(p.Id);
             Ready=true;State="正在运行";changed();return;
+        }
+        if(message.StartsWith("arrived:",StringComparison.Ordinal) && Ready){
+            var parts=message.Split(':');
+            if(parts.Length==5 && long.TryParse(parts[1],out long cue) && int.TryParse(parts[2],out int first) &&
+                int.TryParse(parts[3],out int frames) && int.TryParse(parts[4],out int elapsed))
+                App.Log($"island arrival frames={frames} elapsed={elapsed}ms first={first}ms cue={cue}");
+            return;
         }
         if(message=="center" && Ready){Views.DockSystemZone.NativeNotification();return;}
         if(message=="openUpdates" && Ready){OpenUpdates?.Invoke();return;}
+        if(message.StartsWith("record:",StringComparison.Ordinal) && Ready){
+            string state=message[7..] is "rotating" or "broken"?message[7..]:"off";
+            if(state!=RecordState){RecordState=state;changed();}
+            return;
+        }
         if(message.StartsWith("lyrics:",StringComparison.Ordinal) && Ready){
             var tag=message[7..].Split(':');
             var mode=tag[0] switch{
@@ -74,7 +86,7 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
                 "restored"=>"取词中断，已交还播放器","keep"=>"已保留播放器原歌词",
                 "clock"=>"等待播放器提供进度",_=>""
             };
-            LyricMode=tag.Length==2 && tag[1] is "hidden" or "clipped" or "cloak"?"replaced-"+tag[1]:
+            LyricMode=tag.Length==2 && tag[1]=="parked"?"replaced-parked":
                 tag[0] is "waiting" or "restored" or "keep" or "paused" or "clock" or "preview" or "lrc"?tag[0]:"off";
             if(LyricState!=mode){LyricState=mode;changed();}
             return;
@@ -102,8 +114,8 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         int code=p.ExitCode;
         bool planned=stopping;
         TideLyrics.LyricLease.Recover(p.Id);
-        lyricOutline?.Dispose();lyricOutline=null;
-        p.Dispose();child=null;Ready=stopping=false;ToastState=LyricState="";LyricMode="off";
+        TideMusic.HeartWindow.Recover(p.Id);
+        p.Dispose();child=null;Ready=stopping=false;ToastState=LyricState="";RecordState=LyricMode="off";
         if(closed)return;
         if(Environment.TickCount64-started>60000)failures=0;
         State=!enabled?"已关闭":code==17?"已有独立岛，请先退出旧版":"已退出，请重新开启";
@@ -123,7 +135,7 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         if(child==null)return;
         try{child.StandardInput.Close();child.WaitForExit(2200);}catch{}
         TideLyrics.LyricLease.Recover(child.Id);
-        lyricOutline?.Dispose();lyricOutline=null;
+        TideMusic.HeartWindow.Recover(child.Id);
         child.Dispose();child=null;
     }
 }
