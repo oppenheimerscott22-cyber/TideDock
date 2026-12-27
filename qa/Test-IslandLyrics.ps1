@@ -1,6 +1,6 @@
 #requires -Version 7.6
 # Synthetic tests by default. -Player checks the local lyric bridge without logging any text.
-param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[switch]$Player,[string]$RenderTo,[switch]$Handover)
+param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[switch]$Player,[string]$RenderTo,[switch]$Handover,[switch]$Minimized)
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){ throw 'Run pwsh -STA' }
 Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,UIAutomationClient,UIAutomationTypes
@@ -24,6 +24,21 @@ $strip=$playerType.GetMethod('Strip',$stat)
 Check ($strip.Invoke($null,@('DesktopLyrics','',1200,145)) -and $strip.Invoke($null,@('Widget','桌面歌词',786,126))) 'Player lyrics match'
 Check (!$strip.Invoke($null,@('Window','网易云音乐',1280,860)) -and !$strip.Invoke($null,@('Window','播放器',950,90))) 'Player main window excluded'
 Check (!$strip.Invoke($null,@('LyricsSettings','桌面歌词设置',900,200))) 'Settings window excluded'
+Check (!$strip.Invoke($null,@('OrpheusBrowserHost','',237,39))) 'Minimized main window treated as lyrics'
+$conductor=$lib.GetType('AI_Island.Views.LyricConductor',$true)
+$returned=$conductor.GetField('returned',$stat)
+$standby=$conductor.GetMethod('Standby',$stat)
+$card=$lib.GetType('AI_Island.Services.MediaCard',$true).GetConstructors()[0]
+$activeTrack=$card.Invoke(@('cloudmusic','test','offline',$true,$false,$false,$false,$null))
+$pausedTrack=$card.Invoke(@('cloudmusic','test','offline',$false,$false,$false,$false,$null))
+try{
+    Check (!$standby.Invoke($null,@($null))) 'Cold start should allow regular desktop lyrics'
+    $returned.SetValue($null,$true)
+    Check ($standby.Invoke($null,@($null))) 'Lost session left the strip reader asleep'
+    Check ($standby.Invoke($null,@($pausedTrack))) 'Paused player lost strip ownership'
+    Check (!$standby.Invoke($null,@($activeTrack))) 'Standby preempted active playback'
+}finally{$returned.SetValue($null,$false)}
+'PASS: cold start, minimized standby after session loss, explicit pause and playback priority'
 foreach($pt in @(@(-2160,504),@(0,0),@(355,-790),@(-3840,-1024),@(1920,920))){
     $saved=$lease.GetMethod('SavePoint',$stat).Invoke($null,$pt)
     $pos=$lease.GetMethod('ReadPoint',$stat).Invoke($null,@($saved))
@@ -132,15 +147,21 @@ try{
     "PASS: native glyph masks (Russian, French, Japanese), back to text, no duplicated text layer"
 }finally{$w.Close()}
 "PASS: local LRC, strip scope, $n placements, 30/60/144 Hz, spring settling, glass and reveal"
-if($Player -or $Handover){
+if($Player -or $Handover -or $Minimized){
     $read=$playerType.GetMethod('Read',$stat)
     $changes=0;$count=0;$last='';$name='';$parked=0;$masks=0;$times=@()
     for($i=0;$i -lt 8;$i++){
         if($i){Start-Sleep -Milliseconds 810}
         $watch=[Diagnostics.Stopwatch]::StartNew()
-        $work=$read.Invoke($null,@('',[Threading.CancellationToken]::None))
-        Check ($work.Wait(4800)) 'Player lyric scan timed out'
-        $pair=$work.GetAwaiter().GetResult()
+        if($Minimized){
+            $pair=$playerType.GetMethod('SampleMinimized',$stat).Invoke($null,@('',[Threading.CancellationToken]::None))
+            Check ($pair.Handle -and $playerType.GetMethod('MinimizedPlayer',$stat).Invoke($null,@($pair.Handle,$pair.Pid,$pair.Player))) 'Expected a separate strip belonging to a minimized player'
+            Check (!$playerType.GetMethod('MinimizedPlayer',$stat).Invoke($null,@($pair.Handle,[uint32]$PID,$pair.Player))) 'Wrong PID admitted'
+        }else{
+            $work=$read.Invoke($null,@('',[Threading.CancellationToken]::None))
+            Check ($work.Wait(4800)) 'Player lyric scan timed out'
+            $pair=$work.GetAwaiter().GetResult()
+        }
         if($Handover -and $pair.Handle){
             $owner=$lease.GetMethod('GetPropW',$stat).Invoke($null,@($pair.Handle,'TideDesktop.Lyrics.Island.v1'))
             $saved=$lease.GetMethod('GetPropW',$stat).Invoke($null,@($pair.Handle,'TideDesktop.Lyrics.Origin.v2'))
@@ -158,6 +179,10 @@ if($Player -or $Handover){
         $last=$stamp;$name=$pair.Player;$count++
     }
     "PLAYER: $name  nonempty=$count/8  changes=$changes glyphs=$masks warmMedianMs=$([int](@($times|Sort-Object)[3]))"
+    if($Minimized){
+        Check ($count -gt 0) 'Minimized player did not expose lyrics'
+        'PASS: same-PID minimized player 8/8; desktop strip sampled without showing player'
+    }
     if($Handover){
         "HANDOVER: original strip outside desktop=$parked/8"
         Check ($parked -eq 8 -and $count -gt 0) 'Live handover not verified'

@@ -119,6 +119,33 @@ internal static class PlayerWords {
     }
     internal static bool Strip(string cls,string title,int width,int height)=>LyricStrip.Signature(cls,title,width,height);
     static bool Match(nint h,uint id)=>LyricStrip.Match(h,id);
+    // A minimized *player* and its desktop strip are two different HWNDs.
+    // Check the former only for ownership and state; never restore it, use
+    // it as a lyric source, or give its handle to the parking code.
+    internal static bool MinimizedPlayer(nint strip,uint pid,string player){
+        if(strip==0 || pid==0 || player=="" || !Match(strip,pid))return false;
+        bool minimized=false;
+        Win32.EnumWindows((h,_)=>{
+            if(h==strip || Win32.GetWindowThreadProcessId(h,out var id)==0 || id!=pid ||
+               !Win32.IsIconic(h) || (Win32.GetWindowLongPtrW(h,-20)&0x80)!=0 ||
+               !TideMusic.HeartWindow.Known(h,pid,player))return true;
+            minimized=true;
+            return false;
+        },0);
+        return minimized;
+    }
+    // An independently minimized lyric strip can still expose accessible
+    // lines. Its iconic rectangle is not its content. Require a dedicated
+    // lyric class and the saved normal dimensions, never just a caption.
+    internal static bool IconicStrip(nint h,uint id){
+        if(h==0 || !Win32.IsIconic(h) || !Win32.IsWindowVisible(h) ||
+           Win32.GetWindowThreadProcessId(h,out var owner)==0 || owner!=id)return false;
+        var cls=new StringBuilder(140);
+        var pos=new Win32.WINDOWPLACEMENT{length=System.Runtime.InteropServices.Marshal.SizeOf<Win32.WINDOWPLACEMENT>()};
+        if(Win32.GetClassNameW(h,cls,cls.Capacity)==0 || !Win32.GetWindowPlacement(h,ref pos))return false;
+        var r=pos.rcNormalPosition;
+        return Strip(cls.ToString(),"",r.Right-r.Left,r.Bottom-r.Top);
+    }
     static Pair Clean(IEnumerable<string> values,string player){
         var text=values.Select(x=>x.Trim()).Where(x=>x.Length is >0 and <180 &&
             x is not ("桌面歌词" or "歌词" or "QQ音乐" or "网易云音乐" or "锁定" or "解锁" or "上一首" or "下一首" or "关闭" or "设置" or "播放" or "暂停")
@@ -131,7 +158,11 @@ internal static class PlayerWords {
     internal static Task<Pair> Read(string player,CancellationToken token)=>Scan(player,token,false);
     internal static Task<Pair> Scan(string player,CancellationToken token,bool allowStripOnly)
         =>Task.FromResult(Sample(player,token,allowStripOnly));
-    internal static Pair Sample(string player,CancellationToken token,bool allowStripOnly){
+    internal static Pair Sample(string player,CancellationToken token,bool allowStripOnly)=>
+        SampleCore(player,token,allowStripOnly,false);
+    internal static Pair SampleMinimized(string player,CancellationToken token)=>
+        SampleCore(player,token,false,true);
+    static Pair SampleCore(string player,CancellationToken token,bool allowStripOnly,bool minimizedOnly){
         // The dispatcher admits one reader. Reuse the leased HWND and the GDI
         // work buffer; never retain the original colour pixels between reads.
         var previous=active;
@@ -149,24 +180,29 @@ internal static class PlayerWords {
                 found=0;owner=0;
                 Win32.EnumWindows((w,_)=>{
                     Win32.GetWindowThreadProcessId(w,out uint id);
-                    if(ids.Contains(id) && Match(w,id)){found=w;owner=id;return false;}
-                    return true;
+                    if(!ids.Contains(id) || !(Match(w,id) || IconicStrip(w,id)))return true;
+                    if(minimizedOnly && !Win32.IsIconic(w) && !MinimizedPlayer(w,id,exe))return true;
+                    found=w;owner=id;return false;
                 },0);
             }
             if(found==0)continue;
+            bool iconic=IconicStrip(found,owner);
+            if(same && minimizedOnly && !iconic && !MinimizedPlayer(found,owner,exe))continue;
             active=strip=new("","",exe,found,owner);
             if(allowStripOnly && player!="")return active;
             token.ThrowIfCancellationRequested();
             if(!same || Environment.TickCount64>=retryText)try{
                 var root=AutomationElement.FromHandle(found);
                 var lines=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text));
-                var pair=Clean(lines.Cast<AutomationElement>().Take(10).Where(t=>same || !t.Current.IsOffscreen)
+                var pair=Clean(lines.Cast<AutomationElement>().Take(10).Where(t=>same || iconic || !t.Current.IsOffscreen)
                     .OrderBy(t=>t.Current.BoundingRectangle.Top).Select(t=>t.Current.Name),exe);
-                if(pair.Main!=""){retryText=0;return pair with{Handle=found,Pid=owner};}
+                if(pair.Main!="" && (Match(found,owner) || IconicStrip(found,owner))){
+                    retryText=0;return pair with{Handle=found,Pid=owner};
+                }
                 retryText=Environment.TickCount64+30000;
             }catch(Exception){retryText=Environment.TickCount64+30000;}
             token.ThrowIfCancellationRequested();
-            if(!Match(found,owner))continue;
+            if(iconic || !Match(found,owner))continue;
             var pixels=WindowCapture.LyricFrame(found,scratch);
             if(pixels is not {} cap)continue;
             scratch=cap.data;

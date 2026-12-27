@@ -1,8 +1,8 @@
-# 潮汐桌面 · Tide Desktop 1.0.2
+# 潮汐桌面 · Tide Desktop 1.0.3
 
 [项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
 
-> **1.0.2**　拖动银链歌词、悬停控歌，按应用查看 AI 用量。接回副屏，恢复之前的桌面布局。点击网络、音量或电池可直接在底栏调节常用设置。
+> **1.0.3**　播放器最小化后，桌面歌词仍可单独识别。潮汐会区分主窗口和歌词条，避免把最小化的主窗口当成歌词。拖动银链歌词、悬停控歌，按应用查看 AI 用量。接回副屏，恢复之前的桌面布局。点击网络、音量或电池可直接在底栏调节常用设置。
 
 **智能岛把每个 AI 的任务放进独立的玻璃胶囊。** Codex 在改代码，WorkBuddy 在整理文档？不必来回切窗口，看一眼顶部就知道谁还在运行。点击胶囊回到对应应用，右键查看进行中的任务详情。底部应用坞按屏幕管理窗口，两部分可独立开关。
 
@@ -99,4 +99,4 @@ pwsh -NoProfile -STA -File .\qa\Test-Frost260.ps1
 
 输出 app 和 release。自测覆盖分裂布局、任务状态、托盘、动画、DPI、毛玻璃策略与文档保护，不代表每款第三方应用或云服务均已实测。主程序保留 TideDock.exe 文件名以便升级。顶部为独立 WPF 子进程，设置为 WinUI 3。
 
-发布新版时，递增根目录 `VERSION`（例如 `1.0.2`），运行上述构建命令。用对应标签 `v1.0.2` 发布 GitHub 正式版，填写更新说明，上传 `TideDesktop-Setup-1.0.2-win-x64.exe` 和对应的 `.sha256` 文件，并核对 GitHub 资产的 SHA-256。不要复用旧标签。草稿和预发布版不参与更新。可运行 `pwsh -NoProfile -STA -File .\qa\Test-Updates.ps1 -Online -Fixture` 检查在线版本及隔离安装交接。
+发布新版时，递增根目录 `VERSION`（例如 `1.0.3`），运行上述构建命令。用对应标签 `v1.0.3` 发布 GitHub 正式版，填写更新说明，上传 `TideDesktop-Setup-1.0.3-win-x64.exe` 和对应的 `.sha256` 文件，并核对 GitHub 资产的 SHA-256。不要复用旧标签。草稿和预发布版不参与更新。可运行 `pwsh -NoProfile -STA -File .\qa\Test-Updates.ps1 -Online -Fixture` 检查在线版本及隔离安装交接。
