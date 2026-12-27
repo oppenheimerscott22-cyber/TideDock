@@ -1,0 +1,43 @@
+name: Verify 3.0.1 installer on clean Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify hash and silently install the public release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $env:RUNNER_TEMP 'TideDesktop-Setup-3.0.1-win-x64.exe'
+          Invoke-WebRequest 'https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v3.0.1/TideDesktop-Setup-3.0.1-win-x64.exe' -OutFile $exe
+          if((Get-FileHash $exe).Hash -ne '70E9CC10BA712FAE80584123C69359A1410A6C0AF02178AF2E0A68BBC0D0367B'){throw 'SHA-256 mismatch'}
+          $dest=Join-Path $env:RUNNER_TEMP 'Tide Desktop 测试'
+          $p=Start-Process $exe -ArgumentList @('/VERYSILENT','/SP-','/SUPPRESSMSGBOXES','/NORESTART','/TASKS="!startup,!desktopicon"',('/DIR="'+$dest+'"')) -Wait -WindowStyle Hidden -PassThru
+          if($p.ExitCode){throw "Installer: $($p.ExitCode)"}
+          New-Item -ItemType Junction -Path .\app -Target "$dest\app" | Out-Null
+          foreach($f in 'TideDock.exe','TideGlass.dll','TideGuard.exe','Settings\TideDock.Settings.exe','Settings\Microsoft.UI.Xaml.dll','Island\AI-Island.exe','Island\System.Management.dll','Island\coreclr.dll','Settings\coreclr.dll','coreclr.dll'){
+            if(!(Test-Path ".\app\$f")){throw "Missing component $f"}
+          }
+          $p=Start-Process "$dest\app\TideDock.exe" -ArgumentList '--quit' -WindowStyle Hidden -PassThru -Wait
+          if($p.ExitCode){throw "Entry point: $($p.ExitCode)"}
+      - name: Test installed assemblies without taking over the shell
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $pwsh=(Get-Command pwsh).Source
+          if($PSVersionTable.PSVersion -lt [version]'7.6.0'){
+            dotnet tool install PowerShell --version 7.6.0 --tool-path .\pwsh76
+            $pwsh=(Resolve-Path .\pwsh76\pwsh.exe).Path
+          }
+          foreach($f in Get-ChildItem .\qa\Test-*.ps1 -Exclude Test-Frost260.ps1){
+            Write-Host "Testing $($f.Name)"
+            & $pwsh -NoProfile -STA -File $f.FullName
+            if($LASTEXITCODE){throw $f.Name}
+          }
