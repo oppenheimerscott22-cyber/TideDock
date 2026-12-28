@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Interop;
 using static TideDock.Native.Win32;
 
 namespace TideDock.Native;
@@ -11,6 +10,17 @@ internal readonly record struct Desk(nint Monitor,int X,int Top,int Right,int Bo
     public int Px(double dip)=>(int)Math.Round(dip*Scale);
     [StructLayout(LayoutKind.Sequential)]internal struct MI{public int Size;public RECT Bounds,Work;public int Flags;}
     [DllImport("user32.dll")] static extern bool GetMonitorInfoW(nint m,ref MI i);
+    internal RECT? FreeSide(POINT p,int left,int right,int top){
+        if(p.Y<top || p.Y>=Bottom || p.X<X || p.X>=Right || (p.X>=left && p.X<right))return null;
+        MI info=new(){Size=Marshal.SizeOf<MI>()};
+        if(!GetMonitorInfoW(Monitor,ref info) || info.Work.Bottom!=Bottom || info.Work.Top>top ||
+           p.X<info.Work.Left || p.X>=info.Work.Right)return null;
+        var area=info.Work;
+        area.Top=top;
+        if(p.X<left)area.Right=Math.Min(area.Right,left);
+        else area.Left=Math.Max(area.Left,right);
+        return area;
+    }
     delegate bool Walker(nint m,nint dc,nint r,nint data);
     [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(nint dc,nint clip,Walker walker,nint param);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint w,int mode);
@@ -27,9 +37,17 @@ internal readonly record struct Desk(nint Monitor,int X,int Top,int Right,int Bo
         },0);
         return all.OrderByDescending(x=>x.Primary).ToArray();
     }
+    // With the work area extended, a normal maximized window can cover all
+    // four monitor edges too. Only borderless fullscreen should hide the dock.
+    internal static bool MaximizedDesktop(nint hwnd){
+        const long maximize=0x01000000,caption=0x00C00000,thickFrame=0x00040000;
+        long style=GetWindowLongPtrW(hwnd,-16);
+        return (style&maximize)!=0 && ((style&caption)==caption || (style&thickFrame)!=0);
+    }
     public bool Covered(nint foreground){
         if(foreground==0 || IsIconic(foreground) || MonitorFromWindow(foreground,0)!=Monitor ||
            !GetWindowRect(foreground,out var r) || r.Left>X || r.Right<Right || r.Top>Top || r.Bottom<Bottom)return false;
+        if(MaximizedDesktop(foreground))return false;
         if(Services.DockLayout.Class(foreground) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or
             "Windows.UI.Core.CoreWindow" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow" or
             "ControlCenterWindow" or "Windows.UI.Composition.DesktopWindowContentBridge")return false;
@@ -38,63 +56,6 @@ internal readonly record struct Desk(nint Monitor,int X,int Top,int Right,int Bo
             using var p=Process.GetProcessById((int)pid);
             return p.ProcessName is not ("ShellExperienceHost" or "ShellHost" or "StartMenuExperienceHost" or "SearchHost" or "TextInputHost");
         }catch{return false;}
-    }
-}
-
-// One small AppBar per screen reserves only the difference from the work area
-// Explorer already keeps. Removing it restores the shell's original allocation.
-internal sealed class BottomMargin:IDisposable {
-    [StructLayout(LayoutKind.Sequential)]struct ABData {
-        public uint Size;public nint Window;public uint Message,Edge;public RECT Rect;public nint Param;
-    }
-    [DllImport("shell32.dll")]static extern nuint SHAppBarMessage(uint type,ref ABData data);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern uint RegisterWindowMessageW(string name);
-    static readonly uint created=RegisterWindowMessageW("TaskbarCreated");
-    readonly HwndSource source;
-    readonly Desk desk;
-    readonly uint callback=0x8000+72;
-    ABData data;
-    bool added,dirty=true,reset;
-    public BottomMargin(Desk d){
-        desk=d;
-        source=new HwndSource(new HwndSourceParameters("TideDock.Reservation",1,1){
-            WindowStyle=unchecked((int)0x80000000),ExtendedWindowStyle=0x08000080,
-            PositionX=d.X+1,PositionY=d.Bottom-1
-        });
-        source.AddHook(Message);
-        data=new(){Size=(uint)Marshal.SizeOf<ABData>(),Window=source.Handle,Message=callback,Edge=3};
-        added=SHAppBarMessage(0,ref data)!=0;
-        Update();
-    }
-    nint Message(nint h,int msg,nint w,nint l,ref bool handled){
-        if(msg==callback && w==1)dirty=true;
-        if(created!=0 && msg==created)reset=true;
-        return 0;
-    }
-    public void Update(){
-        if(reset||!added){
-            reset=false;
-            if(added)SHAppBarMessage(1,ref data);
-            data.Rect=default;
-            added=SHAppBarMessage(0,ref data)!=0;
-            dirty=true;
-        }
-        if(!added||!dirty)return;
-        dirty=false;
-        int top=desk.Bottom-desk.Px(65);
-        var next=data;
-        next.Rect=new(){Left=desk.X,Right=desk.Right,Top=top,Bottom=desk.Bottom};
-        if(SHAppBarMessage(2,ref next)==0)return;
-        next.Rect.Top=Math.Min(top,next.Rect.Bottom);
-        if(next.Rect.Equals(data.Rect))return;
-        if(SHAppBarMessage(3,ref next)!=0){
-            data=next;var b=data.Rect;
-            SetWindowPos(source.Handle,0,b.Left,b.Top,Math.Max(b.Right-b.Left,1),Math.Max(b.Bottom-b.Top,1),SWP_NOACTIVATE|SWP_NOZORDER);
-        }
-    }
-    public void Dispose(){
-        if(added){added=false;SHAppBarMessage(1,ref data);}
-        source.RemoveHook(Message);source.Dispose();
     }
 }
 

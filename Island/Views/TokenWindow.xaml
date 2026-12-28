@@ -68,6 +68,7 @@
   </ScrollViewer>
   <Border Grid.Row="2" BorderBrush="{DynamicResource Separator}" BorderThickness="0,1,0,0" Padding="22,9">
    <DockPanel><Button DockPanel.Dock="Right" Click="Import" Content="Antigravity 数据目录" FontSize="12" Padding="9,5"/>
+   <Button DockPanel.Dock="Right" Name="DshPath" Click="DshDirectory" Content="DSH 目录 ▾" FontSize="12" Padding="9,5"/>
    <TextBlock Style="{StaticResource hint}" Name="Status" VerticalAlignment="Center" Text="正在读取本机用量…" TextWrapping="Wrap"/></DockPanel>
   </Border>
  </Grid>

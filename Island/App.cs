@@ -14,14 +14,8 @@ using Microsoft.Win32;
 
 namespace AI_Island;
 
-public partial class App : Application
-{
-	private Mutex? _singleInstance;
-
-	public static Action<string>? LogSink;
-
-	public static bool ShuttingDown;
-
+public partial class IslandTheme : ResourceDictionary {
+    public IslandTheme()=>InitializeComponent();
 	private void PopupTipOpened(object sender, RoutedEventArgs args)
 	{
 		if (sender is not System.Windows.Controls.ToolTip tip ||
@@ -36,6 +30,15 @@ public partial class App : Application
 		}
 	}
 
+
+}
+public partial class App : Application
+{
+	private Mutex? _singleInstance;
+
+	public static Action<string>? LogSink;
+
+	public static bool ShuttingDown;
 
 	protected override void OnStartup(StartupEventArgs e)
 	{
@@ -99,16 +102,49 @@ public partial class App : Application
 		}
 		
 		
-		Log("wpf island started");
+		Launch(e.Args,openPerf);
+    }
+
+    static Mutex? embeddedMutex;
+    public static Action<string> Connect(Action<string> emit,bool agents,bool welcome,bool linked){
+        var app=Application.Current;
+        app.Dispatcher.VerifyAccess();
+        var theme=new IslandTheme();
+        embeddedMutex=new Mutex(true,"AI-Island-SingleInstance",out var created);
+        if(!created){embeddedMutex.Dispose();embeddedMutex=null;throw new InvalidOperationException("Island already active");}
+        try{
+            app.Resources.MergedDictionaries.Add(theme);
+            SuiteLink.Managed=true;
+            SuiteLink.Agents=agents;
+            SuiteLink.Local=emit;
+            Launch(welcome?[linked?"--arrival-linked":"--arrival-solo"]:[],false);
+            app.SessionEnding+=(_,_)=>IslandWindow.AllowClose();
+            return command=>{
+                if(command=="host:exit"){
+                    SuiteLink.Local=null;
+                    IslandWindow.AllowClose();
+                    StopServices();
+                    embeddedMutex?.Dispose();embeddedMutex=null;
+                }else SuiteLink.Command(IslandWindow.Ensure(),command);
+            };
+        }catch{
+            app.Resources.MergedDictionaries.Remove(theme);
+            embeddedMutex.Dispose();embeddedMutex=null;
+            throw;
+        }
+    }
+
+    static void Launch(string[] args,bool openPerf){
+        Log("wpf island started");
 		IslandWindow island = IslandWindow.Ensure();
 		MsgPopupWindow.Attach(island);
-		bool linked=e.Args.Contains("--arrival-linked");
-		if(linked || e.Args.Contains("--arrival-solo") || !SuiteLink.Managed)
+		bool linked=args.Contains("--arrival-linked");
+		if(linked || args.Contains("--arrival-solo") || !SuiteLink.Managed)
 			island.PrepareArrival(linked);
 		if (openPerf) island.ShowActivated = false;
 		island.Show();
-		if (e.Args.Contains("--usage")) Dispatcher.InvokeAsync(TokenWindow.Open, DispatcherPriority.Loaded);
-		if (openPerf) Dispatcher.InvokeAsync(PerfPanelWindow.Open, DispatcherPriority.Loaded);
+		if (args.Contains("--usage")) island.Dispatcher.InvokeAsync(TokenWindow.Open, DispatcherPriority.Loaded);
+		if (openPerf) island.Dispatcher.InvokeAsync(PerfPanelWindow.Open, DispatcherPriority.Loaded);
 		ScheduleService.All();
 		SuiteLink.Attach(island);
 		SystemUiTracker.Start();
@@ -217,7 +253,11 @@ public partial class App : Application
 	protected override void OnExit(ExitEventArgs e)
 	{
 		Log("app: exiting, code=" + e.ApplicationExitCode);
-		ShuttingDown = true;
+		StopServices();
+        base.OnExit(e);
+    }
+    static void StopServices(){
+        ShuttingDown = true;
 		NoticeRelay.Shutdown();
 		TideLyrics.LyricLease.Release();
 		IslandMedia.Configure(false);
@@ -225,7 +265,6 @@ public partial class App : Application
 		ResetCalendarService.Stop();
 		AntigravityResetService.Stop();
 		AccountResetService.Stop();
-		base.OnExit(e);
 	}
 
 	

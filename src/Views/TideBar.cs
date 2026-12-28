@@ -42,13 +42,13 @@ internal sealed class TideBar:IDisposable
     readonly ContainerVisual root=new();
     readonly GlassTip tooltip=new();
     readonly Desk d;
-    BottomMargin? margin;
+    [DllImport("gdi32.dll")]static extern bool DeleteObject(nint handle);
     nint back,glass;
     readonly double s;
     const double H=60,Pad=16;
     int first,slots,left,top,w,h,selected=-1,pressed=-1;
     double pitch,icon,tw,sys,width,focus,power;
-    bool showing,enabled,disposed,dirty=true,sysDirty=true,previewed,wasMoving;
+    bool showing,disposed,dirty=true,sysDirty=true,previewed,wasMoving;
     long hover,leave,completed,pressTime,tipSince;
     double frameTime;
     bool suppressTip,blockCard;
@@ -133,6 +133,7 @@ internal sealed class TideBar:IDisposable
     Forms.ContextMenuStrip? context;
     string? contextId;
     public Desk Display=>d;
+    internal RECT? FreeSide(POINT p)=>OnScreen ? d.FreeSide(p,left,left+w,top) : null;
     internal (Desk Screen,int X,int BarY)? SettingsAnchor(POINT p){
         if(!showing || disposed || p.X<d.X || p.X>=d.Right || p.Y<d.Top || p.Y>=d.Bottom)return null;
         int x=Near(p)?p.X:left+d.Px(sys+system.AnchorX(tw));
@@ -219,9 +220,18 @@ internal sealed class TideBar:IDisposable
                 if(hr<0)App.Log($"glass unavailable 0x{hr:X}");
             }catch(Exception e){App.Log("glass "+e.GetType().Name);}
         }else if(glass!=0 && GlassResize(glass,w,h,(float)s)<0){GlassClose(glass);glass=0;}
+        // Neither the glass host nor the WPF surface owns the transparent
+        // corners. Rebuild only on layout changes, not on every animation frame.
+        ClipCapsule(back);
+        ClipCapsule(front.Handle);
         if(Arriving)RevealShell();
         if(showing)Place();
         dirty=sysDirty=true;
+    }
+    void ClipCapsule(nint hwnd){
+        nint region=CreateRoundRectRgn(0,0,w+1,h+1,h,h);
+        // The system takes ownership only if SetWindowRgn succeeds.
+        if(region!=0 && SetWindowRgn(hwnd,region,showing)==0)DeleteObject(region);
     }
     void Place(){
         const uint flags=SWP_NOACTIVATE|0x40;
@@ -231,12 +241,6 @@ internal sealed class TideBar:IDisposable
         var matrix=front.CompositionTarget.TransformFromDevice;
         matrix.Scale(s,s);root.Transform=new MatrixTransform(matrix);
         dirty=sysDirty=true;
-    }
-    public void Enable(bool on){
-        if(on==enabled)return;
-        enabled=on;
-        if(on)margin=new BottomMargin(d);
-        else{margin?.Dispose();margin=null;Visible(false);}
     }
     public void Visible(bool on){
         if(on==showing)return;
@@ -284,7 +288,6 @@ internal sealed class TideBar:IDisposable
         if(redraw){dirty=true;wake();}
     }
     public void Refresh(){
-        margin?.Update();
         if(system.Refresh()){
             if(tw!=system.Width(Math.Clamp(d.Width/s*.35,72,284)))Reflow();
             sysDirty=true;wake();
@@ -324,7 +327,12 @@ internal sealed class TideBar:IDisposable
         if(dismiss && cursorOk && Near(p)){blockCard=true;blockedAt=p;}
         Leave();hover=now;wake();
     }
-    public bool Near(POINT p)=>showing && p.X>=left && p.X<left+w && p.Y>=top && p.Y<top+h;
+    public bool Near(POINT p){
+        if(!showing || p.X<left || p.X>=left+w || p.Y<top || p.Y>=top+h)return false;
+        double r=h*.5,x=p.X-left+.5,dy=p.Y-top+.5-r;
+        double dx=Math.Max(0,r-Math.Min(x,w-x));
+        return dx*dx+dy*dy<=r*r;
+    }
     public void Invalidate(){Leave();wake();}
     public bool Render(long now,POINT p,nint fg,ISet<string> busy,DockSignals signals){
         if(!showing||disposed)return false;
@@ -562,12 +570,22 @@ internal sealed class TideBar:IDisposable
         Update(Layouts.Reorder(d,apps,source,target));
         wake();
     }
+    static void LaunchExplorer(){
+        try{
+            string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            using var launch=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                System.IO.Path.Combine(windows,"explorer.exe")){UseShellExecute=true});
+        }catch(Exception ex){App.Log("explorer "+ex.GetType().Name);}
+    }
     void AppMenu(DockApp item){
         if(contextId==item.Id && GlassMenu.DismissSame(context))return;
         contextId=item.Id;
         context?.Dispose();var menu=context=new Forms.ContextMenuStrip{ShowImageMargin=false};
-        if(item.Key=="explorer")menu.Items.Add("潮汐坞文件",null,(_,_)=>App.Present(0));
-        menu.Items.Add(item.Label,null,(_,_)=>catalog.Launch(item));
+        if(item.Key=="explorer"){
+            menu.Items.Add("潮汐坞文件",null,(_,_)=>App.Present(0));
+            menu.Items.Add("Windows 原版",null,(_,_)=>LaunchExplorer());
+            menu.Items.Add(App.PreferExplorer?"左键改用潮汐坞":"左键改用 Windows 原版",null,(_,_)=>App.FlipExplorer());
+        }else menu.Items.Add(item.Label,null,(_,_)=>catalog.Launch(item));
         if(Layouts?.Ready==true){
             int i=Array.FindIndex(apps,a=>a.Id==item.Id);
             if(i>0){
@@ -644,7 +662,7 @@ internal sealed class TideBar:IDisposable
             preview.Hide();previewed=false;
             if(msg==0x202){
                 int panel=PanelFor(slot,item?.Key,pressId);
-                if(panel>=0 && (panel!=0 || GetAsyncKeyState(0x10)>=0)){
+                if(panel>=0 && (panel!=0 || App.PreferExplorer==(GetAsyncKeyState(0x10)<0))){
                     if(panel==1)holdStart=startShown=suppressTip=true;
                     // Snapshot on mouse-down as well: focus can move before button-up.
                     var activePanel=App.VisiblePanel(panel,d);
@@ -663,7 +681,7 @@ internal sealed class TideBar:IDisposable
                 if(msg==0x202 && item.Key=="systemsettings" && item.Windows.Length==0 && App.Present(3))return 0;
                 if(msg==0x208 || item.Windows.Length==0){
                     if(AnimateIcons)cue.Begin(item.Id,0,WindowCue.Kind.Launch,WindowCue.Now,msg==0x202);
-                    catalog.Launch(item);
+                    if(item.Key=="explorer")LaunchExplorer();else catalog.Launch(item);
                 }
                 else if(item.Windows.Length==1)Switch(item.Windows[0],true);
                 else{
@@ -676,7 +694,7 @@ internal sealed class TideBar:IDisposable
     }
     public void Dispose(){
         if(disposed)return;disposed=true;
-        Enable(false);Leave();if(context!=null)GlassMenu.Dismiss(context);
+        Visible(false);Leave();if(context!=null)GlassMenu.Dismiss(context);
         cue.Clear();tooltip.Dispose();context?.Dispose();preview.Dispose();system.Dispose();
         files.Dispose();front.RemoveHook(Message);front.Dispose();
         if(glass!=0){GlassClose(glass);glass=0;}

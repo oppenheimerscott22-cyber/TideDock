@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using TideDock.Services;
+using static TideDock.Native.Win32;
 
 namespace TideDock.Native;
 
@@ -71,10 +72,48 @@ internal sealed class DesktopIconView {
         if(hr!=0)throw new COMException("Desktop shell view unavailable",hr);
         return result;
     }
-    internal static Task<DesktopIconView> Query(ScreenProfile screen,LayoutSnapshot? restore,Func<bool> valid){
-        var promise=new TaskCompletionSource<DesktopIconView>(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Explorer may reject a partial last grid row even when the entire visible
+    // icon and its label fit. Use the exact grid point one row below the drop;
+    // don't approximate the grid origin or change spacing for the whole desktop.
+    internal static bool Fits(RECT item,RECT side,POINT end,int dy)=>
+        dy>0 && item.Left>=side.Left && item.Right<=side.Right &&
+        end.X>=item.Left && end.X<item.Right && end.Y>=side.Top && end.Y<side.Bottom &&
+        item.Top<item.Bottom && item.Bottom<=side.Top && item.Top+dy<=end.Y &&
+        item.Bottom+dy>side.Top && item.Bottom+dy<=side.Bottom && item.Bottom+2*dy>side.Bottom;
+
+    internal static bool Lower(RECT view,RECT item,RECT side,POINT end,Func<bool> valid){
+        bool moved=false;
+        int Place(nint data,int count,int automatic,int dx,int dy){
+            if(data==0 || count is <1 or >8192 || automatic!=0 || dx<=0 || !Fits(item,side,end,dy))return 0;
+            nint at=0;
+            int stride=IntPtr.Size+8;
+            for(int i=0;i<count;i++){
+                var pt=data+i*stride+IntPtr.Size;
+                int x=Marshal.ReadInt32(pt)+view.Left,y=Marshal.ReadInt32(pt,4)+view.Top;
+                if(x<item.Left || x>=item.Right || Math.Abs(y-item.Top)>dy/5)continue;
+                if(at!=0)return 0;
+                at=pt;
+            }
+            if(at==0)return 0;
+            int goalX=Marshal.ReadInt32(at),goalY=Marshal.ReadInt32(at,4)+dy;
+            for(int i=0;i<count;i++){
+                var pt=data+i*stride+IntPtr.Size;
+                if(pt!=at && Math.Abs(Marshal.ReadInt32(pt)-goalX)<dx &&
+                   Math.Abs(Marshal.ReadInt32(pt,4)-goalY)<dy)return 0;
+            }
+            if(!valid())return 0;
+            Marshal.WriteInt32(at,4,goalY);
+            moved=true;
+            return 1;
+        }
+        return TideDesktopIcons(Place,1)==0 && moved;
+    }
+    internal static Task<DesktopIconView> Query(ScreenProfile screen,LayoutSnapshot? restore,Func<bool> valid)=>
+        OnDesktop(()=>Run(screen,restore,valid));
+    internal static Task<T> OnDesktop<T>(Func<T> work){
+        var promise=new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread=new Thread(()=>{
-            try{promise.TrySetResult(Run(screen,restore,valid));}
+            try{promise.TrySetResult(work());}
             catch(Exception e){promise.TrySetException(e);}
         }){IsBackground=true,Name="Tide · desktop layout"};
         thread.SetApartmentState(ApartmentState.STA);

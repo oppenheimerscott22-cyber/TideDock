@@ -2,14 +2,43 @@
 // Vanilla Explorer remains running. No plugin, injection or persistent auto-hide state.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
+#pragma comment(lib,"shell32.lib")
 #include <dwmapi.h>
 #pragma comment(lib,"dwmapi.lib")
 #include <tlhelp32.h>
 #include <string>
 #include <vector>
 #include <cwchar>
-struct Bar{HWND h;DWORD owner;};
+struct Bar{
+    HWND h;
+    DWORD owner;
+    HMONITOR extendedOn{};
+    RECT bounds{};
+    LONG previousBottom{};
+};
 static std::vector<Bar> saved;
+// Explorer clips desktop items separately from the monitor work area.
+// Borrow auto-hide once per lease; don't fight manual changes on heartbeats.
+static bool checkedHide=false,borrowedHide=false;
+static void autoHide(bool restore){
+    if(restore ? !checkedHide : checkedHide)return;
+    APPBARDATA bar{sizeof(bar)};
+    bar.hWnd=FindWindowW(L"Shell_TrayWnd",nullptr);
+    if(!bar.hWnd && !restore)return;
+    checkedHide=!restore;
+    auto state=SHAppBarMessage(ABM_GETSTATE,&bar);
+    if(restore){
+        if(borrowedHide && (state&ABS_AUTOHIDE)){
+            bar.lParam=state&~ABS_AUTOHIDE;
+            SHAppBarMessage(ABM_SETSTATE,&bar);
+        }
+        borrowedHide=false;
+    }else if(!(state&ABS_AUTOHIDE)){
+        bar.lParam=state|ABS_AUTOHIDE;
+        borrowedHide=SHAppBarMessage(ABM_SETSTATE,&bar)!=0;
+    }
+}
 // Unlike GetTickCount64, only count time the computer was awake.
 static ULONGLONG awakeMs(){
     ULONGLONG ticks=0;
@@ -32,6 +61,39 @@ static BOOL CALLBACK check(HWND h, LPARAM param){
     if(!known)saved.push_back({h,pid});
     ShowWindowAsync(h,SW_HIDE);
     return TRUE;
+}
+// Windows work areas are rectangles: even a short AppBar reserves a whole
+// row. Lend back only the exact bottom strip of a tray hidden by this guard.
+// Preserve the other edges, other AppBars and the user's auto-hide setting.
+static void workArea(bool restore){
+    for(auto& bar:saved){
+        if(!isBar(bar.h,bar.owner) || (!restore && IsWindowVisible(bar.h)))continue;
+        HMONITOR screen=MonitorFromWindow(bar.h,MONITOR_DEFAULTTONULL);
+        MONITORINFO info{sizeof(info)};
+        RECT tray{};
+        if(!screen || !GetMonitorInfoW(screen,&info) || !GetWindowRect(bar.h,&tray))continue;
+        const RECT& bounds=info.rcMonitor;
+        RECT work=info.rcWork;
+        if(tray.bottom!=bounds.bottom || tray.top<=bounds.top || tray.top>=bounds.bottom ||
+           tray.left>work.left || tray.right<work.right || tray.top<=work.top)continue;
+        if(restore){
+            // Never replay old coordinates onto a rearranged monitor or undo
+            // another program's more recent reservation.
+            if(bar.extendedOn!=screen || !EqualRect(&bounds,&bar.bounds) ||
+               work.bottom!=bounds.bottom || tray.top!=bar.previousBottom)continue;
+            work.bottom=bar.previousBottom;
+        }else{
+            if(work.bottom!=tray.top)continue;
+            if(bar.extendedOn==screen && EqualRect(&bounds,&bar.bounds) && bar.previousBottom==tray.top)continue;
+            work.bottom=bounds.bottom;
+        }
+        // Session only. A broadcast would cause Explorer to re-reserve the
+        // entire hidden strip and start a work-area notification loop.
+        if(!SystemParametersInfoW(SPI_SETWORKAREA,0,&work,0))continue;
+        bar.extendedOn=restore?nullptr:screen;
+        bar.bounds=bounds;
+        bar.previousBottom=info.rcWork.bottom;
+    }
 }
 // Explorer can restore its tray while a browser updates its taskbar state.
 // Receive only SHOW notifications from this desktop's Explorer. The callback
@@ -93,11 +155,13 @@ static void reveal(){
     if(tray && GetWindowThreadProcessId(tray,&pid) && pid==shellPid() &&
         GetPropW(tray,L"TideDock.TrayTiles") && SetWindowRgn(tray,nullptr,TRUE))
         RemovePropW(tray,L"TideDock.TrayTiles");
-    if(saved.empty())return;
+    if(saved.empty()){autoHide(true);return;}
+    workArea(true);
     for(auto b:saved)if(isBar(b.h,b.owner))ShowWindowAsync(b.h,SW_SHOWNOACTIVATE);
     Sleep(70);
     for(auto b:saved)if(isBar(b.h,b.owner)&&!IsWindowVisible(b.h))ShowWindowAsync(b.h,SW_SHOWNOACTIVATE);
     saved.clear();
+    autoHide(true);
 }
 static bool correctParent(DWORD pid,HANDLE process){
     auto snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
@@ -112,6 +176,7 @@ static bool correctParent(DWORD pid,HANDLE process){
     return !_wcsicmp((me.substr(0,me.rfind(L'\\')+1)+L"TideDock.exe").c_str(),b);
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     DWORD pid=wcstoul(args,nullptr,10);
     HANDLE proc=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,pid);
     HANDLE pipe=GetStdHandle(STD_INPUT_HANDLE),out=GetStdHandle(STD_OUTPUT_HANDLE);
@@ -144,7 +209,11 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
                 const DWORD owner=shellPid();
                 watchShell(owner);
                 // Heartbeat doubles as recovery for Explorer restarts or missed events.
-                if(owner)EnumWindows(check,owner);
+                if(owner){
+                    autoHide(false);
+                    EnumWindows(check,owner);
+                    workArea(false);
+                }
             }
         }
     }

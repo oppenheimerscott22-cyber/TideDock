@@ -45,6 +45,9 @@ internal sealed partial class App : Application {
         public bool ShellGlass {get;set;}
         public bool DesktopDoubleClick {get;set;}
         public bool ExplorerSurface {get;set;}
+        public bool NativeExplorer {get;set;}
+        public string[] MediaSources {get;set;}=[];
+        public string[] InboxSources {get;set;}=[];
         public bool StartSurface {get;set;}
         public bool NoticeSurface {get;set;}
         public bool TideQuickSettings {get;set;}=true;
@@ -348,7 +351,9 @@ internal sealed partial class App : Application {
         menu.Items.Add(new Forms.ToolStripSeparator());
         Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
 #if !TIDE_STORE
+#if !TIDE_DEVELOPMENT
         Toggle("启动时检查更新",()=>prefs.CheckAtStartup,SetAutomaticCheck);
+#endif
 #endif
 #if TIDE_STORE
         _=UpdateStoreStartup(null);
@@ -380,6 +385,10 @@ internal sealed partial class App : Application {
     internal static void DismissPanels(int except=-1){
         if(Current is not App a)return;
         for(int i=0;i<a.surfaces.Length;i++)if(i!=except)a.surfaces[i]?.Dismiss();
+    }
+    internal static bool PreferExplorer=>Current is App a && a.prefs.NativeExplorer;
+    internal static void FlipExplorer(){
+        if(Current is App a){a.prefs.NativeExplorer=!a.prefs.NativeExplorer;a.Save();}
     }
     static long lastSettingsRequest;
     static bool OpenSettingsUri(){
@@ -414,6 +423,12 @@ internal sealed partial class App : Application {
             var panel=a.surfaces[index];
             if(panel==null){
                 panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification(),destination=>Present(destination)){LiquidGlass=a.prefs.LiquidGlass};
+                if(index==0){
+                    panel.MediaSources=a.prefs.MediaSources??[];
+                    panel.SourcesChanged=paths=>{a.prefs.MediaSources=paths;a.Save();};
+                    panel.InboxSources=a.prefs.InboxSources??[];
+                    panel.InboxChanged=paths=>{a.prefs.InboxSources=paths;a.Save();};
+                }
                 panel.Closed+=(_,_)=>{if(a.surfaces[index]==panel)a.surfaces[index]=null;};
                 a.surfaces[index]=panel;
             }
@@ -641,7 +656,12 @@ internal sealed partial class App : Application {
     protected override void OnExit(ExitEventArgs e){
         updateLifetime.Cancel();
         if(deferred.IsEnabled)Save();
-        try{panel?.StandardInput.Close();}catch{}
+        try{
+            if(panel is {HasExited:false} settings){
+                settings.StandardInput.Close();
+                if(!settings.WaitForExit(4000))Log("settings exit pending");
+            }
+        }catch(Exception ex){Log("settings shutdown "+ex.GetType().Name);}
         island?.Dispose();
         timer.Stop();SystemEvents.DisplaySettingsChanged-=Display;
         foreach(var c in commands){c.Reg.Unregister(null);c.Signal.Dispose();}

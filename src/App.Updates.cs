@@ -11,6 +11,11 @@ internal sealed partial class App {
     object? UpdateFrame()=>null;
 #else
     DesktopRelease? offer;
+#if TIDE_DEVELOPMENT
+    static bool LocalChannel=>true;
+#else
+    static bool LocalChannel=>false;
+#endif
     CancellationTokenSource? downloadCancel;
     string updateStatus="可手动检查 GitHub 正式版本。";
     string announced="";
@@ -32,17 +37,31 @@ internal sealed partial class App {
         }else if(!checking && !installing)_=CheckRelease(false);
     }
     async void StartUpdateCheck(){
+        if(LocalChannel){updateStatus="本地开发通道";return;}
+        _=Task.Run(async ()=>{
+            await Task.Delay(TimeSpan.FromSeconds(30),updateLifetime.Token);
+            ReleaseFeed.TrimCache(Path.Combine(Home,"updates"),ReleaseFeed.Current);
+        });
         if(!prefs.CheckAtStartup){updateStatus="启动时不检查更新，可手动检查。";return;}
         try{
             // Do not put network I/O on the taskbar/Explorer startup path.
             await Task.Delay(TimeSpan.FromSeconds(9),updateLifetime.Token);
-            if(prefs.CheckAtStartup && !hasChecked)await CheckRelease(false);
+            if(!prefs.CheckAtStartup || hasChecked)return;
+            await CheckRelease(false);
+            // A temporarily offline boot must not silence updates until the next reboot.
+            foreach(int seconds in new[]{60,300}){
+                if(!retryCheck || !prefs.CheckAtStartup)return;
+                await Task.Delay(TimeSpan.FromSeconds(seconds),updateLifetime.Token);
+                if(!retryCheck || !prefs.CheckAtStartup || checking || installing)return;
+                await CheckRelease(false);
+            }
         }catch(OperationCanceledException){}
     }
-    bool hasChecked;
+    bool hasChecked,retryCheck;
     async Task CheckRelease(bool manual){
+        if(LocalChannel)return;
         if(checking || installing || updateLifetime.IsCancellationRequested)return;
-        checking=true;hasChecked=true;
+        checking=true;hasChecked=true;retryCheck=false;
         updateStatus="正在检查正式版本…";SyncPanel();
         try{
             var latest=await ReleaseFeed.Check(updateLifetime.Token);
@@ -61,6 +80,7 @@ internal sealed partial class App {
             Log("release check "+ReleaseFeed.Current+" "+(offer?.Number.ToString()??"current"));
         }catch(Exception ex){
             if(updateLifetime.IsCancellationRequested)return;
+            retryCheck=!manual && ex is (System.Net.Http.HttpRequestException or OperationCanceledException or IOException);
             updateStatus=ex is InvalidDataException or KeyNotFoundException or System.Text.Json.JsonException
                 ?"发布信息不完整，暂不安装。":"暂时无法连接发布服务，请稍后重试。";
             offer=null;
@@ -89,6 +109,7 @@ internal sealed partial class App {
         Save();
     }
     async Task InstallRelease(string? version){
+        if(LocalChannel)return;
         var release=offer;
         if(release==null || checking || installing || release.Number.ToString()!=version ||
            !ReleaseFeed.Offer(release.Number,ReleaseFeed.Current,prefs.IgnoredRelease,showIgnored))return;

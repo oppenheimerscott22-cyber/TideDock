@@ -5,45 +5,13 @@ using System.Text.Json;
 
 namespace AI_Island.Services;
 
-// DSH v3 is a sequence of Zstandard frames; some contain a whole inherited
-// conversation. Retain neither chat bodies nor tool arguments in the event.
-internal static class DshJournal
+// Keep no chat bodies or tool arguments in the event.
+internal static partial class DshJournal
 {
     internal const string App="DSH";
     internal readonly record struct Entry(string Type,DateTime Time,string Model,string Id,long Input,long Cache,long Output);
-    internal static bool IsSession(string file){
-        if(Path.GetFileName(file) is not ("session.v3.jsonl.zstd" or "session.v3.jsonl"))return false;
-        string folder=Path.GetFileName(Path.GetDirectoryName(file))??"";
-        return Guid.TryParseExact(folder.StartsWith("session-")?folder[8..]:folder,"D",out _);
-    }
-
     static JsonElement Get(JsonElement j,string name)=>j.ValueKind==JsonValueKind.Object && j.TryGetProperty(name,out var v)?v:default;
-    static string Str(JsonElement j,string name)=>Get(j,name) is {ValueKind:JsonValueKind.String} s?s.GetString()??"":"";
-    static long Num(JsonElement j,string name)=>Get(j,name) is {ValueKind:JsonValueKind.Number} v && v.TryGetInt64(out long n) && n>0?n:0;
-    static void Parse(ReadOnlyMemory<byte> line,Action<Entry> consume){
-        var prefix=line.Span[..Math.Min(120,line.Length)];
-        if(prefix.IndexOf("\"assistant/message\""u8)<0 && prefix.IndexOf("\"step/start\""u8)<0 &&
-           prefix.IndexOf("\"turn/"u8)<0 && prefix.IndexOf("\"request/context\""u8)<0 &&
-           prefix.IndexOf("\"session/end-seed\""u8)<0)return;
-        try{
-            using var doc=JsonDocument.Parse(line);
-            var j=doc.RootElement;
-            string type=Str(j,"type");
-            long stamp=Num(j,"time");
-            if(stamp is <946684800000 or >4102444800000)return;
-            var data=Get(j,"data");
-            var msg=Get(data,"message");
-            var u=Get(data,"usage");
-            string model=type=="request/context"?Str(data,"model"):Str(Get(msg,"source"),"model");
-            long input=Num(u,"inputTokens"),read=Num(u,"cacheReadTokens"),write=Num(u,"cacheWriteTokens"),
-                 output=Num(u,"outputTokens"),total=Num(u,"totalTokens");
-            // outputTokens already contains reasoning; some providers include cache in input.
-            if(total>0 && total==input+output && read<=input)input-=read;
-            else input+=write;
-            consume(new(type,DateTimeOffset.FromUnixTimeMilliseconds(stamp).UtcDateTime,
-                AgentSample.Label(model),Str(msg,"id"),input,read,output));
-        }catch(JsonException){}
-    }
+    static string Str(JsonElement j,string name)=>Get(j,name) is {ValueKind:JsonValueKind.String} v?v.GetString()??"":"";
 
     // Only the app-private optional decoder is eligible. No shell, PATH,
     // command-line content, additional processes or changes to DSH itself.
@@ -69,9 +37,10 @@ internal static class DshJournal
         }
     }
     static readonly Lazy<Codec> Decoder=new(()=>new());
-    internal static long Read(FileStream file,long offset,long end,Action<Entry> consume){
+    internal static bool Gzip(string path)=>Path.GetExtension(path).ToLowerInvariant() is ".gz" or ".gzip";
+    internal static long Read(FileStream file,long offset,long end,Action<Entry> consume,Action? problem=null){
         Codec? z=null;
-        if(file.Name.EndsWith(".zstd",StringComparison.OrdinalIgnoreCase)){
+        if(Path.GetExtension(file.Name).ToLowerInvariant() is ".zstd" or ".zst"){
             try{z=Decoder.Value;}
             catch(Exception e) when(e is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException){
                 throw new IOException("DSH: libzstd.dll unavailable",e);
@@ -89,12 +58,17 @@ internal static class DshJournal
             for(int start=0;start<length;){
                 int nl=Array.IndexOf(buffer,(byte)10,start,length-start);
                 int n=(nl<0?length:nl)-start;
-                if(!skip && buffered==0 && nl>=0)Parse(buffer.AsMemory(start,n),consume);
+                if(!skip && buffered==0 && nl>=0)Parse(buffer.AsMemory(start,n),consume,problem);
                 else if(!skip){
-                    if(n>tail.Length-buffered)skip=true;
+                    if(n>8*1024*1024-buffered){skip=true;problem?.Invoke();}
                     else{
+                        if(n>tail.Length-buffered){
+                            var larger=ArrayPool<byte>.Shared.Rent(buffered+n);
+                            Buffer.BlockCopy(tail,0,larger,0,buffered);
+                            ArrayPool<byte>.Shared.Return(tail,true);tail=larger;
+                        }
                         Buffer.BlockCopy(buffer,start,tail,buffered,n);buffered+=n;
-                        if(nl>=0)Parse(tail.AsMemory(0,buffered),consume);
+                        if(nl>=0)Parse(tail.AsMemory(0,buffered),consume,problem);
                     }
                 }
                 if(nl<0)break;
@@ -104,6 +78,15 @@ internal static class DshJournal
         nint stream=0;
         GCHandle from=default,to=default;
         try{
+            if(Gzip(file.Name)){
+                // GZip has no seekable frame index. Replay a changed archive, never on an unchanged tick.
+                file.Position=0;
+                using var gz=new System.IO.Compression.GZipStream(file,System.IO.Compression.CompressionMode.Decompress,true);
+                int count;
+                while((count=gz.Read(src,0,Chunk))>0)Lines(src,count);
+                if(buffered>0 && !skip)Parse(tail.AsMemory(0,buffered),consume,problem);
+                return end;
+            }
             if(z!=null){
                 stream=z.Open();
                 if(stream==0 || z.Error(z.Init(stream))!=0)throw new IOException("DSH decoder init");
@@ -131,7 +114,8 @@ internal static class DshJournal
                     if(input.Position==prev && output.Position==0)throw new IOException("DSH stalled decoder");
                 }while(true);
             }
-            // If a writer was mid-frame, the next change retries from this boundary.
+            // Accept a complete final JSON value without LF, but retry from the safe boundary on append.
+            if(buffered>0 && !skip && tail[buffered-1]==(byte)'}')Parse(tail.AsMemory(0,buffered),consume,null);
             return safe;
         }finally{
             if(stream!=0)z!.Close(stream);

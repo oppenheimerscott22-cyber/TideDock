@@ -30,6 +30,7 @@ public partial class PerfPanelWindow : Window
 	private static bool? _lastCpuPowerShown;
 
 	private readonly DispatcherTimer _timer;
+	private readonly PerfService _sampler = new();
 
 	private readonly Size _normalSize;
 	private bool _refreshing;
@@ -120,6 +121,7 @@ public partial class PerfPanelWindow : Window
 		{
 			_closing = true;
 			_timer.Stop();
+			_ = Task.Run(_sampler.Dispose);
 			if (ReferenceEquals(_instance, this)) _instance = null;
 		};
 		_timer.Tick += async delegate
@@ -221,24 +223,36 @@ public partial class PerfPanelWindow : Window
 				Win32.GetWindowRect(hwnd, out var r) &&
 				Win32.MonitorFromPoint(new Win32.POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 }, 0) == 0)
 				DockToPrimary();
-			var snap = await Task.Run(() => PerfService.Snapshot());
-			if (_closing) return;
+			var snap = await Task.Run(_sampler.Snapshot);
+			if (_closing || !IsVisible || WindowState == WindowState.Minimized) return;
 			LastSnapshot = snap;
 			LastSampleTick = Environment.TickCount64;
 			TxtCpu.Text = (snap.CpuPct.HasValue ? $"{snap.CpuPct:0.#}%" : "—");
 			TxtCpuFreq.Text = (snap.CpuFreqGhz.HasValue ? $"{snap.CpuFreqGhz:0.00} GHz" : "频率 —");
 			TxtGpu.Text = (snap.GpuPct.HasValue ? $"{snap.GpuPct:0.#}%" : "—");
+			TxtGpu.ToolTip = TxtGpuMem.ToolTip = snap.GpuName;
 			TxtGpuMem.Text = (snap.GpuMemTotalGb.HasValue ? $"{(snap.GpuMemUsedGb.HasValue ? snap.GpuMemUsedGb.Value.ToString("0.0") : "?")}/{snap.GpuMemTotalGb.Value:0.0} GB" : (snap.GpuMemUsedGb.HasValue ? $"{snap.GpuMemUsedGb.Value:0.0} GB" : "显存 —"));
 			SetText(TxtMem, snap.MemPct.HasValue ? $"{snap.MemPct:0.#}% · {snap.MemUsedGb:0.0}/{snap.MemTotalGb:0.0} GB" : "内存 —");
 			SetText(TxtVram, snap.GpuMemPct.HasValue ? $"显存 {snap.GpuMemPct:0.#}% · {((snap.GpuMemUsedGb.HasValue && snap.GpuMemTotalGb.HasValue) ? $"{snap.GpuMemUsedGb.Value:0.#}/{snap.GpuMemTotalGb.Value:0.#} GB" : "")}" : (snap.GpuMemUsedGb.HasValue ? $"显存 {snap.GpuMemUsedGb.Value:0.#} GB" : "显存 —"));
+			if (snap.SharedGpuMemory) TxtVram.Text = TxtVram.Text.Replace("显存", "共享显存");
+			TxtVram.ToolTip = snap.GpuName;
 			SetBar(MemBar, snap.MemPct, 70, 90);
 			SetBar(VramBar, snap.GpuMemPct, 70, 90);
 			SetText(TxtGpuTemp, snap.GpuTemp.HasValue ? $"GPU 温度 {snap.GpuTemp:0}°C" : "GPU 温度 —");
-			SetText(TxtCpuTemp, snap.CpuTemp.HasValue ? $"CPU 温度 {snap.CpuTemp:0}°C" : "CPU 温度 —");
-			SetText(TxtGpuPower, snap.GpuPower.HasValue ? $"GPU 功耗 {snap.GpuPower:0} W" : "GPU 功耗 —");
-			// CPU 功耗真值(PawnIO 读 RAPL)。拿不到就显示 —,不显示估算值以免被误当真值
+			SetText(TxtCpuTemp, snap.CpuTemp.HasValue ? $"CPU 热区 {snap.CpuTemp:0}°C" :
+				snap.SystemZoneTemp.HasValue ? $"系统热区 {snap.SystemZoneTemp:0}°C" : "温度 —");
+			SetText(TxtGpuPower, snap.GpuPower.HasValue ? $"GPU 功耗 {snap.GpuPower:0} W" :
+				snap.GpuPowerPercent.HasValue ? $"GPU 相对功耗 {snap.GpuPowerPercent:0.#}%" : "GPU 功耗 —");
 			SetText(TxtCpuPower, snap.CpuPower.HasValue ? $"CPU 功耗 {snap.CpuPower:0} W" : "CPU 功耗 —");
-			TxtCpuPower.ToolTip = snap.CpuPower.HasValue ? null : "CPU 功耗需要 PawnIO 提权采集器提供数据；当前没有采集值。";
+			TxtCpuPower.ToolTip = "Windows Energy Meter · CPU 封装功耗";
+			TxtGpuTemp.Visibility = snap.GpuTemp.HasValue ? Visibility.Visible : Visibility.Collapsed;
+			TxtCpuTemp.Visibility = (snap.CpuTemp ?? snap.SystemZoneTemp).HasValue ? Visibility.Visible : Visibility.Collapsed;
+			TxtGpuPower.Visibility = (snap.GpuPower ?? snap.GpuPowerPercent).HasValue ? Visibility.Visible : Visibility.Collapsed;
+			TxtCpuPower.Visibility = snap.CpuPower.HasValue ? Visibility.Visible : Visibility.Collapsed;
+			TxtBat.Visibility = snap.BatteryPct.HasValue ? Visibility.Visible : Visibility.Collapsed;
+			TxtSmart.Visibility = snap.SmartLifePct.HasValue ? Visibility.Visible : Visibility.Collapsed;
+			TxtDiskTemp.Visibility = snap.SmartDisks.Any(d => d.tempC.HasValue) ? Visibility.Visible : Visibility.Collapsed;
+			DiskPanel.ToolTip = snap.SmartStatus;
 			SetText(TxtNet, snap.NetDownKbs.HasValue ? $"网速 ↓{snap.NetDownKbs:0} ↑{snap.NetUpKbs:0} KB/s" : "网速 —");
 			SetText(TxtBat, snap.BatteryPct.HasValue ? $"电池 {((snap.BatteryOnAc == true) ? "\ud83d\udd0c" : "\ud83d\udd0b")}{snap.BatteryPct:0}%" : ((snap.BatteryOnAc == true) ? "电池 充电中" : "电池 —"));
 			int disksWithLife = snap.SmartDisks.Count(d => d.lifePct.HasValue);

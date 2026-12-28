@@ -189,7 +189,7 @@ public sealed partial class DesktopPanel:Window {
             VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,Padding=new(0),FocusVisualStyle=null};
         g.Background=hit;
         AutomationProperties.SetName(f,hint);
-        var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;
+        var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;f.Tag=ph;
         Put(g,f,1);
         var clear=Put(g,Tool("\uE711","清空",()=>{f.Clear();f.Focus();},30),2);
         var frame=Put(parent,Tile(g,fieldFill,radius,0,Clear),col,row);
@@ -216,7 +216,10 @@ public sealed partial class DesktopPanel:Window {
         }
         return p;
     }
-    void Note(string text){message.Text=text;message.Visibility=Visibility.Visible;hideAt=Environment.TickCount64+2800;}
+    void Note(string text){
+        message.Text=text;message.Visibility=Visibility.Visible;hideAt=Environment.TickCount64+2800;
+        if(page==0)FileReveal(message);
+    }
     void Open(string path){
         try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
         catch{Note("未能打开此项目，请检查文件或应用是否还在。");}
@@ -313,6 +316,11 @@ public sealed partial class DesktopPanel:Window {
         message.HorizontalAlignment=HorizontalAlignment.Center;message.VerticalAlignment=VerticalAlignment.Bottom;
         message.Margin=new(0,0,0,22);message.Padding=new(14,9,14,9);message.MaxWidth=550;message.Foreground=Brushes.White;message.Background=B("#F0222630");
         message.FontFamily=Body;message.FontSize=14;message.TextTrimming=TextTrimming.CharacterEllipsis;
+        if(page==0){
+            message.Height=33;message.Padding=new(10,5,10,5);message.Margin=new(0,0,16,2);
+            message.Foreground=Accent;message.Background=Clear;message.HorizontalAlignment=HorizontalAlignment.Right;
+            message.IsHitTestVisible=false;message.MaxWidth=438;
+        }
         SourceInitialized+=(_,_)=>{
             handle=new WindowInteropHelper(this).Handle;
             CapsuleGlass.ClearSystemBackdrop(handle);
@@ -321,7 +329,8 @@ public sealed partial class DesktopPanel:Window {
         IsVisibleChanged+=(_,_)=>{
             entered=false;outsideSince=0;
             if(IsVisible){nextInkCheck=0;ApplyTheme(SystemDark());timer.Start();leaveWatch.Start();ArrangeGlass();}
-            else{ClosePower(false);StopEntrance();leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
+            else{stopFiles?.Invoke();ClosePower(false);StopEntrance();leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
+            if(IsVisible && page==0)resumeFiles?.Invoke();
         };
         leaveWatch.Tick+=(_,_)=>WatchPointer();
         MouseEnter+=(_,_)=>{if(IsVisible){entered=true;outsideSince=0;}};
@@ -332,16 +341,18 @@ public sealed partial class DesktopPanel:Window {
         };
         Activated+=(_,_)=>ArrangeGlass();LocationChanged+=(_,_)=>ArrangeGlass();StateChanged+=(_,_)=>ArrangeGlass();
         DpiChanged+=(_,_)=>ArrangeGlass();SizeChanged+=(_,_)=>ArrangeGlass();
-        Closed+=(_,_)=>{dead=true;StopEntrance();leaveWatch.Stop();timer.Stop();ReleaseLayers();};
+        Closed+=(_,_)=>{dead=true;stopFiles?.Invoke();StopEntrance();leaveWatch.Stop();timer.Stop();ReleaseLayers();};
         timer.Tick+=(_,_)=>{
             ApplyTheme(SystemDark());
             if(Environment.TickCount64>hideAt)message.Visibility=Visibility.Collapsed;
             if(page==2&&WindowState!=WindowState.Minimized)RefreshMedia();
         };
         PreviewKeyDown+=(_,e)=>{
+            if(page==0 && filePreviewKey?.Invoke(e)==true){e.Handled=true;return;}
+            if(page==0 && e.Key==Key.F6){if(!e.IsRepeat)fileKey?.Invoke(Key.F6);e.Handled=true;return;}
             if(PowerOpen && PowerKey(e.Key,e.IsRepeat)){e.Handled=true;return;}
-            if(page==0&&e.Key==Key.F5){reload?.Invoke();e.Handled=true;}
-            if(page==0&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key is Key.T or Key.W or Key.Tab or Key.L or Key.F){
+            if(page==0&&e.Key==Key.F5){fileKey?.Invoke(Key.F5);e.Handled=true;return;}
+            if(page==0&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key is Key.T or Key.W or Key.Tab or Key.L or Key.F or Key.K){
                 fileKey?.Invoke(e.Key);e.Handled=true;
             }
             if(e.Key==Key.Escape){if(Keyboard.FocusedElement is TextBox entry&&entry.Text.Length>0)entry.Clear();else Dismiss();e.Handled=true;}

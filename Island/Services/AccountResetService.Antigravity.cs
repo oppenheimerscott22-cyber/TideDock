@@ -13,7 +13,7 @@ internal sealed partial class AccountResetService
     // Use the CLI's read-only commands, not the desktop's last-login hint or its credential store.
     private static async Task<AccountRead> ReadAntigravityAsync(CancellationToken lifetime)
     {
-        string cli = Path.Combine(AppContext.BaseDirectory, "tools", "agy.exe");
+        string cli = Path.Combine(Path.GetDirectoryName(typeof(SuiteLink).Assembly.Location)!, "tools", "agy.exe");
         if (!File.Exists(cli))
             return new(null, null, "未找到反重力用量工具 agy.exe");
 

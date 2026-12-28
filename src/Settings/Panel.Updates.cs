@@ -6,10 +6,19 @@ namespace TidePanel;
 
 sealed partial class Panel {
     static string ProductVersion=>typeof(Panel).Assembly.GetName().Version!.ToString(3);
+#if TIDE_DEVELOPMENT
+    static string DisplayVersion=>ProductVersion+" 开发版";
+#else
+    static string DisplayVersion=>ProductVersion;
+#endif
     JsonElement update;
     Action? updateView;
     void SyncUpdates()=>updateView?.Invoke();
     void Updates(){
+#if TIDE_DEVELOPMENT
+        var build=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Panel).Assembly.Location).ProductVersion?.Split('+')[0];
+        Card("\uE895","开发通道 · "+build,"本机源码保存后自动编译，成功后重启。正式版更新不会覆盖此目录。",new HyperlinkButton{Content="查看正式版",NavigateUri=new Uri("https://github.com/oppenheimerscott22-cyber/TideDock/releases")});
+#else
         string target="";
         var check=ActionButton("检查更新","checkRelease");
         var body=new StackPanel{Spacing=10,Margin=new Thickness(36,6,0,2)};
@@ -50,5 +59,6 @@ sealed partial class Panel {
             progress.Visibility=pct>=0?Visibility.Visible:Visibility.Collapsed;
             cancel.Visibility=update.GetProperty("cancel").GetBoolean()?Visibility.Visible:Visibility.Collapsed;
         };
+#endif
     }
 }

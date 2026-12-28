@@ -27,7 +27,8 @@ MinVersion=10.0.22000
 DisableProgramGroupPage=yes
 DisableDirPage=no
 WizardStyle=modern
-Compression=lzma2/normal
+Compression=lzma2/max
+MergeDuplicateFiles=yes
 SolidCompression=yes
 OutputDir=release
 OutputBaseFilename=TideDesktop-Setup-{#ProductVersion}-win-x64
@@ -45,6 +46,8 @@ Source: "app\TideDock.png"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "app\*.exe"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "app\*.dll"; DestDir: "{app}\app"; Excludes: "\Settings\*,\Island\*"; Flags: ignoreversion recursesubdirs
 Source: "app\Island\*"; DestDir: "{app}\app\Island"; Excludes: "*.pdb,*.log,config.json,*.jsonl,tools\*,*.xlsx,*.ttf"; Flags: ignoreversion recursesubdirs
+Source: "app\Island\tools\libzstd.dll"; DestDir: "{app}\app\Island\tools"; Flags: ignoreversion
+Source: "app\Island\tools\LICENSE-zstd.txt"; DestDir: "{app}\app\Island\tools"; Flags: ignoreversion
 Source: "{#Cache}system.management\9.0.0\LICENSE.TXT"; DestDir: "{app}\Notices"; DestName: "Management-LICENSE.txt"
 Source: "{#Cache}system.management\9.0.0\THIRD-PARTY-NOTICES.TXT"; DestDir: "{app}\Notices"; DestName: "Management-NOTICES.txt"
 Source: "ExcelDataReader-LICENSE.txt"; DestDir: "{app}\Notices"
@@ -90,9 +93,53 @@ begin
     Log('Old shortcut not managed by installer');
   end;
 end;
+procedure VerifyComponent(relative: string);
+var
+  actual: string;
+begin
+  if not GetVersionNumbersString(ExpandConstant('{app}\app\') + relative, actual)
+     or (actual <> '{#ProductVersion}.0') then
+    RaiseException('Version mismatch: ' + relative + ' (' + actual + '), expected {#ProductVersion}.0');
+end;
+function LinkRuntime(NewName, ExistingName: String; Security: Integer): Boolean;
+  external 'CreateHardLinkW@kernel32.dll stdcall';
+function ReplaceRuntime(OldName, NewName: String; Flags: Integer): Boolean;
+  external 'MoveFileExW@kernel32.dll stdcall';
+procedure ShareRuntime(Component: String);
+var
+  Root, Dir, Src, Dst, Temp: String;
+  F: TFindRec;
+begin
+  Root := ExpandConstant('{app}\app\');
+  Dir := Root + Component + '\';
+  if not FindFirst(Dir + '*.dll', F) then exit;
+  try
+    repeat
+      Src := Root + F.Name;
+      Dst := Dir + F.Name;
+      Temp := Dst + '.td-link';
+      if FileExists(Src) and (Pos('tide', Lowercase(F.Name)) <> 1) then
+        try
+          if GetSHA256OfFile(Src) = GetSHA256OfFile(Dst) then
+            if LinkRuntime(Temp, Src, 0) then
+              if not ReplaceRuntime(Temp, Dst, 1) then DeleteFile(Temp);
+        except
+          Log('Keeping separate runtime: ' + F.Name);
+        end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
 procedure CurStepChanged(step: TSetupStep);
 begin
   if step=ssPostInstall then begin
+    VerifyComponent('TideDock.dll');
+    VerifyComponent('TideDock.Panels.dll');
+    VerifyComponent('Settings\TideDock.Settings.dll');
+    VerifyComponent('Island\AI-Island.dll');
+    ShareRuntime('Settings');
+    ShareRuntime('Island');
     if not InAppUpdate() and not WizardIsTaskSelected('startup') then RemoveOwnRun();
     if WizardIsTaskSelected('desktopicon') then RetireOldShortcut(ExpandConstant('{autodesktop}\潮汐坞.lnk'));
     RetireOldShortcut(ExpandConstant('{group}\潮汐坞.lnk'));

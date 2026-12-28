@@ -137,8 +137,13 @@ internal sealed class TideDesktop:IDisposable {
         bar.ZoomPercent=ZoomPercent;bar.PreviewDelay=PreviewDelay;
         bar.Motion=Motion;bar.Focus=Focus;bar.Previews=Previews;bar.Links=Links;bar.Lens=Lens;
     }
+    RECT? IconSpace(POINT p){
+        if(!disposed && ready && peekUntil==0)
+            foreach(var bar in bars)if(bar.FreeSide(p) is RECT area)return area;
+        return null;
+    }
     public void Invalidate(){
-        gesture.Configure(keyWindow.Handle,DesktopDoubleClick,Layouts.Enabled?Layouts.DesktopEdited:null);
+        gesture.Configure(keyWindow.Handle,DesktopDoubleClick,Layouts.Enabled?Layouts.DesktopEdited:null,IconSpace);
         WatchMotion(Motion);
         WatchForeground(FileRepair || Frost.Active || Surfaces!=0);
         ShellAdapter.SettingsReady-=OnSettingsReady;
@@ -365,7 +370,6 @@ internal sealed class TideDesktop:IDisposable {
                 Frost.Reconcile(rows.Values.SelectMany(list=>list).SelectMany(item=>item.Windows));
             foreach(var b in bars){
                 b.Update(Layouts.Arrange(b.Display,rows[separate?b.Display.Monitor:monitors[0]]));
-                b.Enable(true);
             }
             if(!ready){
                 ready=true;nextHealth=nextLease=0;

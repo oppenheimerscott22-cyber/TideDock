@@ -59,7 +59,7 @@ internal sealed class GlassCadence {
         Wake();
     }
     void SetProbeInterval(){
-        var interval=TimeSpan.FromMilliseconds(retryAt!=0?1000:UnderPressure?128:64);
+        var interval=TimeSpan.FromMilliseconds(retryAt!=0?1000:UnderPressure?128:(!subscribed && Environment.TickCount64-activeUntil>3000 ? 120 : 64));
         if(probe.Interval!=interval)probe.Interval=interval;
     }
     internal void Wake(){

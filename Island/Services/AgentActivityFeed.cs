@@ -106,10 +106,9 @@ internal sealed class AgentActivityFeed
 
     public async Task Watch(Action<AgentSample[]> send,CancellationToken token){
         using var byteFeed=new ByteAgentActivity(home,live,Ping);
-        var roots=new[]{
+        var roots=new List<Source>{
             new Source(Path.Combine(home,".workbuddy","projects"),LocalTokenStats.BuddyCN),
             new Source(Path.Combine(home,".workbuddy-ai","projects"),LocalTokenStats.BuddyAI),
-            new Source(Path.Combine(home,".dsh","sessions"),DshJournal.App),
             new Source(Path.Combine(home,".claude","projects"),"Claude Code")
         };
         var watchers=new Dictionary<string,FileSystemWatcher>();
@@ -126,10 +125,25 @@ internal sealed class AgentActivityFeed
                 long clock=Environment.TickCount64;
                 if(clock>=next){
                     next=clock+60000;
+                    string dshRoot="";
+                    try{dshRoot=DshJournal.Root(home,live?LocalTokenStats.Folder:null);}
+                    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
+                    var previous=roots.FirstOrDefault(x=>x.App==DshJournal.App);
+                    if(previous.Folder!=dshRoot){
+                        if(previous.Folder!=null){
+                            roots.Remove(previous);
+                            if(watchers.Remove(previous.Folder,out var active))active.Dispose();
+                            if(waiting.Remove(previous.Folder,out var pendingRoot))pendingRoot.Dispose();
+                            foreach(var path in sessions.Where(p=>p.Value.App==DshJournal.App).Select(p=>p.Key).ToArray())sessions.Remove(path);
+                            foreach(var item in dirty.Where(p=>p.Value==DshJournal.App))dirty.TryRemove(item.Key,out _);
+                        }
+                        if(dshRoot.Length>0 && !roots.Any(x=>x.Folder.Equals(dshRoot,StringComparison.OrdinalIgnoreCase)))
+                            roots.Add(new Source(dshRoot,DshJournal.App));
+                    }
                     foreach(var src in roots){
                         try{
                             bool dsh=src.App==DshJournal.App;
-                            string pattern=dsh?"session.v3.jsonl*":"*.jsonl";
+                            string pattern=dsh?"*.*json*":"*.jsonl";
                             if(!Directory.Exists(src.Folder)){
                                 if(watchers.Remove(src.Folder,out var removed))removed.Dispose();
                                 string parent=Path.GetDirectoryName(src.Folder)!;
@@ -158,8 +172,8 @@ internal sealed class AgentActivityFeed
                                 watchers.Add(src.Folder,w);w.EnableRaisingEvents=true;
                             }
                             foreach(var f in new DirectoryInfo(src.Folder).EnumerateFiles(pattern,
-                                new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=dsh?2:1,
-                                    AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=true}))
+                                new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=dsh?int.MaxValue:1,
+                                    AttributesToSkip=FileAttributes.ReparsePoint|FileAttributes.Offline,IgnoreInaccessible=true}))
                                 if(f.LastWriteTimeUtc>DateTime.UtcNow.AddMinutes(-20)) Mark(f.FullName,src.App);
                         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException){}
                     }
@@ -172,7 +186,7 @@ internal sealed class AgentActivityFeed
                     if(file=="*" || !dirty.TryRemove(file,out string? app))continue;
                     try{Tail(file,app);}
                     catch(IOException e) when(e is FileNotFoundException or DirectoryNotFoundException){sessions.Remove(file);}
-                    catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+                    catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException){}
                 }
                 while(signals.TryDequeue(out var data)) Signal(data.Body,data.Received);
                 var now=DateTime.UtcNow;
@@ -196,7 +210,7 @@ internal sealed class AgentActivityFeed
             if(p.Value.Last<now.AddMinutes(-20))sessions.Remove(p.Key);
         // Choose the latest state before filtering: a completed mirror wins over a stale active copy.
         return sessions
-            .GroupBy(x=>x.Value.App+":"+(x.Value.App==DshJournal.App?Path.GetFileName(Path.GetDirectoryName(x.Key)):Path.GetFileName(x.Key)),StringComparer.OrdinalIgnoreCase)
+            .GroupBy(x=>x.Value.App+":"+(x.Value.App==DshJournal.App?DshJournal.SessionId(x.Key):Path.GetFileName(x.Key)),StringComparer.OrdinalIgnoreCase)
             .Select(g=>g.MaxBy(x=>(x.Value.Last,x.Value.Ended)).Value)
             .Where(s=>s.Running)
             .Select(s=>new AgentSample(s.App,s.Model,s.Sampled,s.Rate)).ToArray();

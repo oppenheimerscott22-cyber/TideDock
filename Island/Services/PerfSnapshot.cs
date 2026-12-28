@@ -16,6 +16,11 @@ public class PerfSnapshot
 
 	public double? GpuPct;
 
+	public string? GpuName;
+	public bool SharedGpuMemory;
+	public double? GpuPowerPercent;
+	public double? SystemZoneTemp;
+
 	public double? GpuMemPct;
 
 	public double? GpuMemUsedGb;
@@ -26,8 +31,7 @@ public class PerfSnapshot
 
 	public double? GpuPower;
 
-	// CPU 封装功耗(瓦)。由提权任务经 PawnIO 内核驱动直读 Intel RAPL,
-	// null 表示驱动或权限不可用(此时界面显示 —,不会瞎编估算值)。
+	// Windows Energy Meter 的封装功耗（瓦），不使用估算或整机电量。
 	public double? CpuPower;
 
 	public double? CpuTemp;

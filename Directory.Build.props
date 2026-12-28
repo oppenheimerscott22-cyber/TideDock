@@ -2,4 +2,7 @@
   <PropertyGroup>
     <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Version>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TideDev)'=='true'">
+    <DefineConstants>$(DefineConstants);TIDE_DEVELOPMENT</DefineConstants>
+  </PropertyGroup>
 </Project>

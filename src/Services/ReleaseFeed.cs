@@ -23,6 +23,23 @@ internal static class ReleaseFeed {
     };
     internal static readonly Version Current=Version.Parse(typeof(ReleaseFeed).Assembly.GetName().Version!.ToString(3));
     internal static string InstallerName(Version v)=>$"TideDesktop-Setup-{v}-win-x64.exe";
+    internal static void TrimCache(string folder,Version installed){
+        try{
+            var dir=new DirectoryInfo(folder);
+            if(!dir.Exists || (dir.Attributes & FileAttributes.ReparsePoint)!=0)return;
+            foreach(var file in dir.EnumerateFiles("TideDesktop-Setup-*")){
+                try{
+                    if((file.Attributes & FileAttributes.ReparsePoint)!=0)continue;
+                    var m=Regex.Match(file.Name,@"\ATideDesktop-Setup-(\d+\.\d+\.\d+)-win-x64\.exe(\.[0-9a-f]{32}\.part)?\z");
+                    if(!m.Success || !Version.TryParse(m.Groups[1].Value,out var v))continue;
+                    if(m.Groups[2].Success){
+                        if(file.LastWriteTimeUtc>DateTime.UtcNow.AddDays(-2))continue;
+                    }else if(v>installed || file.Name!=InstallerName(v))continue;
+                    file.Delete();
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
     internal static Uri InstallerUrl(Version v)=>new($"https://github.com/{Repo}/releases/download/v{v}/{InstallerName(v)}");
     internal static bool Offer(Version version,Version current,string ignored,bool manual)=>
         version>current && (manual || ignored!=version.ToString());
@@ -130,6 +147,7 @@ internal static class ReleaseFeed {
         var start=new ProcessStartInfo(file){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(file)!};
         start.ArgumentList.Add("/SILENT");
         start.ArgumentList.Add("/NORESTART");
+        start.ArgumentList.Add("/LOG="+Path.Combine(Path.GetDirectoryName(file)!,"install-"+token+".log"));
         start.ArgumentList.Add("/DIR="+Path.GetFullPath(root));
         start.ArgumentList.Add("/TIDEUPDATE="+token);
         return start;

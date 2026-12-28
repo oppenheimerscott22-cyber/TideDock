@@ -385,7 +385,7 @@ public partial class IslandWindow : Window
 		{
 			try
 			{
-				if ((!_visible || !IsVisible) && !SystemUiTracker.IsFullscreen)
+				if (!SuiteLink.Parked && (!_visible || !IsVisible) && !SystemUiTracker.IsFullscreen)
 				{
 					App.Log("guard: island restored after freeze");
 					ShowIslandAnimated();
@@ -670,6 +670,7 @@ public partial class IslandWindow : Window
 
 	public void ApplyFullscreen(bool fullscreen)
 	{
+        fullscreen |= SuiteLink.Parked;
 		if (fullscreen)
 		{
 			if (!_fsHidden)
@@ -715,6 +716,7 @@ public partial class IslandWindow : Window
 
 	private void ShowIslandAnimated()
 	{
+        if(SuiteLink.Parked)return;
 		//IL_0059: Unknown result type (might be due to invalid IL or missing references)
 		if (!_visible || !IsVisible)
 		{

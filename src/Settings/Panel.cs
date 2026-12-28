@@ -119,7 +119,7 @@ sealed partial class Panel : Window {
             brand.Children.Add(logo);
         }
         var title=Text("潮汐桌面",20);title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;brand.Children.Add(title);
-        var version=Text(ProductVersion,12);version.Opacity=.68;brand.Children.Add(version);
+        var version=Text(DisplayVersion,12);version.Opacity=.68;brand.Children.Add(version);
         nav.PaneHeader=brand;
         string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
@@ -443,7 +443,7 @@ sealed partial class Panel : Window {
             sub.Text="Tide Desktop   ·   Windows 11 x64   ·   WinUI 3";
             const string repo="https://github.com/oppenheimerscott22-cyber/TideDock";
             static HyperlinkButton Link(string text,string url)=>new(){Content=text,NavigateUri=new Uri(url)};
-            Card("\uE7F4","潮汐桌面  "+ProductVersion,"潮汐坞与顶部智能岛可独立开关，无需 Windhawk。",Link("访问官网","https://oppenheimerscott22-cyber.github.io/TideDock/"));
+            Card("\uE7F4","潮汐桌面  "+DisplayVersion,"潮汐坞与顶部智能岛可独立开关，无需 Windhawk。",Link("访问官网","https://oppenheimerscott22-cyber.github.io/TideDock/"));
             if(update.ValueKind==JsonValueKind.Object)Updates();
             else Card("\uE896","应用更新","此版本的更新由 Microsoft Store 管理。",Link("更新说明",repo+"/releases/latest"));
             Card("\uE943","开源项目","MIT 许可证  ·  © 2026 TideDock contributors",Link("查看源码",repo));
@@ -453,7 +453,7 @@ sealed partial class Panel : Window {
             Sync();scroll.ChangeView(null,0,null,true);
             return;
         }
-        heading.Text=titles[i];sub.Text=intros[i].Replace("潮汐桌面 1.0","潮汐桌面 "+ProductVersion);
+        heading.Text=titles[i];sub.Text=intros[i].Replace("潮汐桌面 1.0","潮汐桌面 "+DisplayVersion);
         switch(i){
         case 0:
             Overview();

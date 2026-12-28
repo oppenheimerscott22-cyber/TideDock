@@ -1,9 +1,10 @@
 #requires -Version 7.6
+param([string]$AppPath=(Join-Path $PSScriptRoot '..\app'))
 # Read-only layout, model-signal and hit-testing calculations; no changes to Explorer.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,UIAutomationTypes,UIAutomationClient
 $root=$PSScriptRoot
-$a=[Reflection.Assembly]::LoadFrom("$root\..\app\TideDock.dll")
+$a=[Reflection.Assembly]::LoadFrom((Join-Path $AppPath 'TideDock.dll'))
 $flags=[Reflection.BindingFlags]'NonPublic,Public,Static'
 $preview=$a.GetType('TideDock.Views.DockPreview',$true).GetMethod('Layout',$flags)
 $fit=$a.GetType('TideDock.Views.TideBar',$true).GetMethod('Fit',$flags)

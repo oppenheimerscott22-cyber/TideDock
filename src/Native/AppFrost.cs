@@ -105,7 +105,7 @@ internal sealed class AppFrost:IDisposable {
     }
     static bool Full(nint h,RECT b){
         var r=System.Windows.Forms.Screen.FromHandle(h).Bounds;
-        return b.Left<=r.Left && b.Top<=r.Top && b.Right>=r.Right && b.Bottom>=r.Bottom;
+        return b.Left<=r.Left && b.Top<=r.Top && b.Right>=r.Right && b.Bottom>=r.Bottom && !Desk.MaximizedDesktop(h);
     }
     uint Tint(nint h){
         bool dark=DwmGetWindowAttribute(h,20,out int value,4)==0 && value!=0;

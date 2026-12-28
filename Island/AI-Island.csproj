@@ -20,6 +20,8 @@
     <Compile Include="..\src\Views\DockArrival.cs" Link="Views\DockArrival.cs" />
     <Compile Include="..\src\Native\FileKinds.cs" Link="Native\FileKinds.cs" />
     <EmbeddedResource Include="Assets\Shattered.png" LogicalName="Tide.OriginalPressing.png" />
+    <None Include="..\third-party\zstd-x64\libzstd.dll;..\third-party\zstd-x64\LICENSE-zstd.txt"
+          Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="System.Management" Version="9.0.0" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="9.0.0" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />

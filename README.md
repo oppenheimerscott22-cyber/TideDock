@@ -1,6 +1,15 @@
-# 潮汐桌面 · Tide Desktop 1.0.6
+# 潮汐桌面 · Tide Desktop 1.0.7
 
-[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.6) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.7) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+
+## 潮汐桌面 1.0.7 · 智能岛与应用坞合并运行
+
+- 顶部智能岛和底部应用坞默认共用一个进程，保留独立开关、玻璃动效和多屏布局。
+- 应用坞不再占满整行，左右留白可摆放桌面图标。接管时临时启用系统任务栏自动隐藏，退出时恢复。
+- 改进文件搜索、预览、传输和媒体文件夹浏览，支持切换 Windows 原生资源管理器。
+- 优化性能监测与本地用量统计。安装时尝试共享相同运行库，减少磁盘占用。
+
+Windows 11 x64 · 安装包未签名。退出旧版后在原目录覆盖安装，无需先卸载。请用 SHA256SUMS.txt 核对下载文件。
 
 ## 潮汐桌面 1.0.6 · 文件接力
 
@@ -20,7 +29,7 @@ Windows 11 x64。退出旧版后在原目录覆盖安装，保留个人设置。
 - 数据由腾讯云 CloudBase 上海环境托管。凭据由 Windows 当前用户加密保存，换电脑、切换 Windows 用户或删除凭据后，原工单将不可见。
 - 旧版 GitHub Issues 仍公开保留，和新工单分别管理。云端使用限额免费服务，额度用尽或到期时可能暂停。
 
-下载 Windows 11 x64 安装包 **TideDesktop-Setup-1.0.6-win-x64.exe**，可对照同名 .sha256 文件核验。
+下载 Windows 11 x64 安装包 **TideDesktop-Setup-1.0.7-win-x64.exe**，可对照同名 .sha256 文件核验。
 
 ### 公开反馈（可选）
 

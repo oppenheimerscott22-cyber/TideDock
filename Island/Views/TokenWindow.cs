@@ -74,13 +74,17 @@ public partial class TokenWindow : Window
     async void Refresh(object? sender,EventArgs? args){
         if(busy)return;
         busy=true;
+        DshPath.IsEnabled=false;
         try{
-            var progress=new Progress<string>(s=>Status.Text=s);
+            var progress=new Progress<string>(s=>{if(busy)Status.Text=s;});
             var data=await Task.Run(()=>Scan(((IProgress<string>)progress).Report));
             report=data;Render();
-            Status.Text=$"本机 · {DateTime.Now:HH:mm:ss} 更新   /   {report.Sources} 份记录   /   打开时每分钟刷新"+(report.Errors>0?$"  ·  {report.Errors} 项未读取":"");
+            Status.Text=$"本机 · {DateTime.Now:HH:mm:ss} 更新   /   {report.Sources} 份记录   /   打开时每分钟刷新"+(report.Errors>0?$"  ·  {report.Errors} 项未读取":"")
+                +(report.DshStatus==""?"":"\n"+report.DshStatus);
+            try{DshPath.ToolTip=DshJournal.Root(Home,Folder)+"\n选择会话根目录，实时胶囊将在一分钟内切换";}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){DshPath.ToolTip="请重新选择 DSH 目录";}
         }catch(Exception e){Status.Text="读取未完成 · "+e.GetType().Name;}
-        finally{busy=false;}
+        finally{busy=false;DshPath.IsEnabled=true;}
     }
     static Brush B(string hex)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
     static TextBlock T(string value,double size=14,string color=white,bool bold=false){
@@ -152,6 +156,10 @@ public partial class TokenWindow : Window
         FitHero();
         Hero.ToolTip=has?total.ToString(money?"N2":"N0"):"暂无可统计记录";
         Meta.Text=$"{Sessions(rows)} 个会话  ·  "+(money?"API 估算，非账单"+(missing>0?$" · {missing} 个模型未计价":""):"处理的 Token");
+        if(FilterName(filter)==DshJournal.App && report.DshStatus!=""){
+            Meta.Text=report.DshStatus;
+            Hero.ToolTip=report.DshStatus;
+        }
         Agents.Children.Clear();
         for(int j=0;j<LocalTokenStats.Agents.Length;j++){
             var name=LocalTokenStats.Agents[j];
@@ -204,9 +212,9 @@ public partial class TokenWindow : Window
         var agState=report.Rows.Any(x=>x.Agent=="Antigravity")?"已读取本机用量":report.AgFiles>0?"有会话库，未找到带用量的转录记录":"暂无带 Token 的本机记录";
         Notes.Text="仅统计本机可读的用量记录，缓存输入只计一次。额度、上下文占用和实时速率不折算为 Token。";
         if(filter==BothEditions || rows.Any(r=>IsBuddy(r.Agent)))Notes.Text+="\nWorkBuddy 国内版和国际版分别统计，子任务计入所属版本的主会话。筛选「WorkBuddy 合计」可对比两版。";
-        if(rows.Any(r=>r.Agent==DshJournal.App))Notes.Text+="\nDSH 统计本机 v3 会话，子会话继承的消息按 ID 去重。";
+        if(rows.Any(r=>r.Agent==DshJournal.App))Notes.Text+="\nDSH 按会话结构识别用量，继承的消息按 ID 去重。同一会话优先读取最高版本。";
         else if(FilterName(filter)==DshJournal.App && !report.Rows.Any(r=>r.Agent==DshJournal.App))
-            Notes.Text+="\nDSH 需要 v3 会话记录；读取压缩记录还需 Island/tools/libzstd.dll。";
+            Notes.Text+="\nDSH 读取含实际用量的 JSONL 会话（含 Zstandard、GZip）。自定义路径请点下方「DSH 目录」。";
         if(ByteClients.IsClient(FilterName(filter))){
             Notes.Text+="\n只统计带时间、请求 ID 和 Token 数的记录。不把任务次数、上下文或额度当用量。";
             if(!report.Rows.Any(r=>r.Agent==FilterName(filter)))Notes.Text+="\n客户端未提供用量时，可在 TokenUsage\\"+FilterName(filter)+" 中放入用量 JSONL。";
@@ -263,6 +271,26 @@ public partial class TokenWindow : Window
         }
     }
     void ClosePanel(object sender,RoutedEventArgs e)=>Close();
+    void DshDirectory(object sender,RoutedEventArgs e){
+        var menu=new ContextMenu{PlacementTarget=DshPath};
+        var choose=new MenuItem{Header="选择会话目录…"};
+        var reset=new MenuItem{Header="恢复默认 .dsh\\sessions"};
+        choose.Click+=(_,_)=>{
+            var dialog=new Microsoft.Win32.OpenFolderDialog{Title="选择 DSH 会话目录（sessions）"};
+            if(dialog.ShowDialog(this)==true)ChangeDshRoot(dialog.FolderName);
+        };
+        reset.Click+=(_,_)=>ChangeDshRoot(null);
+        menu.Items.Add(choose);menu.Items.Add(reset);
+        GlassDrag.ShowChoices(DshPath,menu,"DSH 目录");
+    }
+    void ChangeDshRoot(string? value){
+        try{
+            DshJournal.SetRoot(Folder,value);
+            Refresh(null,null);
+        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){
+            Status.Text="请选择可访问的 DSH 会话文件夹，不要选择整个磁盘。";
+        }
+    }
     void Import(object sender,RoutedEventArgs e){
         var dir=Directory.CreateDirectory(Path.Combine(Folder,"Antigravity"));
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir.FullName){UseShellExecute=true});

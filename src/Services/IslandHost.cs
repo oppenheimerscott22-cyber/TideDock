@@ -8,6 +8,31 @@ namespace TideDock.Services;
 // commands in, ready and activity flags out. No chat text or file paths.
 internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,AgentSample[]> activity):IDisposable {
     Process? child;
+    Action<string>? local;
+    bool legacy;
+    int epoch;
+    void Embedded(bool welcome,bool linked){
+        string folder=Path.Combine(AppContext.BaseDirectory,"Island");
+        var context=System.Runtime.Loader.AssemblyLoadContext.Default;
+        System.Reflection.Assembly? Resolve(System.Runtime.Loader.AssemblyLoadContext loader,System.Reflection.AssemblyName key){
+            if(key.Name is not ("ExcelDataReader" or "System.Management" or "System.Diagnostics.PerformanceCounter" or "System.Configuration.ConfigurationManager" or "System.CodeDom" or "System.Management.Infrastructure"))return null;
+            string path=Path.Combine(folder,key.Name+".dll");
+            return File.Exists(path)?loader.LoadFromAssemblyPath(path):null;
+        }
+        context.Resolving+=Resolve;
+        try{
+            var type=context.LoadFromAssemblyPath(Path.Combine(folder,"AI-Island.dll")).GetType("AI_Island.App",true)!;
+            var connect=type.GetMethod("Connect")!.CreateDelegate<Func<Action<string>,bool,bool,bool,Action<string>>>();
+            State="正在启动";
+            local=connect(message=>{
+                int ticket=Volatile.Read(ref epoch);
+                if(!ui.HasShutdownStarted)ui.InvokeAsync(()=>{
+                    if(local!=null && enabled && ticket==epoch)Receive(null,message);
+                });
+            },agents,welcome,linked);
+            App.Log("island embedded");
+        }catch{context.Resolving-=Resolve;throw;}
+    }
     bool enabled,agents,stopping,closed;
     int failures;
     long started;
@@ -29,6 +54,16 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     public void Configure(bool on,bool feed,bool welcome=false,bool linked=false){
         bool retry=on && !enabled;
         enabled=on;agents=feed;
+        if(local!=null){
+            if(!on && Ready){
+                epoch++;Ready=false;local("host:park");State="已关闭";ShelfState="off";
+                DragHint?.Invoke(Native.FileKind.None);
+            }else if(on){
+                if(retry){epoch++;local("host:resume");Ready=true;State="正在运行";}
+                Send(feed?"feed:on":"feed:off");
+            }
+            changed();return;
+        }
         if(!on){
             if(child!=null && !stopping){
                 stopping=true;Ready=false;State="正在收起";
@@ -40,6 +75,10 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     }
     void Start(bool welcome=false,bool linked=false){
         if(closed||!enabled||child!=null)return;
+        if(!legacy && !File.Exists(Path.Combine(AppContext.BaseDirectory,"Island","separate.flag"))){
+            try{Embedded(welcome,linked);return;}
+            catch(Exception e){legacy=true;App.Log("island fallback "+e.GetBaseException());}
+        }
         string file=Path.Combine(AppContext.BaseDirectory,"Island","AI-Island.exe");
         if(!File.Exists(file)){State="缺少组件，请重新安装";return;}
         var info=new ProcessStartInfo(file){
@@ -66,7 +105,7 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
             p.Dispose();State="启动失败，请重新开启";App.Log("island "+e.GetType().Name);
         }
     }
-    void Receive(Process p,string message){
+    void Receive(Process? p,string message){
         if(child!=p || stopping || closed)return;
         if(message=="ready"){
             Ready=true;State="正在运行";changed();return;
@@ -126,6 +165,10 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         activity(flags.Contains("Codex"),flags.Contains("done"),samples);
     }
     public bool Send(string command){
+        if(local!=null){
+            if(!enabled||closed)return false;
+            try{local(command);return true;}catch(Exception e){App.Log("island command "+e.GetType().Name);return false;}
+        }
         if(child==null||stopping||closed)return false;
         try{child.StandardInput.WriteLine(command);child.StandardInput.Flush();return true;}
         catch(Exception e){App.Log("island pipe "+e.GetType().Name);return false;}
@@ -156,6 +199,10 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     }
     public void Dispose(){
         closed=true;
+        if(local!=null){
+            try{local("host:exit");}catch(Exception e){App.Log("island stop "+e.GetType().Name);}
+            local=null;
+        }
         if(child==null)return;
         try{child.StandardInput.Close();child.WaitForExit(2200);}catch{}
         TideLyrics.LyricLease.Recover(child.Id);

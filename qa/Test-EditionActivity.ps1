@@ -1,6 +1,7 @@
 #requires -Version 7.6
 # Real FileSystemWatcher + WPF data templates, isolated synthetic inputs. Never open an app.
-param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[string]$RenderTo)
+param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[string]$RenderTo,
+    [ValidateSet('session.v3.jsonl','session.v1.jsonl','session.v12.ndjson','session.jsonl')][string]$Journal='session.v3.jsonl')
 $ErrorActionPreference='Stop'
 if([threading.thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with pwsh -STA'}
 Add-Type -AssemblyName PresentationFramework
@@ -56,7 +57,7 @@ try{
     $guid=[guid]::NewGuid().ToString()
     $cn="$dir\.workbuddy\projects\local\$guid.jsonl"
     $ai="$dir\.workbuddy-ai\projects\local\$guid.jsonl"
-    $dsh="$dir\.dsh\sessions\project\session-$guid\session.v3.jsonl"
+    $dsh="$dir\.dsh\sessions\project\session-$guid\$Journal"
     $decoder=Join-Path (Split-Path (Get-Item -LiteralPath $Dll).FullName) 'tools\libzstd.dll'
     if(Test-Path -LiteralPath $decoder){$dsh+='.zstd'}
     foreach($f in $cn,$ai,$dsh){[void][IO.Directory]::CreateDirectory((Split-Path $f))}

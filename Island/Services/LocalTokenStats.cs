@@ -14,7 +14,7 @@ internal static partial class LocalTokenStats
     {
         public long Total => Input+Cache+Output;
     }
-    internal record Report(Usage[] Rows,int Errors,int Sources,int AgFiles);
+    internal record Report(Usage[] Rows,int Errors,int Sources,int AgFiles,string DshStatus="");
     sealed class State
     {
         public long Size {get;set;}
@@ -29,6 +29,8 @@ internal static partial class LocalTokenStats
         public long Out {get;set;}
         public long Cached {get;set;}
         public int Errors {get;set;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public DshEvidence Dsh {get;set;}
         public List<Usage> Items {get;set;}=[];
     }
     static readonly JsonSerializerOptions Options = new(){ IgnoreReadOnlyProperties=true };
@@ -92,11 +94,11 @@ internal static partial class LocalTokenStats
             }catch{failed++;}
         }
         ScanAgents(home,folder,old,next,status,ref changed,ref failed);
-        ScanDsh(home,old,next,status,ref changed,ref failed);
+        string dshStatus=ScanDsh(home,folder,old,next,status,ref changed,ref failed);
         if(changed||old.Count!=next.Count){
             try{File.WriteAllBytes(path+".new",JsonSerializer.SerializeToUtf8Bytes(next,Options));File.Move(path+".new",path,true);}catch{failed++;}
         }
-        return new(next.Values.SelectMany(s=>s.Items).ToArray(),failed,next.Count,ag);
+        return new(next.Values.SelectMany(s=>s.Items).ToArray(),failed,next.Count,ag,dshStatus);
         }
     }
     static void Aggregate(State state)=>state.Items=state.Items.GroupBy(r=>(r.Agent,r.Session,r.Model,r.Hour))
@@ -108,7 +110,7 @@ internal static partial class LocalTokenStats
         using var child = new Process();
         bool compressed=f.Extension==".zst";
         if(compressed){
-            var tool=Path.Combine(AppContext.BaseDirectory,"tools","zstd.exe");
+            var tool=Path.Combine(Path.GetDirectoryName(typeof(SuiteLink).Assembly.Location)!,"tools","zstd.exe");
             child.StartInfo=new(tool){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,ArgumentList={"-dcq","--",f.FullName}};
             child.Start();
         }
