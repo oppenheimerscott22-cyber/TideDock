@@ -33,6 +33,20 @@ internal static class GlassDrag
             if(win is ResetCalendarWindow)FitPage(win,504,724,win);
         }
     }
+    internal static ScrollViewer GlassScroll(UIElement content,bool insetCorners)
+    {
+        var scroll=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        scroll.SetResourceReference(Control.TemplateProperty,"IslandGlassScroll");
+        if(insetCorners){
+            // Full-height sheets already pad their content. Keep the rail clear of the rounded rim.
+            scroll.Resources["IslandScrollInset"]=new Thickness(0,21,1,21);
+        }else{
+            scroll.Margin=new Thickness(0,0,-10,0);
+            scroll.Padding=new Thickness(0,0,16,0);
+        }
+        return scroll;
+    }
     internal static void ShowChoices(FrameworkElement anchor,ContextMenu menu,string caption,double width=250)
     {
         var list=new StackPanel{Margin=new Thickness(13,10,13,12)};
@@ -51,7 +65,10 @@ internal static class GlassDrag
         title.Children.Add(new TextBlock{Text=caption,FontWeight=FontWeights.Bold,FontSize=14,VerticalAlignment=VerticalAlignment.Center});
         list.Children.Add(title);
         var options=new StackPanel();
-        list.Children.Add(new ScrollViewer{Content=options,MaxHeight=Math.Min(440,SystemParameters.WorkArea.Height*.65),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var scroll=host is ResetCalendarWindow or TokenWindow ? GlassScroll(options,false) :
+            new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        scroll.MaxHeight=Math.Min(440,SystemParameters.WorkArea.Height*.65);
+        list.Children.Add(scroll);
         foreach(MenuItem option in menu.Items){
             var label=new TextBlock{Text=(option.IsChecked?"✓  ":"")+option.Header,FontSize=13,TextWrapping=TextWrapping.Wrap,
                 Margin=new Thickness(3,4,3,4)};

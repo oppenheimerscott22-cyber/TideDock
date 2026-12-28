@@ -267,6 +267,7 @@ internal sealed partial class App : Application {
             codex=active;others=rows;Changed(done);
         });
         island.OpenUpdates=()=>OpenSettingsPanel(true);
+        island.DragHint=kinds=>dock?.DragHint(kinds);
         icon=Logo();
         menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
         var info=new Forms.ToolStripMenuItem("潮汐坞  ·  正在识别屏幕"){Enabled=false};
@@ -558,6 +559,7 @@ internal sealed partial class App : Application {
         value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed} glass={(prefs.LiquidGlass?"liquid":"classic")} backdrops={dock?.Frost.Count??0} classicAccent={dock?.Frost.ClassicCount??0}";
         if(prefs.IslandMedia && prefs.EdgeRecord)value+=" record="+(island?.RecordState??"off");
         if(prefs.IslandLyrics)value+=" lyrics="+(island?.LyricMode??"off");
+        if(prefs.IslandEnabled)value+=" downloads="+(island?.ShelfState??"off");
         if(prefs.IslandNotifications)value+=" toasts="+(island?.ToastState??"");
         if(state!=value){
             state=value;

@@ -1,0 +1,54 @@
+<Window x:Class="AI_Island.Views.FileDrawer" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="文件暂存与下载" WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ShowActivated="False">
+    <Window.Resources>
+        <!-- Inherit the live capsule face, not the application-wide font. -->
+        <Style TargetType="TextBlock">
+            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+        </Style>
+        <!-- Same feedback as the lyric transport. Only the highlight changes;
+             never dim the text or stack another background over the glass. -->
+        <Style x:Key="RelayTouch" TargetType="ContentControl">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Window}}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Light" CornerRadius="14" Opacity="0"
+                                    Background="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Light" Property="Opacity" Value=".12"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseCaptured" Value="True">
+                                <Setter TargetName="Light" Property="Opacity" Value=".22"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Background="Transparent">
+        <Grid.Clip>
+            <RectangleGeometry x:Name="GlassClip" RadiusX="24" RadiusY="24"/>
+        </Grid.Clip>
+        <Grid x:Name="Glass" IsHitTestVisible="False">
+            <Image x:Name="Backdrop" Stretch="Fill" SnapsToDevicePixels="True"/>
+            <Grid x:Name="Sheen"/>
+            <Rectangle x:Name="ReadVeil"/>
+        </Grid>
+        <Border x:Name="Rim" CornerRadius="24" IsHitTestVisible="False"/>
+        <DockPanel x:Name="Layout" Margin="16,12,16,14"/>
+    </Grid>
+</Window>

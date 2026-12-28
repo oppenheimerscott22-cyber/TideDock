@@ -28,6 +28,9 @@ internal static class SuiteLink {
         Services.IslandMedia.Configure(Media);
         LyricConductor.Configure(Media && flags.Contains("lyrics"));
         IslandWindow.Ensure().SetRecordEnabled(Media && !flags.Contains("record-off"));
+        var shelf=IslandWindow.Ensure();
+        shelf.SetDownloadRelay(Tasks);
+        try{pipe?.WriteLine("shelf:"+(shelf.DownloadReady?"ready":Tasks?"unavailable":"off"));}catch(IOException){}
         if(!Messages)MsgPopupWindow.Forget("im");
         if(!Balances)MsgPopupWindow.Forget("balance");
         if(!Toasts)MsgPopupWindow.Forget("toast");
@@ -60,6 +63,9 @@ internal static class SuiteLink {
     static string toastStatus="";
     static string lyricStatus="";
     static string recordStatus="";
+    internal static void DragHint(TideDock.Native.FileKind kinds){
+        try{pipe?.WriteLine("drag:"+((int)kinds));}catch(IOException){}
+    }
     internal static void RecordStatus(string state){
         if(recordStatus==state)return;
         recordStatus=state;

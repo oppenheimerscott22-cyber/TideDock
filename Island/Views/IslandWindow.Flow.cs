@@ -174,15 +174,28 @@ public partial class IslandWindow
             Focusable=false,ClipToBounds=true};
         c.SetBinding(Control.ForegroundProperty,new Binding("Foreground"){Source=TxtTime});
         c.MouseEnter+=(_,_)=>{
+            if(c.Content is Caption file && IsFileCell(file)){HoverShelf(c);return;}
             if(c.Content is Caption {Song:not null})LyricConductor.EnterMusic(c);
         };
         c.MouseLeave+=(_,_)=>LyricConductor.LeaveMusic(c);
         Caption? down=null;
+        Point origin=default;
+        string[]? bundle=null;
         c.PreviewMouseLeftButtonDown+=(_,e)=>{
             e.Handled=true;
-            if(c.Content is Caption label && c.CaptureMouse())down=label;
+            if(c.Content is Caption label && c.CaptureMouse()){
+                down=label;origin=e.GetPosition(c);
+                bundle=IsFileCell(label)?Bundle(label.App):null;
+            }
         };
-        c.LostMouseCapture+=(_,_)=>down=null;
+        c.PreviewMouseMove+=(_,e)=>{
+            if(bundle is not {Length:>0} paths || !c.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed ||
+                !FileDrawer.Moved(origin,e.GetPosition(c)))return;
+            e.Handled=true;
+            c.ReleaseMouseCapture();
+            DragFiles(c,paths);
+        };
+        c.LostMouseCapture+=(_,_)=>{down=null;bundle=null;};
         c.PreviewMouseLeftButtonUp+=(_,e)=>{
             e.Handled=true;
             var item=down;down=null;
@@ -190,11 +203,13 @@ public partial class IslandWindow
             if(c.IsMouseCaptured)c.ReleaseMouseCapture();
             if(item==null || !inside || c.Content is not Caption current ||
                item.App!=current.App || item.Thread!=current.Thread || !c.IsHitTestVisible)return;
+            if(IsFileCell(item)){OpenShelf(c);return;}
             if(item.Song!=null){LyricConductor.OpenControls(true);return;}
             if(VisitAgent(c,item) && item.App=="Codex" && _shown?.Thread==item.Thread)NextResult();
         };
         c.MouseRightButtonUp+=(_,e)=>{
             e.Handled=true;
+            if(c.Content is Caption file && IsFileCell(file)){OpenShelf(c);return;}
             if(c.Content is Caption {Song:{} song}){_=IslandMedia.Control(song,0);return;}
             if(IsResult(c))NextResult();
             else if(c.Content is Caption item)AgentDetails(c,item);
@@ -267,7 +282,7 @@ public partial class IslandWindow
         var now=DateTime.UtcNow;
         long clock=Environment.TickCount64;
         if(_cycling && clock>=_rotateAt){
-            if(!AgentRail.IsMouseOver)_round=(_round+1)%120000;
+            if(!AgentRail.IsMouseOver && _drawer==null && !_sending && !_landing)_round=(_round+1)%120000;
             _rotateAt=clock+5000;
         }
         var (limit,core,capacity)=RailSize(IslandScreen.Primary().Width,_recordEnabled && _recordSong!=null);
@@ -276,12 +291,19 @@ public partial class IslandWindow
         // The first active root task gets a capsule, even before token data arrives.
         bool codex=_shown!=null || _working.Length!=0;
         int total=others.Length+(codex?1:0)+(_song==null?0:1);
+        // Reserve space without changing the existing agent/music page math.
+        // On a one-slot screen rotate with the active apps instead of starving them.
+        var transfers=TransferCells();
+        bool shared=transfers.Count>0 && total>0 && capacity==1;
+        if(shared && !_landing && _drawer==null && !_sending && _round%2!=0)transfers.Clear();
+        int reserve=Math.Min(transfers.Count,Math.Max(1,capacity-(total>0?1:0)));
+        capacity=Math.Max(1,capacity-reserve);
         bool pair=total>capacity && others.Any(g=>g.Key==LocalTokenStats.BuddyCN) &&
             others.Any(g=>g.Key==LocalTokenStats.BuddyAI);
         int fixedPair=pair && capacity>=(_shown==null?3:4)?2:0;
-        var page=Page(total-fixedPair,capacity-fixedPair,_shown!=null,_round);
+        var page=Page(total-fixedPair,capacity-fixedPair,_shown!=null && capacity>1,shared?_round/2:_round);
         double next=double.PositiveInfinity;
-        bool cycle=total>capacity;
+        bool cycle=total>capacity || shared;
         // A rate is for the displayed software/model pair only. No stale or fabricated zeros.
         void Add(string app, AgentSample[] rows)
         {
@@ -332,6 +354,8 @@ public partial class IslandWindow
             items.RemoveRange(page.Pinned+fixedPair,page.Offset);
             items.RemoveRange(capacity,items.Count-capacity);
         }
+        if(shared && reserve>0)items.Clear();
+        if(reserve>0)items.InsertRange(0,transfers.Take(reserve));
         _rateExpiry.Stop();
         if(cycle){
             if(!_cycling)_rotateAt=clock+5000;
@@ -350,7 +374,7 @@ public partial class IslandWindow
                 c.ContentTemplate=(DataTemplate)AgentRail.FindResource(label.Song!=null?"MusicCell":"AgentCell");
                 c.Content=label;
                 c.Cursor=Cursors.Hand;
-                c.ToolTip=label.Song!=null?null:"打开 "+label.App+(IsResult(c)?"  ·  右键收起":
+                c.ToolTip=label.Song!=null || IsFileCell(label)?null:"打开 "+label.App+(IsResult(c)?"  ·  右键收起":
                     "\n"+label.Summary+"  ·  "+label.Rate+"  ·  右键查看详情");
                 if(c.IsMouseOver){
                     if(label.Song!=null)LyricConductor.EnterMusic(c);
@@ -403,6 +427,7 @@ public partial class IslandWindow
     void EndMorph(){
         CompositionTarget.Rendering-=FlowFrame;
         SetHostWidth(_coreWidth+_goalSpan);
+        _drawer?.Reanchor();
         LyricConductor.Reanchor();
         PopupPageWindow.Reanchor();
         MsgPopupWindow.Reanchor();

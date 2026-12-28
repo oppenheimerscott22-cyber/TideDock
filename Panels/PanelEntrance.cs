@@ -49,6 +49,7 @@ public sealed partial class DesktopPanel {
     }
     public void Dismiss(){
         if(dead || !IsVisible || IsDismissing)return;
+        ClosePower(false);
         ++placement;
         if(!PanelEntrance.Enabled(MotionEnabled) || WindowState!=WindowState.Normal ||
            !GetWindowRect(handle,out var actual)){Hide();return;}

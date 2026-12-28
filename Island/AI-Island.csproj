@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Compile Include="..\src\Views\DockArrival.cs" Link="Views\DockArrival.cs" />
+    <Compile Include="..\src\Native\FileKinds.cs" Link="Native\FileKinds.cs" />
     <EmbeddedResource Include="Assets\Shattered.png" LogicalName="Tide.OriginalPressing.png" />
     <PackageReference Include="System.Management" Version="9.0.0" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="9.0.0" />

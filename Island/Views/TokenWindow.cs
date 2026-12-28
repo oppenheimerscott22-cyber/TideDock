@@ -273,7 +273,7 @@ public partial class TokenWindow : Window
             Width=600,Height=420,Background=Brushes.Transparent,ShowInTaskbar=false,
             WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Topmost=true,
             Content=new Border{CornerRadius=new CornerRadius(22),BorderThickness=new Thickness(1),
-                Child=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}}};
+                Child=GlassDrag.GlassScroll(panel,true)}};
         GlassDrag.Attach(box);
         var title=new DockPanel{Background=Brushes.Transparent,Cursor=System.Windows.Input.Cursors.SizeAll,Margin=new Thickness(0,0,0,14)};
         var close=new Button{Content="×",Style=(Style)FindResource("MacButtonStyle")};

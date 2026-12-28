@@ -32,6 +32,12 @@ internal sealed class TideBar:IDisposable
     readonly DockCatalog catalog;
     readonly Action openMenu,wake;
     readonly HwndSource front;
+    readonly FileHover files;
+    FileKind fromIsland;
+    internal void DragHint(FileKind kinds){
+        if(fromIsland==kinds || disposed)return;
+        fromIsland=kinds;dirty=true;wake();
+    }
     readonly DrawingVisual paint=new(),tray=new();
     readonly ContainerVisual root=new();
     readonly GlassTip tooltip=new();
@@ -57,6 +63,12 @@ internal sealed class TideBar:IDisposable
     bool PresentStart(bool passive){
         var button=new Int32Rect(left,top,d.Px(Pad+pitch),h);
         return App.Present(1,(d,left+d.Px(Center(0)),top),button,passive);
+    }
+    internal bool ShowStartFromKey(){
+        if(disposed||!showing)return false;
+        ++startTicket;
+        tooltip.Hide();
+        return App.Present(1,(d,left+d.Px(Center(0)),top));
     }
     void QueueStart(){
         int ticket=++startTicket;
@@ -130,7 +142,7 @@ internal sealed class TideBar:IDisposable
     public bool HasGlass=>glass!=0;
     public int Groups=>apps.Count(a=>a.Windows.Length>1);
     public int Count=>apps.Length+1;
-    public string Details=>$"{d.Monitor}:{left},{top},{w}x{h} {Count} slots={slots+1} px={icon*s:0.#} {(glass!=0?"gpu":"solid")} {(showing?"visible":"away")}";
+    public string Details=>$"{d.Monitor}:{left},{top},{w}x{h} {Count} slots={slots+1} px={icon*s:0.#} {(glass!=0?"gpu":"solid")} {(showing?"visible":"away")} fileHover={files.Registered}";
     public int ZoomPercent=20,PreviewDelay=335;
     public bool Focus=true,Lens=true,Links=true,Previews=true;
     static readonly Brush tint=Panels.CapsuleGlass.Wash,
@@ -139,6 +151,8 @@ internal sealed class TideBar:IDisposable
         dot=Frozen(new SolidColorBrush(Color.FromArgb(156,255,255,255))),
         startBrush=Frozen(new LinearGradientBrush(Color.FromRgb(121,226,255),Color.FromRgb(0,142,242),70));
     static readonly Pen rim=Frozen(new Pen(Panels.CapsuleGlass.Rim,1));
+    static readonly Pen fileEdge=Frozen(new Pen(live,1.35));
+    static readonly Brush fileTint=Frozen(new SolidColorBrush(Color.FromArgb(38,94,205,253)));
     static T Frozen<T>(T item)where T:Freezable{item.Freeze();return item;}
     public TideBar(Desk display,DockCatalog data,Action menu,Action animate){
         d=display;s=d.Scale;catalog=data;openMenu=menu;wake=animate;
@@ -156,11 +170,18 @@ internal sealed class TideBar:IDisposable
             ExtendedWindowStyle=0x08000088,UsesPerPixelOpacity=true
         }){SizeToContent=SizeToContent.Manual,RootVisual=root};
         front.AddHook(Message);
+        files=new FileHover(front,FileDragChanged);
         TideDock.Panels.CapsuleGlass.ClearSystemBackdrop(front.Handle);
         front.DpiChanged+=(_,_)=>front.Dispatcher.BeginInvoke(new Action(()=>{
             if(!disposed && showing)Place();
         }));
         front.CompositionTarget.BackgroundColor=Colors.Transparent;
+    }
+    void FileDragChanged(){
+        if(disposed)return;
+        ++startTicket;
+        pressed=-1;hover=Environment.TickCount64;
+        tooltip.Hide();dirty=true;wake();
     }
     // The icon centre and the popup share the painter's cell and actual HWND
     // origin, including after a display handoff or a change in the slot count.
@@ -222,6 +243,7 @@ internal sealed class TideBar:IDisposable
         showing=on;
         if(on){Place();wake();}
         else{
+            files.Cancel();
             cue.Clear();
             StepArrival(DockArrival.Duration);
             Leave();
@@ -232,7 +254,7 @@ internal sealed class TideBar:IDisposable
     public void Update(DockApp[] items,bool force=false){
         // A live preview owns its drag target. Defer reordering until mouse-up,
         // even if an unrelated application opens or closes during the gesture.
-        if(preview.IsDragging)return;
+        if(preview.IsDragging || files.Active || preview.FileOver)return;
         bool layout=back==0||!items.Select(a=>a.Id).SequenceEqual(apps.Select(a=>a.Id));
         bool redraw=force||layout;
         long now=Environment.TickCount64;
@@ -282,6 +304,9 @@ internal sealed class TideBar:IDisposable
     // housekeeping pulse must still dismiss a card after a fast mouse exit.
     public void CheckCards(long now,POINT p,bool cursorOk,bool changed){
         cue.Expire(WindowCue.Now);
+        if(fromIsland!=FileKind.None && (GetAsyncKeyState(1)>=0 || GetAsyncKeyState(27)<0))DragHint(FileKind.None);
+        files.CheckHeld();
+        if(!cursorOk)files.Cancel();
         // A stationary lens stops rendering, even if focus blocked a tooltip.
         if(blockCard && cursorOk && !Near(p))blockCard=false;
         if(holdStart && cursorOk && (!Near(p)||Hit((p.X-left)/s)!=0))holdStart=false;
@@ -289,7 +314,7 @@ internal sealed class TideBar:IDisposable
         if(preview.IsDragging && cursorOk && !changed && !GlassMenu.IsOpen)return;
         bool invalid=preview.IsOpen && preview.Stale;
         bool dismiss=!showing || changed || !cursorOk || GlassMenu.IsOpen || invalid || GetAsyncKeyState(27)<0;
-        if(!dismiss && ((Near(p) && WindowFromPoint(p)==front.Handle) || preview.Contains(p.X,p.Y))){
+        if(!dismiss && ((Near(p) && (files.Active || WindowFromPoint(p)==front.Handle)) || preview.Contains(p.X,p.Y))){
             leave=0;
             if(tooltip.IsOpen && now-tipSince>=4500){tooltip.Hide();suppressTip=true;}
             return;
@@ -308,12 +333,14 @@ internal sealed class TideBar:IDisposable
         double elapsed=stamp-frameTime;
         frameTime=stamp;
         // No preview or Start flyout just because a slot passes under the cursor.
-        bool inside=!Arriving && Near(p) && WindowFromPoint(p)==front.Handle && !GlassMenu.IsOpen;
+        files.CheckHeld();
+        bool inside=!Arriving && Near(p) && (files.Active || WindowFromPoint(p)==front.Handle) && !GlassMenu.IsOpen;
         if(pressed!=-1 && now-pressTime>250 && GetAsyncKeyState(1)>=0 && GetAsyncKeyState(2)>=0){
             pressed=-1;dirty=true;
         }
         if(blockCard && (!inside || Math.Abs(p.X-blockedAt.X)+Math.Abs(p.Y-blockedAt.Y)>5))blockCard=false;
         bool overPreview=preview.Contains(p.X,p.Y);
+        if(files.Active && (!inside || overPreview))files.Reset();
         int pick=-1;
         if(inside && !overPreview){
             leave=0;
@@ -332,7 +359,22 @@ internal sealed class TideBar:IDisposable
             mouse=x;
             DockApp? item=At(pick);
             if(GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0)hover=now;
-            if(pick==0 && CanHoverStart(pick,now-hover,startShown||holdStart,blockCard,StartDown())){
+            if(files.Active){
+                // Never launch a pin, open Start or toggle-minimize during a drag.
+                // A group is a choice, not permission to pick the first window.
+                var windows=item?.Windows ?? Array.Empty<nint>();
+                double previous=files.Progress;
+                if(files.Advance(pick,windows.Length>0?windows[0]:0,stamp,FileHover.IconDelay)){
+                    if(windows.Length==1){
+                        preview.Hide();
+                        Switch(windows[0],false);
+                    }else{
+                        preview.Show(windows,left+d.Px(Center(pick)),top,d.X,d.Right);
+                        previewed=true;
+                    }
+                }
+                if(previous!=files.Progress)dirty=true;
+            }else if(pick==0 && CanHoverStart(pick,now-hover,startShown||holdStart,blockCard,StartDown())){
                 QueueStart();
             }else if(!blockCard && Previews && !previewed && item!=null && item.Windows.Length>0 && now-hover>=PreviewDelay){
                 preview.Show(item.Windows,left+d.Px(Center(pick)),top,d.X,d.Right);
@@ -344,7 +386,14 @@ internal sealed class TideBar:IDisposable
                     catch(Exception ex){App.Log("tip "+ex.Message);tooltip.Hide();hover=now+4000;}
                 }
             }
-        }else if(overPreview){leave=0;tooltip.Hide();}
+        }else if(overPreview){
+            leave=0;tooltip.Hide();
+            var destination=preview.FilePick(p,stamp);
+            if(destination!=0){
+                preview.Hide();
+                Switch(destination,false);
+            }
+        }
         else if(selected!=-1||preview.IsOpen){
             if(leave==0)leave=now;
             if(now-leave>(preview.IsOpen?245:65))Leave();
@@ -375,7 +424,7 @@ internal sealed class TideBar:IDisposable
             dirty=false;
         }
         wasMoving=moving;
-        bool waiting=inside && !tooltip.IsOpen && !preview.IsOpen && now-hover<Math.Max(650,PreviewDelay+150);
+        bool waiting=inside && (files.Active || !tooltip.IsOpen && !preview.IsOpen && now-hover<Math.Max(650,PreviewDelay+150));
         return waiting || selected!=-1 && !inside || preview.IsOpen || Math.Abs(target-power)>.001 ||
                hot && Math.Abs(mouse-focus)>.02 || moving;
     }
@@ -418,6 +467,10 @@ internal sealed class TideBar:IDisposable
             if(Focus && power>0 && Math.Abs(dist)<pitch*.95){
                 DrawFocus(dc,cx,29,pitch,power*Math.Max(0,1-Math.Abs(dist)/pitch));
             }
+            if((files.Active || fromIsland!=FileKind.None) && app is {Windows.Length:>0} && FileAffinity.Fits(files.Kinds|fromIsland,app.Key)){
+                double edge=Math.Min(46,pitch-3);
+                dc.DrawRoundedRectangle(fileTint,fileEdge,new Rect(cx-edge*.5,5,edge,48),Math.Min(16,edge*.45),16);
+            }
             if(pressed==j && now-pressTime<750)size*=.91;
             if(j>0 && selected==j && pressed>0 && pressed!=j && Layouts?.Ready==true &&
                Math.Abs(mouse-pressX)>6 && GetAsyncKeyState(1)<0){
@@ -452,7 +505,9 @@ internal sealed class TideBar:IDisposable
             }
             if(app.Windows.Length>0){
                 double a=app.Windows.Length>1?9:4.5;
-                dc.DrawRoundedRectangle(app.Windows.Contains(active)?live:dot,null,new Rect(cx-a*.5,H-9,a,4.2),2.1,2.1);
+                bool dwell=selected==j && files.Progress>0;
+                if(dwell)a+=(Math.Min(30,pitch*.65)-a)*(AnimateIcons?files.Progress:1);
+                dc.DrawRoundedRectangle(dwell||app.Windows.Contains(active)?live:dot,null,new Rect(cx-a*.5,H-9,a,4.2),2.1,2.1);
             }
             if(!Links)continue;
             if(busy.Contains(app.Key) || (app.Key=="terminal" && busy.Contains("claude") && !apps.Any(a=>a.Key=="claude"))){
@@ -623,7 +678,7 @@ internal sealed class TideBar:IDisposable
         if(disposed)return;disposed=true;
         Enable(false);Leave();if(context!=null)GlassMenu.Dismiss(context);
         cue.Clear();tooltip.Dispose();context?.Dispose();preview.Dispose();system.Dispose();
-        front.RemoveHook(Message);front.Dispose();
+        files.Dispose();front.RemoveHook(Message);front.Dispose();
         if(glass!=0){GlassClose(glass);glass=0;}
         if(back!=0){DestroyWindow(back);back=0;}
     }

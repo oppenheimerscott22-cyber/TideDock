@@ -13,6 +13,8 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     long started;
     public bool Ready {get;private set;}
     public Action? OpenUpdates {get;set;}
+    internal Action<Native.FileKind>? DragHint {get;set;}
+    internal string ShelfState {get;private set;}="off";
     string toastState="";
     int banners=-1,shown;
     public string ToastState=>toastState+(banners switch{
@@ -77,6 +79,13 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
             return;
         }
         if(message=="center" && Ready){Views.DockSystemZone.NativeNotification();return;}
+        if(Ready && message is "shelf:ready" or "shelf:off" or "shelf:unavailable"){
+            ShelfState=message[6..];return;
+        }
+        if(Ready && message.StartsWith("drag:",StringComparison.Ordinal) &&
+           uint.TryParse(message.AsSpan(5),out var flagsMask) && flagsMask<=511){
+            DragHint?.Invoke((Native.FileKind)flagsMask);return;
+        }
         if(message=="openUpdates" && Ready){OpenUpdates?.Invoke();return;}
         if(message.StartsWith("record:",StringComparison.Ordinal) && Ready){
             string state=message[7..] is "rotating" or "broken"?message[7..]:"off";
@@ -123,6 +132,8 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     }
     void Exited(Process p){
         if(child!=p)return;
+        DragHint?.Invoke(Native.FileKind.None);
+        ShelfState="off";
         int code=p.ExitCode;
         bool planned=stopping;
         TideLyrics.LyricLease.Recover(p.Id);

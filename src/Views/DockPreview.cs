@@ -55,6 +55,7 @@ internal sealed class DockPreview : IDisposable
     }
 
     HwndSource? _source;
+    FileHover? _files;
     readonly DrawingVisual _visual=new();
     readonly List<Tile> _tiles=new();
     Target[] _windows=[];
@@ -80,6 +81,7 @@ internal sealed class DockPreview : IDisposable
     readonly DispatcherTimer _gesture=new(){Interval=TimeSpan.FromMilliseconds(16)};
     public bool IsOpen { get; private set; }
     public bool IsDragging => _pressed;
+    internal bool FileOver=>_files?.Active==true;
     public bool Stale => IsOpen && (_windows.Length==0 || _windows.Any(t=>!t.Alive || !IsWindowVisible(t.Handle)));
     public nint SelectedWindow => IsOpen && _windows[_current].Alive ? _windows[_current].Handle : 0;
     nint Handle => _source?.Handle??0;
@@ -128,6 +130,7 @@ internal sealed class DockPreview : IDisposable
             };
             _source=new HwndSource(args){SizeToContent=SizeToContent.Manual,RootVisual=_visual};
             _source.AddHook(WindowMessage);
+            _files=new FileHover(_source);
             TideDock.Panels.CapsuleGlass.ClearSystemBackdrop(_source.Handle);
             _source.CompositionTarget.BackgroundColor=Colors.Transparent;
         }
@@ -255,6 +258,19 @@ internal sealed class DockPreview : IDisposable
         if(index<0 || index>=_windows.Length || index==_current)return;
         _current=index;
         Draw();
+    }
+    internal nint FilePick(POINT point,double now){
+        if(!IsOpen || _pressed || _files is not {Active:true} files)return 0;
+        files.CheckHeld();
+        if(!files.Active)return 0;
+        int index=Hit(point);
+        // The gap from the dock to a card keeps the strip open, but is not a card.
+        if(index<0 || point.Y>=_strip.Y+_riseOffset+_strip.Height || !_windows[index].Alive){
+            files.Reset();return 0;
+        }
+        Select(index);
+        nint hwnd=_windows[index].Handle;
+        return files.Advance(index,hwnd,now,FileHover.TileDelay)?hwnd:0;
     }
     public void Wheel(int delta){
         if(!IsOpen || _pressed || _windows.Length<2)return;
@@ -402,6 +418,7 @@ internal sealed class DockPreview : IDisposable
         }else TaskWindow.Switch(hwnd,false);
     }
     public void Hide(){
+        _files?.Cancel();
         _gesture.Stop();EndRise();
         _drag=_pressed=false;
         foreach(var pane in _panes)pane.Hide();
@@ -419,6 +436,7 @@ internal sealed class DockPreview : IDisposable
         _panes.Clear();
         _settle.Stop();_settle.Tick-=OnSettled;
         _gesture.Tick-=OnGesture;
+        _files?.Dispose();
         _source?.RemoveHook(WindowMessage);
         _source?.Dispose();_source=null;
     }

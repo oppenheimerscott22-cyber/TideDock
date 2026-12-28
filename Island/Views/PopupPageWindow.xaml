@@ -9,66 +9,11 @@
         <Border x:Name="Card" CornerRadius="22" Background="Transparent"
                 BorderThickness="1" Padding="0" SnapsToDevicePixels="True">
             <Border.Clip><RectangleGeometry Rect="0,0,368,580" RadiusX="22" RadiusY="22"/></Border.Clip>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <!-- Right rail lives in the glass gutter, never inside the padded content. -->
-                <ScrollViewer.Template>
-                    <ControlTemplate TargetType="ScrollViewer">
-                        <Grid Background="Transparent" SnapsToDevicePixels="True">
-                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
-                                Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                                CanContentScroll="{TemplateBinding CanContentScroll}" Margin="20,18,20,14"/>
-                            <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right"
-                                Margin="0,21,1,21" Width="16" MinWidth="0" Orientation="Vertical" Focusable="False"
-                                Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
-                                Minimum="0" Maximum="{TemplateBinding ScrollableHeight}"
-                                Value="{Binding VerticalOffset,RelativeSource={RelativeSource TemplatedParent},Mode=OneWay}"
-                                ViewportSize="{TemplateBinding ViewportHeight}">
-                                <ScrollBar.Template>
-                                    <ControlTemplate TargetType="ScrollBar">
-                                        <Grid Background="Transparent">
-                                            <Grid.Resources>
-                                                <ControlTemplate x:Key="PageHit" TargetType="RepeatButton">
-                                                    <Border Background="Transparent"/>
-                                                </ControlTemplate>
-                                            </Grid.Resources>
-                                            <Border Width="4" Background="{DynamicResource InkText}" Opacity=".065" CornerRadius="2"/>
-                                            <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
-                                                <Track.DecreaseRepeatButton>
-                                                    <RepeatButton Template="{StaticResource PageHit}" Focusable="False" Command="ScrollBar.PageUpCommand"/>
-                                                </Track.DecreaseRepeatButton>
-                                                <Track.Thumb>
-                                                    <Thumb Cursor="Hand">
-                                                        <Thumb.Template>
-                                                            <ControlTemplate TargetType="Thumb">
-                                                                <Grid Background="Transparent">
-                                                                    <Border x:Name="Grip" Width="4" CornerRadius="3"
-                                                                        Background="{DynamicResource InkText}" Opacity=".36"/>
-                                                                </Grid>
-                                                                <ControlTemplate.Triggers>
-                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter TargetName="Grip" Property="Width" Value="6"/>
-                                                                        <Setter TargetName="Grip" Property="Opacity" Value=".55"/>
-                                                                    </Trigger>
-                                                                    <Trigger Property="IsDragging" Value="True">
-                                                                        <Setter TargetName="Grip" Property="Width" Value="6"/>
-                                                                        <Setter TargetName="Grip" Property="Opacity" Value=".75"/>
-                                                                    </Trigger>
-                                                                </ControlTemplate.Triggers>
-                                                            </ControlTemplate>
-                                                        </Thumb.Template>
-                                                    </Thumb>
-                                                </Track.Thumb>
-                                                <Track.IncreaseRepeatButton>
-                                                    <RepeatButton Template="{StaticResource PageHit}" Focusable="False" Command="ScrollBar.PageDownCommand"/>
-                                                </Track.IncreaseRepeatButton>
-                                            </Track>
-                                        </Grid>
-                                    </ControlTemplate>
-                                </ScrollBar.Template>
-                            </ScrollBar>
-                        </Grid>
-                    </ControlTemplate>
-                </ScrollViewer.Template>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Padding="20,18,20,14" Template="{StaticResource IslandGlassScroll}">
+                <ScrollViewer.Resources>
+                    <Thickness x:Key="IslandScrollInset">0,21,1,21</Thickness>
+                </ScrollViewer.Resources>
             <StackPanel>
                 <!-- 标题 -->
                 <Grid Background="Transparent" Cursor="SizeAll" ToolTip="按住标题拖动">

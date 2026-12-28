@@ -91,7 +91,65 @@ foreach($name in 'PopupPageWindow','ScheduleWindow','CourseWindow','PerfPanelWin
         Layout $win
         Check-Ink $name @(TextNodes $win.Content)
         if(!$ReportOnly){Check-Glass $win $name}
+        if($name -eq 'ResetCalendarWindow' -and !$ReportOnly){
+            foreach($antigravity in $false,$true){
+                $type.GetMethod('ShowPage',$instance).Invoke($win,@($antigravity))
+                $scroll=$win.FindName('DayScroll')
+                $items=$win.FindName('DayNotices')
+                $items.Children.Clear()
+                $fill=[Windows.Controls.Border]::new()
+                $fill.Height=960
+                $items.Children.Add($fill)|Out-Null
+                Layout $win
+                $bar=$scroll.Template.FindName('PART_VerticalScrollBar',$scroll)
+                $thumb=$bar.Track.Thumb
+                $grip=$thumb.Template.FindName('Grip',$thumb)
+                if($bar.Visibility -ne 'Visible' -or $bar.ActualWidth -ne 16 -or $grip.Width -ne 4 -or $grip.Opacity -ne .36){throw "Calendar rail geometry: $antigravity"}
+                if($scroll.ScrollableHeight -le 0 -or $bar.Maximum -ne $scroll.ScrollableHeight){throw 'Calendar rail range'}
+                foreach($ink in @([Windows.Media.Brushes]::White,[Windows.Media.Brushes]::Black)){
+                    $win.Resources['InkText']=$ink
+                    Layout $win
+                    if($grip.Background.Color -ne $ink.Color){throw 'Calendar rail ink'}
+                }
+                $fill.Height=1
+                Layout $win
+                if($bar.Visibility -ne 'Collapsed'){throw 'Calendar rail not hidden for short content'}
+            }
+            'PASS calendar: Codex / Antigravity range, glass grip, adaptive ink, auto-hide'
+        }
         if($name -eq 'TokenWindow' -and !$ReportOnly){
+            $usage=$win.FindName('UsageScroll')
+            $factory=$lib.GetType('AI_Island.Views.GlassDrag').GetMethod('GlassScroll',$static)
+            foreach($kind in 'usage','price','filter'){
+                if($kind -eq 'usage'){
+                    $scroll=$usage
+                    $content=$scroll.Content
+                }else{
+                    $content=[Windows.Controls.StackPanel]::new()
+                    $scroll=$factory.Invoke($null,@($content,($kind -eq 'price')))
+                }
+                $content.MinHeight=1500
+                if($kind -eq 'usage'){Layout $win}
+                else{
+                    $scroll.Measure([Windows.Size]::new(260,300))
+                    $scroll.Arrange([Windows.Rect]::new(0,0,260,300))
+                    $scroll.UpdateLayout()
+                }
+                $bar=$scroll.Template.FindName('PART_VerticalScrollBar',$scroll)
+                $thumb=$bar.Track.Thumb
+                $grip=$thumb.Template.FindName('Grip',$thumb)
+                if($scroll.Template -ne $app.FindResource('IslandGlassScroll') -or $bar.Visibility -ne 'Visible' -or
+                   $bar.ActualWidth -ne 16 -or $grip.Width -ne 4 -or $bar.Maximum -le 0 -or
+                   $bar.Maximum -ne $scroll.ScrollableHeight){throw "Token $kind rail / range"}
+                if($kind -eq 'price' -and $bar.Margin.Top -ne 21){throw 'Price rail touches rounded rim'}
+                foreach($ink in @([Windows.Media.Brushes]::Black,[Windows.Media.Brushes]::White)){
+                    $scroll.Resources['InkText']=$ink
+                    if($grip.Background.Color -ne $ink.Color){throw "Token $kind rail ink"}
+                }
+                $scroll.Resources.Remove('InkText')
+                $content.ClearValue([Windows.FrameworkElement]::MinHeightProperty)
+            }
+            'PASS Token: shared usage, price and filter rails, gutter, contrast and range'
             $hero=$win.FindName('Hero')
             foreach($width in 760,940){
                 $win.Width=$width

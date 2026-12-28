@@ -63,6 +63,7 @@ public sealed partial class DesktopPanel:Window {
         // Keep references stable for already-realized controls and recycled rows.
         bool plainStart=page==1;
         if(plainStart)nextInkCheck=0;
+        UpdatePowerInk();
         Ink.Color=Solid(dark?"#FFFFFF":plainStart?"#080B10":"#0B1017");
         Soft.Color=Solid(dark?"#EDF3FA":plainStart?"#1D2530":"#27313D");
         Line.Color=Solid(dark?"#22FFFFFF":"#16000000");
@@ -275,7 +276,7 @@ public sealed partial class DesktopPanel:Window {
             Mouse.RightButton==MouseButtonState.Pressed||Mouse.MiddleButton==MouseButtonState.Pressed;
         long now=Environment.TickCount64;
         if(LeaveDue(inside,busy,now))Dismiss();
-        else if(page==1 && clear && now>=nextInkCheck && !entering)RefreshStartInk(r,now);
+        else if(page==1 && !PowerOpen && clear && now>=nextInkCheck && !entering)RefreshStartInk(r,now);
     }
     void BuildPanel(){
         int i=page;
@@ -320,7 +321,7 @@ public sealed partial class DesktopPanel:Window {
         IsVisibleChanged+=(_,_)=>{
             entered=false;outsideSince=0;
             if(IsVisible){nextInkCheck=0;ApplyTheme(SystemDark());timer.Start();leaveWatch.Start();ArrangeGlass();}
-            else{StopEntrance();leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
+            else{ClosePower(false);StopEntrance();leaveWatch.Stop();timer.Stop();foreach(var layer in layers)layer.Hide();}
         };
         leaveWatch.Tick+=(_,_)=>WatchPointer();
         MouseEnter+=(_,_)=>{if(IsVisible){entered=true;outsideSince=0;}};
@@ -338,6 +339,7 @@ public sealed partial class DesktopPanel:Window {
             if(page==2&&WindowState!=WindowState.Minimized)RefreshMedia();
         };
         PreviewKeyDown+=(_,e)=>{
+            if(PowerOpen && PowerKey(e.Key,e.IsRepeat)){e.Handled=true;return;}
             if(page==0&&e.Key==Key.F5){reload?.Invoke();e.Handled=true;}
             if(page==0&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key is Key.T or Key.W or Key.Tab or Key.L or Key.F){
                 fileKey?.Invoke(e.Key);e.Handled=true;
@@ -360,6 +362,7 @@ public sealed partial class DesktopPanel:Window {
         Int32Rect? startButton=null,bool passive=false){
         if(dead)return;
         startAnchor=page==1?startButton:null;
+        if(page==1 && (!IsVisible || IsDismissing))resetStart?.Invoke();
         ShowActivated=!passive;
         entered=false;outsideSince=0;
         if(IsDismissing && PanelEntrance.Enabled(MotionEnabled) &&
@@ -379,7 +382,7 @@ public sealed partial class DesktopPanel:Window {
         int x=left+(width-w)/2,y=top+(height-h)/2;
         if(index==1){x=left+Math.Min((width-w)/2,(int)(140*dpi));y=top+height-h-(int)(82*dpi);}
         if(index==2){x=left+width-w-(int)(22*dpi);y=top+height-h-(int)(82*dpi);}
-        if(startAnchor.HasValue && clickX.HasValue && barY.HasValue){
+        if(index==1 && clickX.HasValue && barY.HasValue){
             var bounds=BatteryBounds(left,top,width,barY.Value,dpi,clickX.Value,stage.Width,stage.Height);
             x=bounds.X;y=bounds.Y;w=bounds.Width;h=bounds.Height;
             Width=w/dpi;Height=h/dpi;
@@ -400,7 +403,10 @@ public sealed partial class DesktopPanel:Window {
             UpdateLayout();LayoutGlass();
         });
         UpdateLayout();LayoutGlass();
-        if(!passive)Activate();
+        if(!passive){
+            Activate();
+            if(index==1)startSearch?.Focus();
+        }
         if(animate && IsVisible)StartEntrance(x,y,dpi);
     }
     [DllImport("user32.dll")]static extern bool SetWindowPos(nint h,nint after,int x,int y,int w,int height,uint flags);

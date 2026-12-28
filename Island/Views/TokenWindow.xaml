@@ -2,16 +2,6 @@
  Title="AI 岛 · Token 用量" Width="940" Height="876" WindowStyle="None" AllowsTransparency="True" Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" MinWidth="760" MinHeight="480" WindowStartupLocation="CenterScreen"
  Background="Transparent" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
  <Window.Resources>
-  <Style TargetType="ScrollBar">
-   <Setter Property="Width" Value="9"/>
-   <Setter Property="Template"><Setter.Value>
-    <ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
-     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-      <Border Background="#555878" CornerRadius="3" Margin="1,0,2,0"/>
-     </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-    </Track></ControlTemplate>
-   </Setter.Value></Setter>
-  </Style>
   <Style TargetType="Button" BasedOn="{StaticResource MacButtonStyle}">
    <Setter Property="Margin" Value="3,0"/><Setter Property="Padding" Value="11,6"/>
    <Setter Property="FontWeight" Value="SemiBold"/>
@@ -47,7 +37,8 @@
     <TextBlock Text="  /  本机  /  " Foreground="{DynamicResource InkDim}" VerticalAlignment="Center"/>
     <Button Name="Provider" Click="ChooseAgent" Content="全部智能体 ▾" AutomationProperties.Name="按智能体筛选"/></StackPanel>
   </DockPanel>
-  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+  <ScrollViewer x:Name="UsageScroll" Grid.Row="1" Template="{StaticResource IslandGlassScroll}"
+                VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
    <StackPanel Margin="30,0,30,16">
     <Border BorderThickness="0,1,0,1" BorderBrush="{DynamicResource Separator}" Padding="0,18,0,20">
      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46*"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>

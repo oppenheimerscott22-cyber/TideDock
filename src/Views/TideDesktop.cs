@@ -53,6 +53,23 @@ internal sealed class TideDesktop:IDisposable {
     readonly List<TideBar> bars=[];
     readonly HashSet<string> busy=new();
     readonly HwndSource keyWindow;
+    StartTap? startTap;
+    void ToggleStart(){
+        if(!ready||disposed||failed||peekUntil!=0)return;
+        foreach(var bar in bars){
+            if(App.VisiblePanel(1,bar.Display) is not {} shown)continue;
+            shown.Dismiss();
+            return;
+        }
+        if(GetCursorPos(out var pt)){
+            foreach(var bar in bars){
+                var d=bar.Display;
+                if(pt.X>=d.X && pt.X<d.Right && pt.Y>=d.Top && pt.Y<d.Bottom &&
+                    bar.ShowStartFromKey())return;
+            }
+        }
+        DockSystemZone.StartMenu();
+    }
     bool drawing,scanning,ready,disposed,failed,connected;
     long nextScan,nextLease,nextHealth,nextStatus,peekUntil,lastScan;
     TimeSpan lastPresented=TimeSpan.MinValue;
@@ -61,6 +78,9 @@ internal sealed class TideDesktop:IDisposable {
     public bool PreviewOpen=>bars.Any(b=>b.IsPreview);
     public int Monitors=>bars.Count;
     public void OpenTray()=>bars.FirstOrDefault(b=>b.Display.Primary)?.OpenTray();
+    internal void DragHint(FileKind kinds){
+        foreach(var bar in bars)bar.DragHint(kinds);
+    }
     internal (Desk Screen,int X,int BarY)? SettingsAnchor(){
         if(!disposed && GetCursorPos(out var p))
             foreach(var b in bars)if(b.SettingsAnchor(p) is {} at)return at;
@@ -71,7 +91,7 @@ internal sealed class TideDesktop:IDisposable {
     public int ZoomPercent=20,PreviewDelay=335;
     public bool Focus=true,Previews=true,Links=true,Lens=true,Adaptive=true;
     public string Report=>(!ready?"starting":peekUntil>0?"native":"replacement")+
-        " "+string.Join(" | ",bars.Select(b=>b.Details));
+        " startTap="+(startTap?.Attached==true && ready && peekUntil==0)+" "+string.Join(" | ",bars.Select(b=>b.Details));
     bool startupPending;
     internal Action<long,bool>? ArrivalCue {get;init;}
     bool bootArrival;
@@ -109,7 +129,7 @@ internal sealed class TideDesktop:IDisposable {
     }
     void Fail(Exception e){
         if(disposed||failed)return;
-        failed=true;App.Log("desktop: "+e.GetType().Name+" "+e.Message+" "+e.StackTrace);
+        failed=true;startTap?.Dispose();App.Log("desktop: "+e.GetType().Name+" "+e.Message+" "+e.StackTrace);
         try{lease.Dispose();}catch{}
         keyWindow.Dispatcher.BeginInvoke(stop);
     }
@@ -139,6 +159,7 @@ internal sealed class TideDesktop:IDisposable {
         if(!ready||disposed)return;
         try{
             peekUntil=Environment.TickCount64+8000;
+            if(startTap!=null)startTap.Enabled=false;
             foreach(var b in bars)b.Visible(false);
             lease.Send('S');nextLease=nextHealth=0;
         }catch(Exception e){Fail(e);}
@@ -291,6 +312,7 @@ internal sealed class TideDesktop:IDisposable {
             if(!scanning && now>=nextScan){nextScan=now+1170;_=Scan();}
             if(peekUntil>0 && now>=peekUntil){
                 peekUntil=0;nextHealth=nextLease=0;
+                if(startTap!=null)startTap.Enabled=ready;
             }
             if(now>=nextHealth){
                 nextHealth=now+440;
@@ -317,6 +339,7 @@ internal sealed class TideDesktop:IDisposable {
                 // Windows briefly reports no active outputs during mode switches.
                 // Return the desktop to Explorer, then reacquire on the next good frame.
                 if(ready){lease.Send('S');ready=false;}
+                if(startTap!=null)startTap.Enabled=false;
                 foreach(var b in bars)b.Dispose();
                 bars.Clear();arrivalStart=0;peekUntil=0;Frost.Dispose();adapter.Dispose();settingsMaterial.Dispose();explorerMaterial.Dispose();
                 lastScan=AwakeMs();nextScan=Environment.TickCount64+450;
@@ -346,6 +369,8 @@ internal sealed class TideDesktop:IDisposable {
             }
             if(!ready){
                 ready=true;nextHealth=nextLease=0;
+                startTap??=new StartTap(keyWindow.Dispatcher,ToggleStart);
+                startTap.Enabled=peekUntil==0;
                 bool play=startupPending && CanArrive;
                 startupPending=false;
                 int count=0;
@@ -366,6 +391,7 @@ internal sealed class TideDesktop:IDisposable {
     }
     public void Dispose(){
         if(disposed)return;disposed=true;
+        startTap?.Dispose();
         ShellAdapter.SettingsReady-=OnSettingsReady;
         pulse.Stop();pulse.Tick-=Tick;StopFrame();Layouts.Dispose();
         TrayGlass.Close();

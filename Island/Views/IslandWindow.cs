@@ -231,13 +231,14 @@ public partial class IslandWindow : Window
 		PreviewMouseLeftButtonUp+=(_,_)=>CommitAnchor();
 		Closing+=(_,_)=>CommitAnchor();
 		SetupFlow();
+		SetupShelf();
 		CenterOnPrimaryScreen();
 		base.Loaded += IslandWindow_Loaded;
 		var hover = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
 		hover.Tick += (_, _) =>
 		{
 			hover.Stop();
-			if (!InArrival && !AdjustingPosition && Card.IsMouseOver && !AgentRail.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
+			if (!InArrival && !AdjustingPosition && !_landing && _drawer==null && !_sending && Card.IsMouseOver && !AgentRail.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
 				&& System.Windows.Input.Mouse.Captured == null && !PopupPageWindow.PointerDown())
 				PopupPageWindow.OpenBelow(this);
 		};
@@ -253,6 +254,7 @@ public partial class IslandWindow : Window
 		Closed += (_, _) => hover.Stop();
 		Root.MouseLeftButtonUp += (_, _) =>
 		{
+			_drawer?.Close();
 			if (!AdjustingPosition && !_fsHidden && !PopupPageWindow.IsOpen) PopupPageWindow.OpenBelow(this);
 		};
 		base.Closing += delegate(object? _, CancelEventArgs e)
@@ -413,6 +415,7 @@ public partial class IslandWindow : Window
 		{
 			int xy = unchecked((int)lParam);
 			var point = Card.PointFromScreen(new System.Windows.Point(unchecked((short)xy), xy >> 16));
+			if (_landing && new Rect(Card.RenderSize).Contains(point)) return IntPtr.Zero;
 			if (_awaitingArrival || (ArrivalFace.Clip!=null && !ArrivalFace.Clip.FillContains(point)) || !Card.Child.Clip.FillContains(point))
 			{
 				handled = true;

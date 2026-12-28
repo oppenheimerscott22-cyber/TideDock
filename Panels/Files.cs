@@ -29,6 +29,46 @@ public sealed partial class DesktopPanel {
         }
         return rows;
     }
+    void EnableFileDrag(ListBox list){
+        list.SelectionMode=SelectionMode.Extended;
+        Item? anchor=null;
+        Point start=default;
+        bool preserve=false;
+        list.PreviewMouseLeftButtonDown+=(_,e)=>{
+            anchor=null;
+            if(e.ClickCount!=1 || e.OriginalSource is not DependencyObject hit ||
+                ItemsControl.ContainerFromElement(list,hit) is not ListBoxItem {Content:Item item} row)return;
+            anchor=item;
+            start=e.GetPosition(list);
+            // Keep an existing Ctrl/Shift selection until the gesture is known
+            // to be a plain click rather than the start of a group drag.
+            preserve=row.IsSelected && list.SelectedItems.Count>1 && Keyboard.Modifiers==ModifierKeys.None;
+            if(preserve){list.CaptureMouse();e.Handled=true;}
+        };
+        list.PreviewMouseLeftButtonUp+=(_,e)=>{
+            var item=anchor;anchor=null;
+            if(item==null || !preserve)return;
+            list.ReleaseMouseCapture();
+            list.UnselectAll();list.SelectedItem=item;e.Handled=true;
+        };
+        list.LostMouseCapture+=(_,_)=>anchor=null;
+        list.PreviewMouseMove+=(_,e)=>{
+            if(anchor==null || e.LeftButton!=MouseButtonState.Pressed){anchor=null;return;}
+            var pt=e.GetPosition(list);
+            if(Math.Abs(pt.X-start.X)<SystemParameters.MinimumHorizontalDragDistance &&
+               Math.Abs(pt.Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            var item=anchor;anchor=null;
+            if(!list.SelectedItems.Contains(item))return;
+            string[] paths=list.SelectedItems.Cast<Item>().Select(row=>row.Path).ToArray();
+            list.ReleaseMouseCapture();
+            e.Handled=true;
+            try{
+                // Copy only. Moving/deleting originals is not a panel operation.
+                var data=new DataObject(DataFormats.FileDrop,paths,false);
+                DragDrop.DoDragDrop(list,data,DragDropEffects.Copy);
+            }catch(COMException){Note("未能开始拖放，原文件未改动");}
+        };
+    }
     FrameworkElement FilesPage(){
         var root=Box("*","46 54 48 * 36");
         var firstRow=Put(root,Box("a *"));
@@ -46,6 +86,7 @@ public sealed partial class DesktopPanel {
         var head=Put(fileView,Box("* 182 125 90"));
         var list=Put(fileView,new ListBox{Background=hit,BorderThickness=new(0),HorizontalContentAlignment=HorizontalAlignment.Stretch,Foreground=Ink},0,1);
         AutomationProperties.SetName(list,"当前文件夹内容");
+        EnableFileDrag(list);
         ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
         var status=Put(root,Pad(Txt("",12,Soft),18,0,0,0),0,4);

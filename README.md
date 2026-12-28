@@ -1,6 +1,16 @@
-# 潮汐桌面 · Tide Desktop 1.0.5
+# 潮汐桌面 · Tide Desktop 1.0.6
 
-[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载（1.0.4）](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.4) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.6) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+
+## 潮汐桌面 1.0.6 · 文件接力
+
+- **智能岛暂存**：把不同文件夹里的文件分批拖到岛上，悬停展开抽屉，挑选或整批拖出。最多暂存 64 项，只保留本次会话中的路径，不复制原文件。
+- **下载接力**：下载目录出现完成的新文件后，岛上会短暂显示「下载就绪」。可直接拖出最新文件，不用翻找下载目录。
+- **跨窗口拖放**：拖着文件在应用坞图标上短暂停留，唤起目标窗口；多窗口应用可继续悬停选择预览。最后在目标应用中松手，坞本身不接收文件。
+- **新版开始菜单**：单按 Win 呼出，支持固定应用、分组浏览、搜索和电源菜单。电源选项随设备能力和系统策略变化。
+- **界面与反馈**：调整智能岛用量和日历弹窗的排版；保留「设置 → 问题工单」里的匿名提交和处理进度查询。
+
+Windows 11 x64。退出旧版后在原目录覆盖安装，保留个人设置。安装包未签名，请对照 SHA256SUMS.txt 校验。
 
 ## 潮汐桌面 1.0.5 · 应用内问题工单
 
@@ -10,7 +20,7 @@
 - 数据由腾讯云 CloudBase 上海环境托管。凭据由 Windows 当前用户加密保存，换电脑、切换 Windows 用户或删除凭据后，原工单将不可见。
 - 旧版 GitHub Issues 仍公开保留，和新工单分别管理。云端使用限额免费服务，额度用尽或到期时可能暂停。
 
-下载 Windows 11 x64 安装包 **TideDesktop-Setup-1.0.5-win-x64.exe**，可对照同名 .sha256 文件核验。
+下载 Windows 11 x64 安装包 **TideDesktop-Setup-1.0.6-win-x64.exe**，可对照同名 .sha256 文件核验。
 
 ### 公开反馈（可选）
 
