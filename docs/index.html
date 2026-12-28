@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>潮汐桌面 1.0.1 · 下载与覆盖更新 — Windows 11 智能岛与多屏应用坞</title>
-<meta name="description" content="下载潮汐桌面 1.0.1。老用户无需卸载，在原目录覆盖安装即可保留设置。智能岛支持新版提醒、顶边黑胶、任务胶囊和自动消息轮播。">
+<title>潮汐桌面 1.0.3 · Windows 11 智能岛、银链歌词与多屏应用坞</title>
+<meta name="description" content="下载潮汐桌面 1.0.3。老用户无需卸载，在原目录覆盖安装即可保留设置。用智能岛跟进 AI 任务，拖动银链歌词，接回副屏恢复桌面布局。">
 <link rel="icon" href="TideDock.png">
-<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css?v=101"><script defer src="tide.js?v=101"></script></head>
+<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css?v=103"><script defer src="tide.js?v=103"></script></head>
 <body id="top"><header><nav class="wrap"><a class="brand" href="#top"><img src="TideDock.png" width="34" height="34" alt="">潮汐桌面</a>
-<a href="#play">体验智能岛</a><a href="#glass">外观</a><a href="#install">下载与更新</a><a class="home" href="../">项目站 ↗</a><button id="motion" aria-label="暂停背景动效" title="暂停背景动效">Ⅱ</button></nav><i id="progress"></i></header>
+<a href="#play">体验智能岛</a><a href="#listening">银链歌词</a><a href="#glass">外观</a><a href="#install">下载与更新</a><a class="home" href="../">项目站 ↗</a><button id="motion" aria-label="暂停背景动效" title="暂停背景动效">Ⅱ</button></nav><i id="progress"></i></header>
 <main>
 <section id="hero">
 <canvas id="current" aria-hidden="true"></canvas>
@@ -16,8 +16,8 @@
 <a href="#play" data-agent="1" aria-label="查看 WorkBuddy 的任务示例"><b>WorkBuddy</b><span>25 tok/s</span></a>
 </div>
 <h1>潮汐桌面</h1>
-<p>智能岛把每个 AI 的进度，放在抬眼就能看到的地方。</p>
-<div class="actions"><a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.1/TideDesktop-Setup-1.0.1-win-x64.exe" aria-label="下载潮汐桌面 1.0.1，Windows 11 x64 安装包"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"/></svg>下载 1.0.1</a><a class="more upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.1/TideDesktop-Setup-1.0.1-win-x64.exe" aria-label="下载 1.0.1 安装包，在原目录覆盖更新">覆盖更新 ↓</a></div>
+<p>智能岛看 AI 进度，银链挂住歌词。应用坞记住每块屏幕。</p>
+<div class="actions"><a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.3/TideDesktop-Setup-1.0.3-win-x64.exe" aria-label="下载潮汐桌面 1.0.3，Windows 11 x64 安装包"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"/></svg>下载 1.0.3</a><a class="more" href="https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.3" aria-label="国内发行镜像：源码与离线官网">国内镜像 ↗</a></div>
 <small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源 ↗</a> &nbsp; · &nbsp; <a href="#install">升级步骤与校验</a></small>
 </div>
 <div class="demo">
@@ -30,14 +30,14 @@
 <button aria-label="音乐" data-title="音乐" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12 M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></button>
 <button aria-label="电池" data-title="电池" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h17v10H2z M22 10v4M6 10v4m3-4v4m3-4v4"/></svg></button></div>
 <span>移近图标，或轻点打开预览</span></div>
-<div class="meta wrap"><span>TIDE DESKTOP &nbsp; / &nbsp; 1.0.1</span><a href="#play" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 04</span></div>
+<div class="meta wrap"><span>TIDE DESKTOP &nbsp; / &nbsp; 1.0.3</span><a href="#play" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 05</span></div>
 </section>
 <section id="play" class="wrap block"><div class="mark">01 &nbsp; / &nbsp; INTERACTION</div><h2>谁在跑，谁做完了？</h2>
 <p class="story">同时开着几个 AI，不必来回切窗口。开启本地任务读取后，智能岛按应用分出玻璃胶囊。点一下回到对应应用，右键查看运行详情。只想用智能岛？底部应用坞可以单独关闭。</p>
 <div class="split"><div class="picker" role="group" aria-label="切换交互示意">
 <button aria-pressed="true"><b>智能岛 · 任务胶囊</b><span>一个 Codex 任务就能触发分裂。同一应用并行跑两项，胶囊上显示 ×2。任务完成时，岛上浮出一行结果摘要。</span></button>
 <button aria-pressed="false"><b>自适应应用坞</b><span>应用增加时先延长胶囊，空间用完才缩图标。每块屏幕独立计算，拖动预览可以跨屏。</span></button>
-<button aria-pressed="false"><b>三个独立浮窗</b><span>开始、文件、通知与日历分别展开。点击电池直达 Windows「电源和电池」，Win + I 仍走原生入口。</span></button>
+<button aria-pressed="false"><b>四个独立入口</b><span>开始、文件、通知与日历各自展开。点电池、网络或音量，弹出同一张快速设置面板。Win + A 仍打开系统原版。</span></button>
 </div>
 <div class="stage"><section id="island-lab" aria-label="智能岛模拟器">
 <div class="states" role="group" aria-label="切换任务情景">
@@ -49,32 +49,49 @@
 <section hidden><div id="mini"></div><label>打开的应用 <output for="count">8</output></label><input aria-label="打开的应用数量" id="count" type="range" min="3" max="21" value="8"></section>
 <section hidden><div id="panes"><button aria-pressed="true">开始</button><button aria-pressed="false">文件</button><button aria-pressed="false">通知</button><button aria-pressed="false">电池</button></div><div id="pane" aria-live="polite"><b>搜索应用</b><p>在开始图标上停留 250 毫秒，或单击立即展开。</p></div></section>
 <small>交互示意 · 示例数据，不读取你的设备</small></div></div></section>
-<section id="glass" class="wrap block"><div class="mark">02 &nbsp; / &nbsp; APPEARANCE</div>
+<section class="wrap block" id="listening">
+<div class="mark">02 &nbsp; / &nbsp; NOW PLAYING</div>
+<div class="duet">
+<div><h2>歌词从岛上<br>垂下来。</h2>
+<p>播放时，屏幕顶边的黑胶合拢转动。拖一下银链上的歌词卡，松手看它摆回来。靠近歌词就能换歌、暂停或喜欢，不必切回播放器。</p>
+<p>打开播放器的桌面歌词，或关联本地 LRC。1.0.3 在播放器最小化后仍可识别独立歌词条，不必唤起主窗口。播放器不支持同步喜欢时，曲目可以留在本地收藏。</p>
+<a class="duet-link" href="#install">下载 1.0.3　↓</a></div>
+<div class="studio" data-listen="on" role="group" aria-label="黑胶与歌词互动示例">
+<button id="record" aria-pressed="true" aria-label="切换黑胶播放示意"><span></span><i></i><i></i><i></i></button>
+<div class="linkage"><span class="hang"></span>
+<button id="pendant" aria-label="拖动或按左右键摆动歌词卡"><small>01 &nbsp; / &nbsp; 潮汐</small><b>把一片海，挂在窗前</b></button></div>
+<div class="music-controls"><button id="next-line" aria-label="切换下一句示例歌词">下一句 ↗</button><button id="toggle-disc">暂停黑胶</button></div>
+<small>无声交互示意 · 试试拖动歌词卡</small>
+</div></div></section>
+<section id="glass" class="wrap block"><div class="mark">03 &nbsp; / &nbsp; APPEARANCE</div>
 <div class="gallery"><div><h2>玻璃有层次，<br>文字有对比。</h2><p>在液态玻璃和经典毛玻璃间切换。经典模式跟随系统或应用主题，局部增强字形对比，浅色开始菜单不加描边。智能岛还可以单独选字体。</p>
 <div id="tabs"><button aria-pressed="true">玻璃与兼容</button><button aria-pressed="false">顶部岛</button></div></div>
 <a id="shot" href="glass.png" aria-label="打开设置大图"><img loading="lazy" src="glass.png" alt="玻璃与兼容设置实机截图"><span>放大 ↗</span></a></div>
 <dialog><button aria-label="关闭大图">×</button><img alt="潮汐桌面设置截图"></dialog>
 </section>
-<section id="features" class="wrap block"><div class="mark">03 &nbsp; / &nbsp; TOOLKIT</div><h2>还有这些细节。</h2>
+<section id="features" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; TOOLKIT</div><h2>从开工到收工。</h2>
 <div class="grid">
-<article><h3>模型和速率从哪来？</h3><p>支持 Codex、WorkBuddy 和 Claude Code。模型和输出速率取自可用的本地记录，缺少数据时不推算。Antigravity 需另配本地通知。</p></article>
+<article><h3>拔线再接，布局回来</h3><p>启用多屏记忆，按显示器组合保存快捷方式位置和各屏坞顺序。初次遇到新组合只记录；可手动保存和还原快照。</p></article>
+<article><h3>一个入口调光调音</h3><p>从网络、音量或电池上方打开快速设置。滚轮翻页、右键去系统设置。能调哪些设备取决于硬件和系统权限。</p></article>
+<article><h3>消息排队，任务就地更新</h3><p>悬停暂停轮播，右键收起。同一任务的进度更新在原卡片里，重复闪烁会合并。Windows 通知默认关闭，开启后只显示新消息。</p></article>
+<article><h3>模型和速率从哪来？</h3><p>支持 Codex、Claude Code、DSH。WorkBuddy 国内版和国际版各有一枚胶囊。模型和输出速率取自可用的本地记录，缺少数据时不推算。Antigravity 需另配本地通知。</p></article>
 <article><h3>按屏幕管理窗口</h3><p>任务栏先伸长，再缩图标。悬停放大、滚轮浏览窗口组、拖动预览跨屏。放大倍率和预览等待时间都能调。</p></article>
 <article><h3>文件与通知</h3><p>文件浮窗最多打开七个目录标签。通知与日历可控制媒体，Win + N 保留系统入口。移出或失焦收起，拖动中暂缓。</p></article>
 <article><h3>玻璃留在背景</h3><p>托盘图标靠近时抬起。右键给单个应用加毛玻璃，排除名单优先。WPS、Office 只尝试标题区，不透明的自绘内容可能看不到效果。</p></article>
-<article><h3>看用量，也看余额</h3><p>按模型查看输入、缓存、输出和估算费用，区分重置公告与个人额度。配置自己的凭据后可查 DeepSeek、阿里云余额和本地支出记录。</p></article>
+<article><h3>看用量，也看余额</h3><p>按智能体筛选用量，查看模型、输入、缓存、输出和估算费用，区分重置公告与个人额度。配置自己的凭据后可查 DeepSeek、阿里云余额和本地支出记录。</p></article>
 <article><h3>没跑任务时，岛上有什么？</h3><p>看时间、天气和性能趋势，管理备忘，或拖入 Excel 课表。微信与 QQ 消息预览、天气和账户查询按需开启。</p></article>
 </div></section>
-<section id="install" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; UPDATE &nbsp; 1.0.1</div><h2>升级，不用从头设置。</h2>
-<p class="release-info">Windows 11 x64 · 161.4 MiB · 未签名 EXE · 新装与覆盖更新共用一个安装包</p>
-<div class="actions mirrors"><a class="cta upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.1/TideDesktop-Setup-1.0.1-win-x64.exe">下载 1.0.1 覆盖安装 ↓</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.0.1">查看更新内容 ↗</a></div>
+<section id="install" class="wrap block"><div class="mark">05 &nbsp; / &nbsp; UPDATE &nbsp; 1.0.3</div><h2>升级，不用从头设置。</h2>
+<p class="release-info">Windows 11 x64 · 163.7 MiB · 未签名 EXE · 新装与覆盖更新共用一个安装包</p>
+<div class="actions mirrors"><a class="cta upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.3/TideDesktop-Setup-1.0.3-win-x64.exe">下载 1.0.3 ↓</a><a class="more" href="https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.3">国内镜像 ↗</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.0.3">查看更新内容 ↗</a></div>
 <ol class="upgrade-steps">
 <li><b>退出旧版</b><p>从托盘退出潮汐桌面，无需卸载。首次安装直接运行下载的 EXE。</p></li>
 <li><b>保留安装目录</b><p>打开下载的安装包，沿用原路径，确认自启及快捷方式选项。已有设置会保留。</p></li>
-<li><b>确认版本</b><p>打开「设置中心 → 关于」，查看版本号 1.0.1。以后点智能岛的新版提醒就能更新。</p></li>
+<li><b>确认版本</b><p>打开「设置中心 → 关于」，查看版本号 1.0.3。以后点智能岛的新版提醒就能更新。</p></li>
 </ol>
-<p><strong>1.0.1 新增</strong>　智能岛显示新版摘要，支持忽略单个版本。启动时只检查，点击「下载并安装」才会下载。顶边黑胶跟随胶囊移动，播放时旋转，暂停后碎裂。</p>
-<p class="release-links"><a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.1/SHA256SUMS.txt">校验文件 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.1/TideDesktop-1.0.1-source.zip">1.0.1 源码 ↓</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases">历史版本 ↗</a></p>
-<details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-1.0.1-win-x64.exe</code>。SHA-256 应为：</p><button id="copy">复制 SHA-256</button><code id="hash">902409F1AD5F39D9E901D11D57DB1A37B63B5084DAA831D3E548E46CBB5C61AC</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
+<p><strong>从 1.0.1 或 1.0.2 更新</strong>　可以直接在「设置中心 → 关于」检查版本，或点击岛上的更新摘要。启动时只检查，点击「下载并安装」才会下载。1.0.0 用户请手动覆盖安装。</p>
+<p class="release-links"><a href="https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.3">国内镜像与离线官网 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.3/SHA256SUMS.txt">校验文件 ↗</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.3/TideDesktop-1.0.3-source.zip">1.0.3 源码 ↓</a>　<a href="https://github.com/oppenheimerscott22-cyber/TideDock/releases">历史版本 ↗</a></p>
+<details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-1.0.3-win-x64.exe</code>。SHA-256 应为：</p><button id="copy">复制 SHA-256</button><code id="hash">BA5B70C7FA5859915CB565F92516F4913DAAA354106740248A862938D3CA4349</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
 <details><summary>如何恢复 Windows 任务栏？</summary><p>按 Ctrl + Alt + F10 暂停底部接管，或从开始菜单选择「退出潮汐桌面并恢复任务栏」。升级及卸载前请先退出。双击桌面空白处切换图标显隐需先在设置开启。</p></details>
 <details><summary>换一台电脑，哪些功能需要额外条件？</summary><p>本地 OCR 需要语言支持，消息和媒体控制取决于相应客户端。部分额度需要 CLI 或本地记录。温度、磁盘寿命取决于硬件及驱动。高对比度、系统动画和透明度设置可能影响外观。</p></details></section>
 <section class="wrap block" id="privacy"><h2>隐私与数据</h2><p>本网站不设置分析脚本。软件将设置、课表和账本保存在本机。启用智能体联动后读取本地会话状态，可能显示任务摘要。消息预览使用通知和窗口画面，默认在本机识别。云端截图识别另行授权后会将微信、QQ 窗口截图发送给 DeepSeek，可能包含聊天内容并产生费用。</p><p style="margin-top:16px">天气自动定位可用公网 IP 估计地区；天气、重置公告及云余额查询会联系相应外部服务。安装版默认启动后查询 GitHub 正式版，可在「关于」关闭。检查不发送本机设置、任务或消息。主动打开功能页也可能发起查询。可在设置中关闭服务，退出后自行管理本地配置。公开反馈请勿附带密钥、聊天或日志原文。</p></section>

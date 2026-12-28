@@ -70,8 +70,8 @@ const dock=all('#dock button'),bal=$('#balloon'),tips=[
  '同一应用的多个窗口，悬停预览，滚轮切换。',
  '拖动窗口预览，把工作区移到另一块屏幕。',
  '翻月查看日期，Win + N 打开系统通知。',
- '在通知面板控制支持的播放器。',
- '直达 Windows「电源和电池」，使用原生控件。'
+ '顶边黑胶控制播放，拖动银链歌词卡可以回摆。',
+ '调节亮度、音量和无线开关，滚轮可翻页。'
 ];
 let selected=-1,delay;
 function show(i,detail){
@@ -154,7 +154,7 @@ function fit(){
 }
 count.oninput=fit;fit();
 toggle('#panes',i=>{
- $('#pane b').textContent=['搜索应用','项目 / 文档 / 下载','通知与日历','电源和电池 ↗'][i];
+ $('#pane b').textContent=['搜索应用','项目 / 文档 / 下载','通知与日历','潮汐快速设置'][i];
  $('#pane p').textContent=[tips[0],tips[1],tips[4],tips[6]][i];animate($('#pane'))
 });
 const shot=$('#shot'),dialog=$('dialog');
@@ -174,3 +174,38 @@ const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){anim
 all('.block h2,article,.picker,.stage,#shot,details').forEach(el=>seen.observe(el));
 addEventListener('scroll',()=>{$('#progress').style.transform='scaleX('+scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)+')'},{passive:true});
 resize();play()
+
+const studio=$('.studio'),vinyl=$('#record'),chain=$('.linkage'),lyric=$('#pendant'),spin=$('#toggle-disc');
+let lineIndex=0,activeDrag=null,startX=0,swingAngle=0,pendulum=null;
+function playDemo(){
+ const on=studio.dataset.listen!=='on';
+ studio.dataset.listen=on?'on':'off';
+ vinyl.setAttribute('aria-pressed',String(on));spin.textContent=on?'暂停黑胶':'合拢黑胶';
+}
+vinyl.onclick=spin.onclick=playDemo;
+$('#next-line').onclick=()=>{
+ const example=['把一片海，挂在窗前','等晚风拨动银色的弦','再把星光送回海面'];
+ lineIndex=(lineIndex+1)%example.length;
+ $('#pendant small').textContent='0'+(lineIndex+1)+'   /   潮汐';
+ $('#pendant b').textContent=example[lineIndex];animate($('#pendant b'));
+};
+function settle(angle){
+ pendulum?.cancel();chain.style.setProperty('--swing','0deg');
+ if(!paused&&chain.animate){
+ const keys=[1,-.38,.14,-.046,0].map(x=>({transform:'rotate('+(x*angle)+'deg)'}));
+ pendulum=chain.animate(keys,{duration:930,easing:'ease-out'});
+ }
+}
+lyric.onpointerdown=e=>{
+ if(activeDrag!==null||e.button!==0)return;
+ pendulum?.cancel();activeDrag=e.pointerId;startX=e.clientX;swingAngle=0;lyric.setPointerCapture(activeDrag);
+};
+lyric.onpointermove=e=>{
+ if(activeDrag!==e.pointerId)return;
+ const cap=Math.min(24,Math.max(5,(studio.clientWidth-lyric.offsetWidth)/5));
+ swingAngle=Math.max(-cap,Math.min(cap,(startX-e.clientX)/2.6));chain.style.setProperty('--swing',swingAngle+'deg');
+};
+lyric.onlostpointercapture=e=>{if(activeDrag===e.pointerId){activeDrag=null;settle(swingAngle||9)}};
+lyric.onkeydown=e=>{
+ if(['ArrowRight','ArrowLeft','Enter',' '].includes(e.key)){e.preventDefault();settle(e.key==='ArrowRight'?-13:13)}
+};
