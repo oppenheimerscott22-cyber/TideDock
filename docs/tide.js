@@ -209,3 +209,16 @@ lyric.onlostpointercapture=e=>{if(activeDrag===e.pointerId){activeDrag=null;sett
 lyric.onkeydown=e=>{
  if(['ArrowRight','ArrowLeft','Enter',' '].includes(e.key)){e.preventDefault();settle(e.key==='ArrowRight'?-13:13)}
 };
+// All copy is illustrative; no notification permission is requested in this demo.
+const relayLabels={
+ system:'软件默认不读取 Windows 通知。示例邮件按原来的系统设置，在右下角提醒。',
+ both:'只开启「Windows 通知气泡」时，智能岛显示新邮件，Windows 也按原设置弹出横幅。',
+ island:'已接管的普通通知只在顶部弹出，声音设置不变，按 Win + N 仍可回看。'
+};
+const routes=all('#relay button[data-route]');
+routes.forEach(button=>button.addEventListener('click',()=>{
+ const mode=button.dataset.route;
+ $('#relay').dataset.mode=mode;
+ routes.forEach(other=>other.setAttribute('aria-pressed',String(other===button)));
+ $('#relay-state').textContent=relayLabels[mode];
+}));
