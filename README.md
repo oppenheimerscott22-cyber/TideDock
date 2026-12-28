@@ -1,8 +1,20 @@
-# 潮汐桌面 · Tide Desktop 1.0.4
+# 潮汐桌面 · Tide Desktop 1.0.5
 
-[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.4) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载（1.0.4）](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.4) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
 
-[提交问题工单](https://github.com/oppenheimerscott22-cyber/TideDock/issues/new?template=problem.yml) · [查询我的工单](https://github.com/oppenheimerscott22-cyber/TideDock/issues?q=is%3Aissue%20author%3A%40me) · [已有问题](https://github.com/oppenheimerscott22-cyber/TideDock/issues)。工单公开可见，请先遮挡个人信息，不要上传完整日志或密钥。
+## 潮汐桌面 1.0.5 · 应用内问题工单
+
+打开 **潮汐桌面设置 → 问题工单**。填写问题，确认发送后即可提交。回到「我的工单」点刷新，查看最近 50 条记录和维护者的最新回复。不用注册 GitHub，也不用打开浏览器。
+
+- 仅在提交时发送你填写的内容、问题分类、软件版本和匿名凭据，不自动上传日志或截图。查询时使用同一凭据。请勿填写密码、密钥或聊天记录。
+- 数据由腾讯云 CloudBase 上海环境托管。凭据由 Windows 当前用户加密保存，换电脑、切换 Windows 用户或删除凭据后，原工单将不可见。
+- 旧版 GitHub Issues 仍公开保留，和新工单分别管理。云端使用限额免费服务，额度用尽或到期时可能暂停。
+
+下载 Windows 11 x64 安装包 **TideDesktop-Setup-1.0.5-win-x64.exe**，可对照同名 .sha256 文件核验。
+
+### 公开反馈（可选）
+
+[提交 GitHub Issue](https://github.com/oppenheimerscott22-cyber/TideDock/issues/new?template=problem.yml) · [查询我的公开 Issue](https://github.com/oppenheimerscott22-cyber/TideDock/issues?q=is%3Aissue%20author%3A%40me) · [已有问题](https://github.com/oppenheimerscott22-cyber/TideDock/issues)。GitHub Issue 公开可见，请先遮挡个人信息，不要上传完整日志或密钥。
 
 > **1.0.4**　开启「仅在智能岛弹出」，让已适配的通知在顶部出现一次，仍可用 Win + N 查看。新增 TRAE CN、扣子和豆包工作任务胶囊。优化托盘跟手动效与小字号显示，保留最小化时识别独立歌词条的能力。
 

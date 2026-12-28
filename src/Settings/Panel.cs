@@ -124,6 +124,7 @@ sealed partial class Panel : Window {
         string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
         nav.FooterMenuItems.Add(new NavigationViewItem{Icon=Glyph("\uE946"),Content="关于",Tag=titles.Length});
+        nav.FooterMenuItems.Add(new NavigationViewItem{Icon=Glyph("\uE939"),Content="问题工单",Tag=titles.Length+1});
         var foot=new StackPanel{Spacing=12,Margin=new Thickness(16,12,16,19)};
         pause.Click+=(_,_)=>Send("pause");foot.Children.Add(status);foot.Children.Add(pause);nav.PaneFooter=foot;
         var body=new Grid{Padding=new Thickness(29,22,16,16),RowSpacing=12};
@@ -436,6 +437,7 @@ sealed partial class Panel : Window {
         rows=null;manager=null;
         islandInfo=null;toastInfo=null;lyricInfo=null;fontPicker=null;islandButtons.Clear();
         page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
+        if(i==titles.Length+1){TicketPage();Sync();scroll.ChangeView(null,0,null,true);return;}
         if(i==titles.Length){
             heading.Text="关于潮汐桌面";
             sub.Text="Tide Desktop   ·   Windows 11 x64   ·   WinUI 3";
@@ -445,7 +447,9 @@ sealed partial class Panel : Window {
             if(update.ValueKind==JsonValueKind.Object)Updates();
             else Card("\uE896","应用更新","此版本的更新由 Microsoft Store 管理。",Link("更新说明",repo+"/releases/latest"));
             Card("\uE943","开源项目","MIT 许可证  ·  © 2026 TideDock contributors",Link("查看源码",repo));
-            Card("\uE939","反馈问题","提交问题时请附上复现步骤，并遮挡截图中的个人信息。",Link("问题反馈",repo+"/issues"));
+            var tickets=new Button{Content="填写工单"};
+            tickets.Click+=(_,_)=>nav.SelectedItem=nav.FooterMenuItems[1];
+            Card("\uE939","反馈问题","填写问题描述、复现步骤，或跟进已提交的工单。",tickets);
             Sync();scroll.ChangeView(null,0,null,true);
             return;
         }
