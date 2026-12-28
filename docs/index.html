@@ -18,7 +18,7 @@
 <h1>潮汐桌面</h1>
 <p>智能岛分开显示 AI 任务，合并重复提醒。应用坞记住每块屏幕。</p>
 <div class="actions"><a class="cta" href="https://cnb.cool/oppen-lab/TideDock/-/releases/download/v1.0.4/TideDesktop-Setup-1.0.4-win-x64.exe" aria-label="国内下载潮汐桌面 1.0.4，Windows 11 x64 安装包"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"/></svg>国内下载 1.0.4</a><a class="more upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.0.4/TideDesktop-Setup-1.0.4-win-x64.exe" aria-label="下载 1.0.4 安装包，在原目录覆盖更新">GitHub 下载 ↓</a></div>
-<small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源 ↗</a> &nbsp; · &nbsp; <a href="#relay">体验通知分流</a> &nbsp; · &nbsp; <a href="#install">升级与校验</a></small>
+<small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源 ↗</a> &nbsp; · &nbsp; <a href="#relay">体验通知分流</a> &nbsp; · &nbsp; <a href="#install">升级与校验</a> &nbsp; · &nbsp; <a href="#support">问题工单</a></small>
 </div>
 <div class="demo">
 <div id="balloon" hidden role="status"></div>
@@ -113,5 +113,12 @@
 <details><summary>如何确认下载完整？</summary><p>在下载目录打开 PowerShell，执行 <code>Get-FileHash .\TideDesktop-Setup-1.0.4-win-x64.exe</code>。SHA-256 应为：</p><button id="copy">复制 SHA-256</button><code id="hash">B75BA73635C09D834CB3E0C9A367E5CCB45F4C02B7867722C44DBABB5EE1DAD2</code><p>校验值用于核对文件，不等于数字签名或商店认证。</p></details>
 <details><summary>如何恢复 Windows 任务栏？</summary><p>按 Ctrl + Alt + F10 暂停底部接管，或从开始菜单选择「退出潮汐桌面并恢复任务栏」。升级及卸载前请先退出。双击桌面空白处切换图标显隐需先在设置开启。</p></details>
 <details><summary>换一台电脑，哪些功能需要额外条件？</summary><p>本地 OCR 需要语言支持，消息和媒体控制取决于相应客户端。部分额度需要 CLI 或本地记录。温度、磁盘寿命取决于硬件及驱动。高对比度、系统动画和透明度设置可能影响外观。</p></details></section>
+<section class="wrap block" id="support" aria-labelledby="support-title">
+<div class="mark">SUPPORT &nbsp; / &nbsp; 问题工单</div>
+<h2 id="support-title">哪里出了问题？</h2>
+<p class="story">在 GitHub 登录后，选择出问题的功能，写下版本和现象。提交后会得到工单编号，在同一页就能补充信息、查看回复和修复进度。</p>
+<p class="story"><strong>工单公开可见。</strong> 截图请先打码，别贴账号、聊天记录、密钥或完整日志。</p>
+<div class="actions mirrors"><a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/issues/new?template=problem.yml">提交问题工单 ↗</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock/issues?q=is%3Aissue%20author%3A%40me">我的工单 ↗</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock/issues">查看已有问题 ↗</a></div>
+</section>
 <section class="wrap block" id="privacy"><h2>隐私与数据</h2><p>本网站不设置分析脚本。软件将设置、课表和账本保存在本机。启用智能体联动后读取本地会话状态，可能显示任务摘要。通知分流可按来源暂时关闭系统横幅，正常退出时恢复。接管记录不含通知正文。消息预览使用通知和窗口画面，默认在本机识别。云端截图识别另行授权后会将微信、QQ 窗口截图发送给 DeepSeek，可能包含聊天内容并产生费用。</p><p style="margin-top:16px">天气自动定位可用公网 IP 估计地区；天气、重置公告及云余额查询会联系相应外部服务。安装版默认启动后查询 GitHub 正式版，可在「关于」关闭。检查不发送本机设置、任务或消息。主动打开功能页也可能发起查询。可在设置中关闭服务，退出后自行管理本地配置。公开反馈请勿附带密钥、聊天或日志原文。</p></section>
-</main><footer class="wrap"><span>潮汐桌面 · MIT</span><a href="https://github.com/oppenheimerscott22-cyber/TideDock">开源仓库</a><a href="https://github.com/oppenheimerscott22-cyber/TideDock/issues">反馈问题</a><a href="#privacy">隐私说明</a><a href="#top">回到顶部 ↑</a></footer></body></html>
+</main><footer class="wrap"><span>潮汐桌面 · MIT</span><a href="https://github.com/oppenheimerscott22-cyber/TideDock">开源仓库</a><a href="#support">问题工单</a><a href="#privacy">隐私说明</a><a href="#top">回到顶部 ↑</a></footer></body></html>

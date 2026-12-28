@@ -1,0 +1,68 @@
+name: 潮汐桌面问题工单
+description: 反馈安装、智能岛、应用坞、音乐、通知等功能异常
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这是公开工单。** 请勿粘贴密钥、聊天记录、账号、完整日志或个人文件路径。截图请先打码。
+        每个问题单独提交。提交后可凭工单编号查看回复、补充信息和跟进修复。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出问题的功能
+      options:
+        - 安装、启动或更新
+        - 智能岛与 AI 任务
+        - 通知与消息预览
+        - 黑胶、播放器与歌词
+        - 应用坞、任务栏与托盘
+        - 多屏与桌面布局
+        - 玻璃效果、面板与文字显示
+        - 性能、卡顿或崩溃
+        - 官网与下载
+        - 其他或不确定
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本
+      description: 在设置中心 → 关于查看。未安装或打不开时，可填安装包版本或“不确定”。
+      placeholder: 例如 1.0.4
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 系统与使用环境
+      placeholder: 例如 Windows 11 24H2，双屏，缩放 150% 和 100%
+  - type: textarea
+    id: problem
+    attributes:
+      label: 出现了什么问题？
+      description: 请写出实际情况和你期望的结果。
+      placeholder: 例如，切换浏览器标签时，系统任务栏突然出现，几秒后才恢复。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 如何复现？
+      description: 写出操作步骤和出现频率。偶发问题可以写最近一次发生前的操作。
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        出现频率：
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充信息或已打码的截图
+      description: 可附相关错误码或简短报错，别上传完整配置和原始日志。
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 公开提交确认
+      options:
+        - label: 我已检查文字和附件，确认没有隐私信息或密钥。
+          required: true

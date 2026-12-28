@@ -2,6 +2,8 @@
 
 [项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.4) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
 
+[提交问题工单](https://github.com/oppenheimerscott22-cyber/TideDock/issues/new?template=problem.yml) · [查询我的工单](https://github.com/oppenheimerscott22-cyber/TideDock/issues?q=is%3Aissue%20author%3A%40me) · [已有问题](https://github.com/oppenheimerscott22-cyber/TideDock/issues)。工单公开可见，请先遮挡个人信息，不要上传完整日志或密钥。
+
 > **1.0.4**　开启「仅在智能岛弹出」，让已适配的通知在顶部出现一次，仍可用 Win + N 查看。新增 TRAE CN、扣子和豆包工作任务胶囊。优化托盘跟手动效与小字号显示，保留最小化时识别独立歌词条的能力。
 
 **智能岛把每个 AI 的任务放进独立的玻璃胶囊。** Codex 在改代码，WorkBuddy 在整理文档？不必来回切窗口，看一眼顶部就知道谁还在运行。点击胶囊回到对应应用，右键查看进行中的任务详情。底部应用坞按屏幕管理窗口，两部分可独立开关。
