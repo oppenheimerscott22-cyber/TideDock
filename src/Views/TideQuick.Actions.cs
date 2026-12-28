@@ -31,6 +31,7 @@ internal sealed partial class TideQuick {
         sampling=true;nextRefresh=now+560;
         try{
             var power=DockSystemZone.QuickPower();
+            linkStatus.Text=DockSystemZone.WiredStatus;
             battery.Text=power.Level>=0?power.Level+"%":"电源";
             int step=power.Level/10;
             batterySymbol.Text=power.Level<0?"\uE945":char.ConvertFromUtf32(

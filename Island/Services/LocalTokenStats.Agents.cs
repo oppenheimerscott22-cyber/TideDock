@@ -18,7 +18,18 @@ internal static partial class LocalTokenStats
     // Never persist project paths, raw request IDs, prompts or tool arguments.
     static ulong Fingerprint(string id)=>BitConverter.ToUInt64(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
     static string KeyFor(string id)=>Fingerprint(id).ToString("x16");
-    static IEnumerable<Meter> Meters(string home){
+    static IEnumerable<Meter> Meters(string home,string folder){
+        foreach(var client in ByteClients.All){
+            var exports=Path.Combine(folder,client.App);
+            foreach(var f in Files(exports,"*.jsonl").Where(f=>f.DirectoryName==exports)){
+                var session=KeyFor(f.Name);
+                yield return new(client.App,f,session,client.App+"/"+session);
+            }
+        }
+        foreach(var f in Files(ByteClients.Trajectories(home),"trajectory.jsonl").Where(f=>ByteClients.IsTrajectory(f.FullName))){
+            var session=KeyFor(f.Directory!.Parent!.Parent!.Parent!.Name);
+            yield return new(ByteClients.Doubao,f,session,ByteClients.Doubao+"/local/"+session+"/"+KeyFor(f.Directory.Parent.Name));
+        }
         // Product roots, not UI language: WorkBuddy AI can also run in zh-CN.
         foreach(var (edition,root) in new[]{(BuddyCN,".workbuddy"),(BuddyAI,".workbuddy-ai")}){
             foreach(var f in Files(Path.Combine(home,root,"projects"),"*.jsonl")){
@@ -52,11 +63,11 @@ internal static partial class LocalTokenStats
         }
     }
 
-    static void ScanAgents(string home,Dictionary<string,State> old,Dictionary<string,State> next,
+    static void ScanAgents(string home,string folder,Dictionary<string,State> old,Dictionary<string,State> next,
         Action<string>? status,ref bool changed,ref int failed){
         // Collapse backup copies only within one client. Edition-specific keys
         // also invalidate earlier, combined WorkBuddy cache entries on upgrade.
-        var meters=Meters(home).Where(m=>m.File.Exists).GroupBy(m=>m.Key).Select(g=>g.OrderByDescending(m=>m.File.Length)
+        var meters=Meters(home,folder).Where(m=>m.File.Exists).GroupBy(m=>m.Key).Select(g=>g.OrderByDescending(m=>m.File.Length)
             .ThenByDescending(m=>m.File.LastWriteTimeUtc).First()).ToArray();
         string last="";
         foreach(var meter in meters){
@@ -154,7 +165,18 @@ internal static partial class LocalTokenStats
                 if(input+read+output<=0 || (id!="" && !seen.Add(Fingerprint(id))))return;
                 s.Items.Add(new(m.Agent,m.Session,Model(model),hour,input,read,output));
             }
-            if(IsBuddy(m.Agent)){
+            if(ByteClients.IsClient(m.Agent)){
+                // Never infer usage from file size, tool output, a context limit or quota.
+                if(j.Str("role") is not ("" or "assistant") || j.Str("status") is "start" or "running")return;
+                var u=j.At("usage");
+                string id=First(j.Str("id"),j.Str("request_id"),j.Str("message_id"));
+                if(id=="" || u.ValueKind!=JsonValueKind.Object)return;
+                long input=Math.Max(u.Num("input_tokens"),Math.Max(u.Num("prompt_tokens"),u.Num("inputTokens")));
+                long output=Math.Max(u.Num("output_tokens"),Math.Max(u.Num("completion_tokens"),u.Num("outputTokens")));
+                long cached=Math.Min(input,Math.Max(u.Num("cached_input_tokens"),Math.Max(CachePart(u.At("prompt_tokens_details")),CachePart(u.At("input_tokens_details")))));
+                if(input>1_000_000_000 || output>1_000_000_000)return;
+                Add(id,ByteClients.Model(j),input-cached,cached,output);
+            }else if(IsBuddy(m.Agent)){
                 var p=j.At("providerData");var u=p.At("usage");var raw=p.At("rawUsage");
                 if(u.ValueKind!=JsonValueKind.Object && raw.ValueKind!=JsonValueKind.Object)return;
                 // Normalized usage and rawUsage describe the SAME call. Input already

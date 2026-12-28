@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using TideDock.Native;
 using static TideDock.Native.Win32;
 
 namespace TideDock.Views;
@@ -38,7 +39,6 @@ internal sealed class DockPreview : IDisposable
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern bool IsZoomed(nint hwnd);
-    [DllImport("user32.dll")] static extern bool ShowWindowAsync(nint hwnd,uint command);
     [DllImport("user32.dll")] static extern bool SetWindowPlacement(nint hwnd,ref WINDOWPLACEMENT placement);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("gdi32.dll")] static extern int CombineRgn(nint dst,nint a,nint b,int mode);
@@ -60,7 +60,8 @@ internal sealed class DockPreview : IDisposable
     Target[] _windows=[];
     Strip _strip;
     int _first,_current,_wheel,_pressedIndex;
-    long _start;
+    double _start;
+    int _riseOffset;
     bool _glass,_animating,_disposed,_pressed,_drag;
     readonly List<GlassPane> _panes=new();
     POINT _press,_last;
@@ -132,12 +133,12 @@ internal sealed class DockPreview : IDisposable
         }
         IsOpen=true;
         _animating=SystemParameters.ClientAreaAnimation;
-        _start=Environment.TickCount64;
-        Place(_strip.X,_strip.Y+(_animating?_strip.Px(9):0));
+        _riseOffset=_animating?_strip.Px(9):0;
+        Place(_strip.X,_strip.Y+_riseOffset);
         ClipCards();
         BindPage();
         ShowWindow(Handle,SW_SHOWNOACTIVATE);
-        if(_animating)CompositionTarget.Rendering+=Rise;
+        if(_animating){_start=DockMotionClock.Milliseconds;CompositionTarget.Rendering+=Rise;}
     }
 
     void Place(int x,int y) {
@@ -151,8 +152,9 @@ internal sealed class DockPreview : IDisposable
     }
     void Rise(object? sender,EventArgs args) {
         if(!IsOpen || !_animating || _disposed)return;
-        double t=Math.Clamp((Environment.TickCount64-_start)/165d,0,1);
-        Place(_strip.X,_strip.Y+_strip.Px(9*Math.Pow(1-t,3)));
+        double t=Math.Clamp((DockMotionClock.Milliseconds-_start)/165d,0,1);
+        int offset=_strip.Px(9*Math.Pow(1-t,3));
+        if(offset!=_riseOffset){_riseOffset=offset;Place(_strip.X,_strip.Y+offset);}
         if(t>=1)EndRise();
     }
     void EndRise(){
@@ -396,8 +398,8 @@ internal sealed class DockPreview : IDisposable
                 _dropped=Environment.TickCount64;
                 _settle.Start();
             }
-        }else if(IsIconic(hwnd))ShowWindowAsync(hwnd,SW_RESTORE);
-        SetForegroundWindow(hwnd);
+            SetForegroundWindow(hwnd);
+        }else TaskWindow.Switch(hwnd,false);
     }
     public void Hide(){
         _gesture.Stop();EndRise();

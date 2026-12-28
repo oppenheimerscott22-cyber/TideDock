@@ -88,7 +88,7 @@ internal sealed partial class TideQuick {
     static readonly Brush Blue=Fill(0xFF4CC2FF),Back=Fill(0x1AFFFFFF),Edge=Fill(0x38FFFFFF),
         Dark=Fill(0xFF071624),AccentEdge=Fill(0x37FFFFFF),Line=Fill(0x33FFFFFF);
     readonly SolidColorBrush[] tone=Enumerable.Range(0,21).Select(_=>new SolidColorBrush(Colors.White)).ToArray();
-    readonly TextBlock volumeIcon,battery,batterySymbol;
+    readonly TextBlock volumeIcon,battery,batterySymbol,linkStatus;
     readonly Slider light,volume;
     readonly Border toast;
     readonly TextBlock message;
@@ -117,6 +117,10 @@ internal sealed partial class TideQuick {
         battery.Margin=new Thickness(5,0,0,0);
         power.Children.Add(batterySymbol);power.Children.Add(battery);
         Put(home,Button(power,"电源和电池",()=>Settings("powersleep"),tone[18]),10,342,90,40);
+        // Keep Wi-Fi a real radio switch; report Ethernet separately.
+        linkStatus=Text(DockSystemZone.WiredStatus,13);
+        linkStatus.Foreground=tone[19];
+        Put(home,new Border{Child=linkStatus,IsHitTestVisible=false},102,342,156,40);
         Put(home,Button(Icon("\uE713",17),"打开 Windows 设置",()=>App.Present(3),tone[20]),306,342,40,40);
         message=Text("",13);message.Foreground=Brushes.White;message.MaxWidth=296;
         toast=new Border{Background=Fill(0xF21B1C20),CornerRadius=new(7),Padding=new(12,6,12,6),

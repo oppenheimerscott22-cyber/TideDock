@@ -244,6 +244,7 @@ sealed partial class Panel : Window {
                 bool locked=(blocked&SurfaceKey(key))!=0 ||
                     (key=="桌面歌词" && !states.GetValueOrDefault("音乐与视频联动")) ||
                     (key=="顶边黑胶唱片"&&!states.GetValueOrDefault("音乐与视频联动")) ||
+                    (key=="仅在智能岛弹出"&&!states.GetValueOrDefault("Windows 通知气泡")) ||
                     (key=="云端截图识别"&&!states.GetValueOrDefault("微信与 QQ 消息预览"));
                 t.IsOn=!locked && states.GetValueOrDefault(key);
                 t.IsEnabled=!locked;
@@ -308,6 +309,24 @@ sealed partial class Panel : Window {
             info.Margin=new Thickness(36,0,0,1);info.Foreground=Resource("AccentTextFillColorPrimaryBrush");
             origins[name]=info;
             Card(icon,title??name,desc,t,info);
+        }else if(name=="仅在智能岛弹出"){
+            var area=new StackPanel{Spacing=8,Margin=new Thickness(36,1,0,0)};
+            var show=new Button{Content="查看接管列表",HorizontalAlignment=HorizontalAlignment.Left};
+            var apps=Text("",13);
+            apps.Visibility=Visibility.Collapsed;
+            void Collapse(){apps.Visibility=Visibility.Collapsed;apps.Text="";show.Content="查看接管列表";}
+            t.Toggled+=(_,_)=>{if(!t.IsOn)Collapse();};
+            show.Click+=(_,_)=>{
+                if(apps.Visibility==Visibility.Visible){Collapse();return;}
+                try{
+                    string result=TideNotices.BannerLease.Summary(Microsoft.Win32.Registry.CurrentUser);
+                    apps.Text=result.Length==0?"当前没有接管的横幅。请检查开关、通知授权和智能岛状态。":
+                        "已接管的 Windows 通知来源（"+DateTime.Now.ToString("HH:mm:ss")+"）\n"+result;
+                }catch{apps.Text="暂时无法读取接管状态。";}
+                apps.Visibility=Visibility.Visible;show.Content="收起接管列表";
+            };
+            area.Children.Add(show);area.Children.Add(apps);
+            Card(icon,name,desc,t,area);
         }else if(name=="音乐与视频联动"){
             var library=new StackPanel{Spacing=5,Margin=new Thickness(36,1,0,0)};
             var show=new Button{Content="本地喜欢",MinWidth=103,HorizontalAlignment=HorizontalAlignment.Left};
@@ -498,7 +517,8 @@ sealed partial class Panel : Window {
             Option("\uE8D6","音乐与视频联动","悬停音乐胶囊或歌词，展开切歌、播放和喜欢。播放器未提供喜欢时，仅保存在本机。中键点击主岛可再次呼出。");
             Option("\uE8D2","桌面歌词","接管网易云或 QQ 音乐的桌面歌词，仅在本机识别。关掉此处开关即恢复原歌词。");
             Option("\uE93C","顶边黑胶唱片","沿顶边露出下半圆。播放时合拢旋转，暂停时碎裂，结束会话后消散。单击播放或暂停，右键展开歌词控制。");
-            Option("\uE715","Windows 通知气泡","显示系统通知的应用名与正文，仅在本机临时展示。点击查看通知中心，不影响原横幅。");
+            Option("\uE715","Windows 通知气泡","本机临时显示新通知，点击可打开通知中心。默认保留右下角横幅。");
+            Option("\uE7E7","仅在智能岛弹出","临时关闭 ChatGPT、聊天、办公、浏览器等已适配应用的系统横幅，保留通知中心和声音。退出或断连时恢复。系统重要提醒和软件自绘弹窗除外。");
             Option("\uE7F4","应用闪烁提醒","任务栏闪烁时显示应用名。点击返回对应窗口，重复闪烁自动合并。");
             Option("\uE896","任务进度气泡","提醒坞检测到的复制、下载进度及 Codex 任务完成。不会把进度消失视为完成。");
             Option("\uE945","本地智能体状态读取","读取本机会话日志，在岛上分裂显示模型、速率和完成摘要，并点亮坞中图标。");

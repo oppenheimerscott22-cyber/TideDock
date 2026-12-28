@@ -20,6 +20,7 @@
   <ItemGroup>
     <Compile Include="..\Island\Services\LyricLease.cs" Link="Services\LyricLease.cs" />
     <Compile Include="..\Island\Services\HeartWindow.cs" Link="Services\HeartWindow.cs" />
+    <Compile Include="..\Island\Services\BannerLease.cs" Link="Services\BannerLease.cs" />
     <ProjectReference Include="..\Panels\TideDock.Panels.csproj" />
     <None Update="TideDock.ico;TideDock.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="Views\DockOrbit.cs;Views\DockEdge.cs;Views\DockStrip.cs" />

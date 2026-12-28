@@ -311,7 +311,8 @@ public partial class IslandWindow
                 int row=Array.FindLastIndex(rows,x=>string.Equals(x.Model,selected.Key,StringComparison.OrdinalIgnoreCase));
                 thread=row>=0 && row<_working.Length?_working[row]:_working.LastOrDefault();
             }
-            items.Add(new Caption(app,tag,selected.Key==""?"等待模型信息":selected.Key,rate,"↗",thread));
+            var unknown=ByteClients.IsClient(app)?"工作中 · 未提供模型":"等待模型信息";
+            items.Add(new Caption(app,tag,selected.Key==""?unknown:selected.Key,rate,"↗",thread));
         }
         if(_shown!=null)items.Add(new Caption("Codex","CODEX   /   已完成",_shown.Summary,"","↗",_shown.Thread));
         if(_song is {} music)items.Add(new Caption("媒体",music.Playing?music.Artist:"已暂停",music.Title,"","",Guid.Empty,music));

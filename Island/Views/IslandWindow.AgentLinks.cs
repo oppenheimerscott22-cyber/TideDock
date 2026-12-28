@@ -42,6 +42,7 @@ public partial class IslandWindow
     static (string[] Processes,string AppId) AgentRoute(string app)=>app switch {
         LocalTokenStats.BuddyCN=>(["WorkBuddy-app","WorkBuddy"],"WorkBuddy.WorkBuddy"),
         LocalTokenStats.BuddyAI=>(["WorkBuddyAI-app","WorkBuddyAI"],"WorkBuddy.WorkBuddyAI"),
+        _ when ByteClients.All.FirstOrDefault(c=>c.App==app) is {Process:not null} client=>([client.Process],client.AppId),
         "Antigravity"=>(["Antigravity"],"electron.app.Antigravity"),
         "Claude Code"=>(["Claude","ClaudeCode","claude-code"],""),
         _=>([],"")

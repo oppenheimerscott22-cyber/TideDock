@@ -35,8 +35,6 @@ public partial class IslandWindow : Window
 
 	private bool _fsHidden;
 
-	private bool _lowRefresh;
-
 	private bool _guardStarted;
 
 	private bool _displaySettingsHooked;
@@ -49,7 +47,7 @@ public partial class IslandWindow : Window
 
 	private DispatcherTimer? _perfTimer;
 
-	private DispatcherTimer? _blurTimer;
+	private GlassCadence? _blurTimer;
 
 	private Bitmap? _bg;
 
@@ -342,18 +340,7 @@ public partial class IslandWindow : Window
 		}
 		// This HWND ends exactly at the glass edge. An outer shadow would
 		// be cut to a grey rectangle. Keep TextRow's contrast effect inside.
-		UpdateBlurAsync();
-		_blurTimer = new DispatcherTimer
-		{
-			Interval = TimeSpan.FromMilliseconds(100L)
-		};
-		_blurTimer.Tick += async delegate
-		{
-			if (_visible && !SystemUiTracker.IsFullscreen)
-			{
-				await UpdateBlurAsync();
-			}
-		};
+		_blurTimer ??= new GlassCadence(this,()=>_ = UpdateBlurAsync());
 		_blurTimer.Start();
 		DispatcherTimer val = new DispatcherTimer
 		{
@@ -445,6 +432,7 @@ public partial class IslandWindow : Window
 
 	private void QueueDisplayRecenter(string source)
 	{
+		GlassCadence.DisplaysChanged();
 		int version = Interlocked.Increment(ref _displayChangeVersion);
 		try
 		{
@@ -649,6 +637,7 @@ public partial class IslandWindow : Window
 			if(_glassClosed) return;
 
 			if(!changed) return;
+			_blurTimer?.Wake();
 			if(_glassFrame==null || _glassFrame.PixelWidth!=rect.Width || _glassFrame.PixelHeight!=rect.Height)
 			{
 				_glassFrame=new WriteableBitmap(rect.Width,rect.Height,96,96,PixelFormats.Bgr32,null);
@@ -657,22 +646,14 @@ public partial class IslandWindow : Window
 			_glassFrame.WritePixels(new Int32Rect(0,0,rect.Width,rect.Height),_glassPixels,rect.Width*4,0);
 			UpdateInkFromBackground(_pendingBg);
 		}
-		catch (Exception ex) { _lastFrameWidth=0; App.Log("glass: "+ex.GetType().Name); }
+		catch (Exception ex) { _lastFrameWidth=0; _blurTimer?.BackOff(); App.Log("glass: "+ex.GetType().Name); }
 		finally
 		{
 			_blurBusy=false;
 			if(_glassClosed) _bg?.Dispose();
-			else TuneGlass();
 		}
 	}
 
-	private void TuneGlass()
-	{
-		if (_blurTimer == null) return;
-		int delay = _lowRefresh ? 350 : 100;
-		var interval=TimeSpan.FromMilliseconds(delay);
-		if (_blurTimer.Interval != interval) _blurTimer.Interval=interval;
-	}
 
 	private void CheckRefresh()
 	{
@@ -680,9 +661,8 @@ public partial class IslandWindow : Window
 		// Only reuse fresh GPU/VRAM data from a user-opened performance panel.
 		var snap = Environment.TickCount64-PerfPanelWindow.LastSampleTick<6000 ? PerfPanelWindow.LastSnapshot : null;
 		double gpu=snap?.GpuPct ?? 0, vram=snap?.GpuMemPct ?? 0;
-		if(mem>=92 || vram>=95 || gpu>=96) _lowRefresh=true;
-		else if(mem<88 && gpu<88 && vram<88) _lowRefresh=false;
-		TuneGlass();
+		if(mem>=92 || vram>=95 || gpu>=96) GlassCadence.UnderPressure=true;
+		else if(mem<88 && gpu<88 && vram<88) GlassCadence.UnderPressure=false;
 	}
 
 	public void ApplyFullscreen(bool fullscreen)
@@ -709,7 +689,6 @@ public partial class IslandWindow : Window
 			SyncRecord();
 
 			_blurTimer?.Start();
-			_ = UpdateBlurAsync();
 		}
 	}
 

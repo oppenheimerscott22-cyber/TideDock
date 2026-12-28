@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using TideDock.Native;
-using Windows.Networking.Connectivity;
+using TideDock.Services;
 using static TideDock.Native.Win32;
 
 namespace TideDock.Views;
@@ -147,8 +147,10 @@ internal sealed partial class DockSystemZone : IDisposable
         _=>""
     };
 
-    public void Draw(DrawingContext dc,double x,double y,double width,double height,double localMouseX) {
+    double inkScale=1;
+    public void Draw(DrawingContext dc,double x,double y,double width,double height,double localMouseX,double pixelsPerDip=1) {
         if(disposed || width<=0 || height<=0)return;
+        if(inkScale!=pixelsPerDip){inkScale=pixelsPerDip;labels.Clear();}
         Arrange(width);
         double mid=y+height*.5;
         dc.PushClip(new RectangleGeometry(new Rect(x,y,width,height)));
@@ -200,7 +202,7 @@ internal sealed partial class DockSystemZone : IDisposable
     void Label(DrawingContext dc,string value,double size,double cx,double cy,bool symbol=false) {
         var key=(value,size,symbol);
         if(!labels.TryGetValue(key,out var f)) {
-            f=new FormattedText(value,Chinese,FlowDirection.LeftToRight,symbol?Symbols:TextFace,size,Brushes.White,1);
+            f=new FormattedText(value,Chinese,FlowDirection.LeftToRight,symbol?Symbols:TextFace,size,Brushes.White,inkScale);
             labels.Add(key,f);
         }
         dc.DrawText(f,new Point(cx-f.Width*.5,cy-f.Height*.5));
@@ -295,28 +297,21 @@ internal sealed partial class DockSystemZone : IDisposable
         openMenu();return false;
     }
 
-    static long nextNetwork;
+    internal static string WiredStatus {
+        get {
+            var status=Volatile.Read(ref sample);
+            return status.NetworkIcon==NetworkLink.Ethernet?status.NetworkName:"";
+        }
+    }
     static void ReadStatus() {
         try {
             var old=Volatile.Read(ref sample);
             var icon=old.NetworkIcon;var name=old.NetworkName;
-            long now=Environment.TickCount64;
-            if(now>=nextNetwork) {
-                nextNetwork=now+5000;
+            if(NetworkLink.Due) {
                 try {
-                    var p=NetworkInformation.GetInternetConnectionProfile();
-                    if(p==null || p.GetNetworkConnectivityLevel()==NetworkConnectivityLevel.None) {
-                        icon="\uE774";name="未连接网络";
-                    }else{
-                        if(p.IsWlanConnectionProfile){
-                            byte? bars=p.GetSignalBars();
-                            icon=bars switch { <=1=>"\uE872",2=>"\uE873",3=>"\uE874",_=>"\uE701" };
-                            name="无线网络"+(bars.HasValue?" · 信号 "+bars+"/5":"");
-                        }else if(p.NetworkAdapter?.IanaInterfaceType==6){icon="\uE839";name="以太网";}
-                        else {icon="\uE774";name="网络";}
-                        if(p.GetNetworkConnectivityLevel()!=NetworkConnectivityLevel.InternetAccess)name+=" · 连接受限";
-                    }
-                }catch{icon="\uE774";name="网络";}
+                    var link=NetworkLink.Read();
+                    icon=link.Icon;name=link.Name;
+                }catch{ /* Keep the last sample while adapters are changing. */ }
             }
             int volume=-1;bool mute=false;
             IDevices? devices=null;IDevice? device=null;object? endpoint=null;

@@ -9,7 +9,7 @@ internal static partial class LocalTokenStats
 {
     internal static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AI-Island","TokenUsage");
     internal static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    internal static readonly string[] Agents = ["Codex",BuddyCN,BuddyAI,DshJournal.App,ZCode,"Antigravity","Claude Code","Gemini CLI",Copilot,OpenCode,MiMo,OpenClaw,Pi];
+    internal static readonly string[] Agents = ["Codex",BuddyCN,BuddyAI,DshJournal.App,ZCode,"Antigravity","Claude Code","Gemini CLI",Copilot,OpenCode,MiMo,OpenClaw,Pi,..ByteClients.All.Select(c=>c.App)];
     internal record Usage(string Agent,string Session,string Model,long Hour,long Input,long Cache,long Output)
     {
         public long Total => Input+Cache+Output;
@@ -91,7 +91,7 @@ internal static partial class LocalTokenStats
                 failed+=s.Errors;
             }catch{failed++;}
         }
-        ScanAgents(home,old,next,status,ref changed,ref failed);
+        ScanAgents(home,folder,old,next,status,ref changed,ref failed);
         ScanDsh(home,old,next,status,ref changed,ref failed);
         if(changed||old.Count!=next.Count){
             try{File.WriteAllBytes(path+".new",JsonSerializer.SerializeToUtf8Bytes(next,Options));File.Move(path+".new",path,true);}catch{failed++;}

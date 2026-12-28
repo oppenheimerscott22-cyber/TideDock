@@ -18,6 +18,7 @@ internal readonly record struct AgentSample(string App, string Model, DateTime A
 internal sealed class AgentActivityFeed
 {
     readonly string home;
+    readonly bool live;
     readonly byte[] buffer=new byte[256*1024];
     readonly Dictionary<string,Session> sessions=new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string,string> dirty=new(StringComparer.OrdinalIgnoreCase);
@@ -51,6 +52,7 @@ internal sealed class AgentActivityFeed
     }
 
     public AgentActivityFeed(string? folder=null) {
+        live=folder==null;
         home=folder??Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
@@ -103,6 +105,7 @@ internal sealed class AgentActivityFeed
     }
 
     public async Task Watch(Action<AgentSample[]> send,CancellationToken token){
+        using var byteFeed=new ByteAgentActivity(home,live,Ping);
         var roots=new[]{
             new Source(Path.Combine(home,".workbuddy","projects"),LocalTokenStats.BuddyCN),
             new Source(Path.Combine(home,".workbuddy-ai","projects"),LocalTokenStats.BuddyAI),
@@ -172,10 +175,12 @@ internal sealed class AgentActivityFeed
                     catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
                 }
                 while(signals.TryDequeue(out var data)) Signal(data.Body,data.Received);
-                var curr=Snapshot(DateTime.UtcNow);
+                var now=DateTime.UtcNow;
+                var more=byteFeed.Snapshot(now,out int refresh);
+                AgentSample[] curr=[..Snapshot(now),..more];
                 if(!curr.SequenceEqual(last)){last=curr;send(curr);}
                 if(next==0)continue;
-                int timeout=(int)Math.Clamp(next-Environment.TickCount64,100,60000);
+                int timeout=(int)Math.Clamp(next-Environment.TickCount64,100,refresh);
                 if(await wake.WaitAsync(timeout,token).ConfigureAwait(false))
                     await Task.Delay(160,token).ConfigureAwait(false);
             }

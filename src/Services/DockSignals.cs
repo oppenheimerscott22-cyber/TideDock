@@ -76,7 +76,7 @@ internal sealed class DockSignals : IDisposable
 
     public void NotifyWeChat() {
         if (Volatile.Read(ref _disposed)!=0) return;
-        long now=Environment.TickCount64;
+        long now=TideDock.Native.WindowCue.Now;
         long last=Interlocked.Read(ref _weChatAt);
         if (last==0 || now-last>=1500) Interlocked.CompareExchange(ref _weChatAt,now,last);
     }

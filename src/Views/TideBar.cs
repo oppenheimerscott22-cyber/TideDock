@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using TideDock.Native;
@@ -18,7 +17,6 @@ internal sealed class TideBar:IDisposable
 {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
-    [DllImport("user32.dll")]static extern bool ShowWindowAsync(nint h,uint how);
     [DllImport("user32.dll")]static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")]static extern nint WindowFromPoint(POINT p);
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int v);
@@ -45,7 +43,8 @@ internal sealed class TideBar:IDisposable
     int first,slots,left,top,w,h,selected=-1,pressed=-1;
     double pitch,icon,tw,sys,width,focus,power;
     bool showing,enabled,disposed,dirty=true,sysDirty=true,previewed,wasMoving;
-    long hover,leave,completed,pressTime,frameTime,tipSince;
+    long hover,leave,completed,pressTime,tipSince;
+    double frameTime;
     bool suppressTip,blockCard;
     bool startShown,panelWasOpen,holdStart;
     static int PanelFor(int slot,string? app,string? part)=>slot switch{
@@ -78,9 +77,8 @@ internal sealed class TideBar:IDisposable
     nint active;
     DockApp[] apps=[];
     bool AnimateIcons=>Motion && !Arriving && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
-    internal bool MovingIcon=>showing && cue.Active;
     readonly Dictionary<string,double> oldPos=new();
-    long layoutStart;
+    double layoutStart;
     double arrivalMs=DockArrival.Duration;
     bool revealing,skipAperture;
     internal bool Arriving=>arrivalMs<DockArrival.Duration;
@@ -147,7 +145,11 @@ internal sealed class TideBar:IDisposable
         system=new(menu,OpenTray);
         h=d.Px(H);top=d.Bottom-d.Px(64);
         root.Children.Add(paint);root.Children.Add(tray);
-        tray.Effect=Frozen(new DropShadowEffect{BlurRadius=3.2,ShadowDepth=0,Color=Colors.Black,Opacity=.92});
+        // Draw text directly on the glass. A shadow on the whole tray also
+        // outlines every glyph in the input indicator, clock and battery.
+        TextOptions.SetTextRenderingMode(tray,TextRenderingMode.Grayscale);
+        TextOptions.SetTextFormattingMode(tray,TextFormattingMode.Display);
+        TextOptions.SetTextHintingMode(tray,TextHintingMode.Fixed);
         RenderOptions.SetBitmapScalingMode(paint,BitmapScalingMode.HighQuality);
         front=new HwndSource(new HwndSourceParameters("潮汐坞 · 独立任务栏",1,h){
             PositionX=d.X+1,PositionY=top,WindowStyle=unchecked((int)0x80000000),
@@ -251,7 +253,7 @@ internal sealed class TideBar:IDisposable
                 for(int i=0;i<slots;i++)oldPos[apps[i+first].Id]=left/s+Center(i+1);
                 if(AnimateIcons)foreach(var item in items)if(!apps.Any(a=>a.Id==item.Id))
                     cue.Begin(item.Id,0,WindowCue.Kind.Launch,WindowCue.Now);
-                layoutStart=now;
+                layoutStart=DockMotionClock.Milliseconds;
             }
             Leave();
         }
@@ -302,7 +304,9 @@ internal sealed class TideBar:IDisposable
     public bool Render(long now,POINT p,nint fg,ISet<string> busy,DockSignals signals){
         if(!showing||disposed)return false;
         if(active!=fg){active=fg;dirty=true;}
-        double dt=Math.Clamp((now-frameTime)/1000d,.001,.08);frameTime=now;
+        double stamp=DockMotionClock.Milliseconds;
+        double elapsed=stamp-frameTime;
+        frameTime=stamp;
         // No preview or Start flyout just because a slot passes under the cursor.
         bool inside=!Arriving && Near(p) && WindowFromPoint(p)==front.Handle && !GlassMenu.IsOpen;
         if(pressed!=-1 && now-pressTime>250 && GetAsyncKeyState(1)>=0 && GetAsyncKeyState(2)>=0){
@@ -350,7 +354,7 @@ internal sealed class TideBar:IDisposable
         double target=hot?1:0;
         if(Math.Abs(target-power)>.001 || (hot && Math.Abs(mouse-focus)>.02)){
             if(power==0)focus=mouse;
-            double step=SystemParameters.ClientAreaAnimation?1-Math.Exp(-dt*24):1;
+            double step=SystemParameters.ClientAreaAnimation?DockMotionClock.Step(elapsed):1;
             power+=(target-power)*step;
             if(hot)focus+=(mouse-focus)*step;
             if(Math.Abs(target-power)<.001)power=target;
@@ -359,12 +363,12 @@ internal sealed class TideBar:IDisposable
         }
         if(sysDirty){
             using var panel=tray.RenderOpen();
-            system.Draw(panel,sys,0,tw,H,selected==-2?mouse-sys:-100);
+            system.Draw(panel,sys,0,tw,H,selected==-2?mouse-sys:-100,s);
             sysDirty=false;
         }
         string player=Links?DockLayout.Canon(signals.PlayingProcess):"";
         if(cue.Active && !AnimateIcons)cue.Clear();
-        bool moving=cue.Active || layoutStart>0 || (Links && (completed>0|| now-signals.WeChatAt<950||
+        bool moving=cue.Active || layoutStart>0 || (Links && (completed>0|| stamp-signals.WeChatAt<950||
             apps.Any(a=>busy.Contains(a.Key)||a.Key==player && player!="")));
         if(dirty||moving||wasMoving){
             Draw(now,busy,signals,player);
@@ -392,8 +396,9 @@ internal sealed class TideBar:IDisposable
         Rect shell=growing?DockArrival.Shell(arrivalMs,width,H):new Rect(0,0,width,H);
         dc.DrawRoundedRectangle(glass==0?fallback:tint,rim,Rect.Inflate(shell,-.5,-.5),shell.Height*.5,shell.Height*.5);
         if(growing)dc.PushClip(new RectangleGeometry(shell,shell.Height*.5,shell.Height*.5));
-        if(layoutStart>0 && now-layoutStart>=240){layoutStart=0;oldPos.Clear();}
-        if(now-completed>=900)completed=0;
+        double stamp=DockMotionClock.Milliseconds;
+        if(layoutStart>0 && stamp-layoutStart>=240){layoutStart=0;oldPos.Clear();}
+        if(stamp-completed>=900)completed=0;
         long iconTime=cue.Active?WindowCue.Now:0;
         for(int j=0;j<=slots;j++){
             double cx=Center(j),cy=H*.5-1;
@@ -402,7 +407,7 @@ internal sealed class TideBar:IDisposable
             using var reveal=Arriving?new DockArrival.Slot(dc,cx,cy,wave.Scale,wave.Offset,wave.Opacity):default;
             var app=At(j);
             if(app!=null && layoutStart>0 && oldPos.TryGetValue(app.Id,out double from))
-                cx+=(from-left/s-cx)*Math.Pow(1-(now-layoutStart)/240d,3);
+                cx+=(from-left/s-cx)*Math.Pow(1-(stamp-layoutStart)/240d,3);
             double dist=cx-focus;
             var lens=LensAt(dist,power);
             double size=icon;
@@ -419,7 +424,11 @@ internal sealed class TideBar:IDisposable
                 double edge=Center(j)+(j>pressed?1:-1)*pitch*.5;
                 dc.DrawRoundedRectangle(live,null,new Rect(edge-1,14,2,H-28),1,1);
             }
-            double x=Math.Round((cx-size/2)*s)/s,y=Math.Round((cy-size/2)*s)/s;
+            double x=cx-size/2,y=cy-size/2;
+            // Fractional motion between frames, pixel-snapped at rest.
+            if(layoutStart==0 && (power<=0 || Math.Abs(dist)>=100)){
+                x=Math.Round(x*s)/s;y=Math.Round(y*s)/s;
+            }
             if(iconTime!=0 && app!=null && pressed!=j){
                 var pose=cue.At(app.Id,iconTime);
                 // Pixel-align the rest position only. Keep fractional movement
@@ -447,22 +456,22 @@ internal sealed class TideBar:IDisposable
             }
             if(!Links)continue;
             if(busy.Contains(app.Key) || (app.Key=="terminal" && busy.Contains("claude") && !apps.Any(a=>a.Key=="claude"))){
-                double t=now%1600/1600d;
+                double t=stamp%1600/1600d;
                 double radius=Math.Min(18,pitch*.42);
                 dc.DrawRoundedRectangle(dot,null,new Rect(cx-radius,H-4,radius*2,1.25),1,1);
                 dc.DrawRoundedRectangle(live,null,new Rect(cx-radius+(radius*2-10)*t,H-4.6,10,2),1,1);
             }
             if(app.Key=="codex"&&completed>0){
-                double t=(now-completed)/900d;
+                double t=Math.Max(0,stamp-completed)/900d;
                 dc.PushOpacity(1-t);foreach(int dir in new[]{-1,1})dc.DrawEllipse(live,null,new Point(cx+dir*(1-t)*15,H-7),2,2);dc.Pop();
             }
-            if(app.Key=="wechat" && signals.WeChatAt>0 && now-signals.WeChatAt is >=0 and <900){
-                double t=(now-signals.WeChatAt)/900d;
+            if(app.Key=="wechat" && signals.WeChatAt>0 && stamp-signals.WeChatAt is >=0 and <900){
+                double t=Math.Clamp((stamp-signals.WeChatAt)/900d,0,1);
                 dc.PushOpacity(1-t);dc.DrawEllipse(null,new Pen(Brushes.LightCyan,1.4),new Point(cx,cy),12+15*t,12+15*t);dc.Pop();
             }
             if(player!="" && app.Key==player){
                 for(int q=0;q<5;q++){
-                    double level=2+signals.Peak*(6+3*Math.Sin(now*.016+q*1.6));
+                    double level=2+signals.Peak*(6+3*Math.Sin(stamp*.016+q*1.6));
                     dc.DrawRoundedRectangle(live,null,new Rect(cx-9+q*4,H-4-level,2,level),1,1);
                 }
             }
@@ -485,17 +494,11 @@ internal sealed class TideBar:IDisposable
         if(cue.Begin(app.Id,target,action,at,pressedHere)){dirty=true;wake();}
     }
     void Switch(nint target,bool toggle){
-        if(!IsWindowVisible(target))return;
-        bool restore=IsIconic(target);
         if(toggle && GetCursorPos(out var point)){
             blockCard=true;blockedAt=point;
         }
-        if(restore || (toggle && GetForegroundWindow()==target)){
-            if(ShowWindowAsync(target,restore?SW_RESTORE:6u))
-                WindowChanged(target,restore,WindowCue.Now,toggle);
-            if(!restore)return;
-        }
-        SetForegroundWindow(target);
+        if(TaskWindow.Switch(target,toggle) is {} action)
+            WindowChanged(target,action==WindowCue.Kind.Restore,WindowCue.Now,toggle);
     }
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(nint h);
     [DllImport("user32.dll")]static extern nint GetLastActivePopup(nint h);

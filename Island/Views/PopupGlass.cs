@@ -5,7 +5,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using AI_Island.Native;
 using AI_Island.Services;
 using Drawing=System.Drawing;
@@ -20,12 +19,14 @@ internal sealed class PopupGlass
     readonly InkTheme.Palette palette;
     readonly ImageBrush frame=new(){Stretch=Stretch.Fill};
     readonly SolidColorBrush veil=new();
-    readonly DispatcherTimer timer=new(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(100)};
+    readonly GlassCadence timer;
+    Drawing.Bitmap? thumbnail;
     bool closed,reading,excluded;
     bool? lightText;
-    long next;
     int placement;
+    readonly byte[] sample=new byte[Columns*Rows*4],pixels=new byte[Columns*Rows*4];
     byte[]? previous;
+    WriteableBitmap? bitmap;
     nint handle;
 
     internal static void Attach(Window window,Border shell){
@@ -80,24 +81,25 @@ internal sealed class PopupGlass
             if(owner is CourseWindow or PerfPanelWindow or ScheduleWindow or PopupPageWindow or ResetCalendarWindow)
                 excluded=Win32.SetWindowDisplayAffinity(handle,17u);
         };
-        owner.LocationChanged+=Moved;
+        // A location-only change can use the previous frame for one tick.
+        // Rejecting every in-flight read would freeze glass during long drags.
         owner.SizeChanged+=Moved;
         owner.DpiChanged+=Moved;
-        owner.IsVisibleChanged+=(_,_)=>{
-            Moved(null,EventArgs.Empty);
-            if(owner.IsVisible && !closed){timer.Start();Refresh(null,EventArgs.Empty);}
-            else timer.Stop();
+        owner.IsVisibleChanged+=(_,_)=>++placement;
+        owner.StateChanged+=(_,_)=>++placement;
+        owner.Closed+=(_,_)=>{
+            closed=true;previous=null;bitmap=null;frame.ImageSource=null;
+            if(!reading)thumbnail?.Dispose();
         };
-        owner.Closed+=(_,_)=>{closed=true;timer.Stop();previous=null;frame.ImageSource=null;};
-        timer.Tick+=Refresh;
-        if(owner.IsVisible)timer.Start();
+        timer=new GlassCadence(owner,Refresh);
+        timer.Start();
     }
 
     void Seed(bool white){
         byte b=white?(byte)0:(byte)255;
         frame.ImageSource=BitmapSource.Create(1,1,96,96,PixelFormats.Bgr32,null,new byte[]{b,b,b,255},4);
     }
-    void Moved(object? sender,EventArgs e){++placement;next=0;}
+    void Moved(object? sender,EventArgs e){++placement;timer.Wake();}
     void Tone(bool white){
         if(lightText==white)return;
         lightText=white;
@@ -107,9 +109,9 @@ internal sealed class PopupGlass
             popup.Foreground=new SolidColorBrush(IslandGlass.Ink(white));
         }else palette.Apply(white);
     }
-    async void Refresh(object? sender,EventArgs args){
+    async void Refresh(){
         if(closed || reading || !window.IsVisible || window.WindowState==WindowState.Minimized ||
-           Environment.TickCount64<next || handle==0 || !Win32.GetWindowRect(handle,out var rect))return;
+           handle==0 || !Win32.GetWindowRect(handle,out var rect))return;
         if(window is MsgPopupWindow popup && popup.Card.IsLoaded){
             // The HWND includes empty room for the swing. Sample the card
             // itself, not the capsule or the lyric window above it.
@@ -123,22 +125,22 @@ internal sealed class PopupGlass
         if(w<8 || h<8)return;
         int ticket=placement;
         reading=true;
-        next=Environment.TickCount64+450;
         try{
-            var data=await Task.Run(()=>Read(rect.Left,rect.Top,w,h,excluded));
-            if(closed || ticket!=placement || !window.IsVisible || data==null)return;
+            var data=await Task.Run(()=>Read(rect.Left,rect.Top,w,h,excluded,sample));
+            if(closed || ticket!=placement || !window.IsVisible)return;
+            if(data==null){timer.BackOff();return;}
             Paint(data);
         }catch(Exception e) when (e is ExternalException or ArgumentException or InvalidOperationException){
             // Keep the last frame on a display transition or unavailable DC.
-            next=Environment.TickCount64+1000;
-        }finally{reading=false;}
+            timer.BackOff();
+        }finally{reading=false;if(closed)thumbnail?.Dispose();}
     }
 
     // Equal-size thumbnails avoid full-window bitmaps, including on a UHD monitor.
     const int Columns=96,Rows=72;
     void Paint(byte[] data){
         if(previous!=null && previous.AsSpan().SequenceEqual(data))return;
-        previous=data;
+        timer.Wake();
         int red=0,green=0,blue=0;
         for(int i=0;i<data.Length;i+=4){blue+=data[i];green+=data[i+1];red+=data[i+2];}
         const int count=Rows*Columns;
@@ -146,7 +148,7 @@ internal sealed class PopupGlass
         bool white=IslandGlass.WhiteText(rgb,lightText);
         // A large page can straddle a light and a dark window. Compress the
         // opposite extreme only, rather than adding an opaque second sheet.
-        byte[] pixels=(byte[])data.Clone();
+        data.CopyTo(pixels,0);
         for(int i=0;i<pixels.Length;i+=4){
             int y=(19*pixels[i]+183*pixels[i+1]+54*pixels[i+2])>>8;
             if(white && y>106){
@@ -155,9 +157,15 @@ internal sealed class PopupGlass
                 for(int c=i;c<i+3;c++)pixels[c]=(byte)(255-(255-pixels[c])*109/(255-y));
             }
         }
-        frame.ImageSource=BitmapSource.Create(Columns,Rows,96,96,PixelFormats.Bgr32,null,pixels,Columns*4);
-        if(window is MsgPopupWindow popup)popup.Backdrop.Source=frame.ImageSource;
+        if(bitmap==null){
+            bitmap=new WriteableBitmap(Columns,Rows,96,96,PixelFormats.Bgr32,null);
+            frame.ImageSource=bitmap;
+            if(window is MsgPopupWindow popup)popup.Backdrop.Source=bitmap;
+        }
+        bitmap.WritePixels(new Int32Rect(0,0,Columns,Rows),pixels,Columns*4,0);
         Tone(white);
+        previous??=new byte[data.Length];
+        data.CopyTo(previous,0);
     }
 
     [DllImport("user32.dll")]static extern nint GetDC(nint hwnd);
@@ -166,11 +174,11 @@ internal sealed class PopupGlass
     [DllImport("gdi32.dll")]static extern bool StretchBlt(nint dst,int x,int y,int w,int h,
         nint src,int sx,int sy,int sw,int sh,uint op);
 
-    static byte[]? Read(int x,int y,int width,int height,bool excluded){
+    byte[]? Read(int x,int y,int width,int height,bool excluded,byte[] data){
         nint screen=GetDC(0);
         if(screen==0)return null;
         try{
-            using var image=new Drawing.Bitmap(Columns,Rows,Drawing.Imaging.PixelFormat.Format32bppRgb);
+            var image=thumbnail??=new Drawing.Bitmap(Columns,Rows,Drawing.Imaging.PixelFormat.Format32bppRgb);
             using(var g=Drawing.Graphics.FromImage(image)){
                 nint dc=g.GetHdc();
                 try{
@@ -190,7 +198,6 @@ internal sealed class PopupGlass
             }
             var bits=image.LockBits(new Drawing.Rectangle(0,0,Columns,Rows),
                 Drawing.Imaging.ImageLockMode.ReadOnly,Drawing.Imaging.PixelFormat.Format32bppRgb);
-            var data=new byte[Columns*Rows*4];
             try{Marshal.Copy(bits.Scan0,data,0,data.Length);}finally{image.UnlockBits(bits);}
             if(!excluded){
                 const int stride=Columns*4;

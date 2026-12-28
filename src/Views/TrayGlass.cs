@@ -45,7 +45,7 @@ internal sealed class TrayGlass:IDisposable {
     bool ownsRegion;
     TrayLens? lens;
     long nextCheck;
-    bool reading;
+    bool reading,calibrating;
     nint cores;
     (int X,int Y) contact=(-1,-1);
     int misses;
@@ -186,8 +186,8 @@ internal sealed class TrayGlass:IDisposable {
                         return;
                     }
                     if(!host.reading && now>=host.nextCheck)_=host.ReadButtons();
-                    if(!host.reading && host.primed && !host.SyncMask(false)){Close();return;}
                 };
+                CompositionTarget.Rendering+=host.TrackPointer;
                 host.watch.Start();
                 if(!host.moving && !host.animate)_=host.ReadButtons();
                 return;
@@ -195,6 +195,12 @@ internal sealed class TrayGlass:IDisposable {
         }catch(Exception e){if(ticket==generation)Close();App.Log("tray glass: "+e.GetType().Name);}
     }
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    // Do not pace the lens with the 16 ms shell watchdog. While open, give
+    // the native hit mask and the magnifier the same compositor-frame sample.
+    void TrackPointer(object? sender,EventArgs args){
+        if(current!=this || moving || committed || !primed || calibrating)return;
+        if(!SyncMask(false))Close();
+    }
     bool Show(){
         int pad=(int)Math.Round(scale*4),x=box.Left-pad,y=box.Top-pad;
         int w=box.Right-box.Left+2*pad,h=box.Bottom-box.Top+2*pad;
@@ -307,6 +313,44 @@ internal sealed class TrayGlass:IDisposable {
         }
         return true;
     }
+    // Explorer can report the union of a button and its XAML child layers.
+    // Its top-left is still on the grid, but the rectangle extends across
+    // neighbours to the far edge of the popup. Recover the extent only,
+    // never a missing button, shifted origin, clipped row or a guessed count.
+    internal static int RepairExtents(Rect[] cells,int w,int h,double dpi){
+        if(cells.Length is <5 or >100 || dpi is <1 or >4 || !double.IsFinite(dpi))return 0;
+        var sides=new List<double>();
+        foreach(var c in cells){
+            if(c.IsEmpty || !double.IsFinite(c.X+c.Y+c.Width+c.Height) || c.Left<0 || c.Top<0 ||
+                c.Right>w+1 || c.Bottom>h+1)return 0;
+            if(c.Width>=28*dpi && c.Width<=60*dpi && Math.Abs(c.Width-c.Height)<=2)sides.Add(c.Width);
+        }
+        if(sides.Count<4)return 0;
+        sides.Sort();
+        double pitch=sides[sides.Count/2];
+        bool Regular(Rect b)=>Math.Abs(b.Width-pitch)<=2 && Math.Abs(b.Height-pitch)<=2;
+        var good=cells.Where(Regular).ToArray();
+        if(good.Length==cells.Length || good.Length<4 || good.Length*4<cells.Length*3)return 0;
+        var fixedGrid=(Rect[])cells.Clone();
+        for(int i=0;i<cells.Length;i++){
+            var c=cells[i];
+            if(Regular(c))continue;
+            if(c.Width<pitch-1 || c.Height<pitch-1 ||
+                (c.Width<pitch+4 && c.Height<pitch+4))return 0;
+            // An independent row and column must corroborate this exact cell.
+            if(!good.Any(b=>Math.Abs(b.Top-c.Top)<=1 && Math.Abs(b.Left-c.Left)>=pitch-2) ||
+               !good.Any(b=>Math.Abs(b.Left-c.Left)<=1 && Math.Abs(b.Top-c.Top)>=pitch-2))return 0;
+            fixedGrid[i]=new Rect(c.Left,c.Top,pitch,pitch);
+        }
+        if(!Aligned(fixedGrid,w,h,dpi))return 0;
+        double left=fixedGrid.Min(b=>b.Left),top=fixedGrid.Min(b=>b.Top);
+        foreach(var b in fixedGrid){
+            double dx=b.Left-left,dy=b.Top-top;
+            if(Math.Abs(dx-Math.Round(dx/pitch)*pitch)>2 || Math.Abs(dy-Math.Round(dy/pitch)*pitch)>2)return 0;
+        }
+        fixedGrid.CopyTo(cells,0);
+        return cells.Length-good.Length;
+    }
     // While Explorer's own grid is sliding up, both its row heights and
     // margins can be transient. Accept only a *uniform* vertical translation
     // of complete cells. Never infer a missing/clipped row.
@@ -374,10 +418,12 @@ internal sealed class TrayGlass:IDisposable {
                 return cells.ToArray();
             });
             if(current!=this || moving || lens==null || !Valid())return;
+            int repaired=RepairExtents(items,box.Right-box.Left,box.Bottom-box.Top,scale);
             int extra=!primed && animate && glyphs==null && Environment.TickCount64-opened<290?
                 SettleGrid(items,box.Right-box.Left,box.Bottom-box.Top,scale):0;
             if(Aligned(items,box.Right-box.Left,box.Bottom-box.Top,scale)){
                 misses=0;
+                if(repaired>0 && (!primed || verify))App.Log($"tray corrected {repaired}/{items.Length} oversized bounds");
                 if(!primed || verify || !items.SequenceEqual(lens.Cells)){
                     var previous=glyphs;
                     bool cold=previous==null;
@@ -402,9 +448,11 @@ internal sealed class TrayGlass:IDisposable {
                     // One unpainted, tightly cropped 1px calibration rim; no
                     // desktop capture, persistence or per-frame UI Automation.
                     TrayGlyphs? art=null;
+                    calibrating=true;
                     try{
                         art=await Task.Run(()=>TrayGlyphs.Capture(tray,box,items,scale,extra,dc=>SampleGlyphs(dc,items,extra)));
                     }catch(Exception ex){App.Log("tray glyph: "+ex.GetType().Name);}
+                    finally{calibrating=false;}
                     if(current!=this || lens==null || !Valid())return;
                     if((art==null || art.Count<items.Length) && Environment.TickCount64-opened<310){
                         if(!OnlyHotspot()){Close();return;}
@@ -434,6 +482,7 @@ internal sealed class TrayGlass:IDisposable {
         try{return GetWindowRgn(tray,test)==0;}finally{DeleteObject(test);}
     }
     public void Dispose(){
+        CompositionTarget.Rendering-=TrackPointer;
         StopFrames();watch.Stop();lens?.Dispose();lens=null;
         if(cores!=0){DeleteObject(cores);cores=0;}
         lock(regionGate){

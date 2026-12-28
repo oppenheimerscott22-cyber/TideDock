@@ -54,7 +54,8 @@ internal sealed class TideDesktop:IDisposable {
     readonly HashSet<string> busy=new();
     readonly HwndSource keyWindow;
     bool drawing,scanning,ready,disposed,failed,connected;
-    long nextScan,nextLease,nextHealth,nextStatus,lastFrame,peekUntil,lastScan;
+    long nextScan,nextLease,nextHealth,nextStatus,peekUntil,lastScan;
+    TimeSpan lastPresented=TimeSpan.MinValue;
     nint foreground;
     public int Groups=>bars.Sum(x=>x.Groups);
     public bool PreviewOpen=>bars.Any(b=>b.IsPreview);
@@ -131,7 +132,7 @@ internal sealed class TideDesktop:IDisposable {
         busy.Clear();
         if(codex)busy.Add("codex");
         foreach(var app in rows)busy.Add(DockLayout.Canon(app.App));
-        foreach(var b in bars)b.Finish(done?Environment.TickCount64:0);
+        foreach(var b in bars)b.Finish(done?WindowCue.Now:0);
         Animate();
     }
     public void ShowStrip(){
@@ -258,9 +259,13 @@ internal sealed class TideDesktop:IDisposable {
         painting=true;
         try{
             if(disposed||failed){StopFrame();return;}
+            // Deduplicate only repeat callbacks for the same compositor frame.
+            // Several distinct high-refresh frames share one Windows uptime tick.
+            if(args is RenderingEventArgs frame){
+                if(lastPresented==frame.RenderingTime)return;
+                lastPresented=frame.RenderingTime;
+            }
             long now=Environment.TickCount64;
-            if(now==lastFrame && arrivalStart==0 && !bars.Any(b=>b.MovingIcon))return;
-            lastFrame=now;
             bool cursorOk=GetCursorPos(out var cursor);
             if(!cursorOk && arrivalStart==0){StopFrame();return;}
             if(!cursorOk)cursor=new POINT{X=int.MinValue,Y=int.MinValue};
@@ -299,7 +304,7 @@ internal sealed class TideDesktop:IDisposable {
                 nextStatus=now+1000;
                 foreach(var b in bars)b.Refresh();
             }
-            if(!drawing && (signals.WeChatAt>0 && now-signals.WeChatAt<950 || signals.PlayingApp.Length>0 ||
+            if(!drawing && (signals.WeChatAt>0 && WindowCue.Now-signals.WeChatAt<950 || signals.PlayingApp.Length>0 ||
                 cursorOk&&bars.Any(b=>b.Near(pointer))))Animate();
         }catch(Exception e){Fail(e);}
     }

@@ -92,7 +92,16 @@ INSERT INTO message VALUES('s','{"role":"user","tokens":{"input":88888}}',170000
     $ds='{"type":"assistant/message","time":1711111110000,"data":{"message":{"id":"dsh-private","source":{"model":"ds-test"}},"usage":{"inputTokens":30,"cacheReadTokens":70,"outputTokens":15,"reasoningTokens":5,"totalTokens":115}}}'
     Fixture ".dsh\sessions\project\session-$id\session.v3.jsonl" ($ds+$nl)
     Fixture ".dsh\sessions\project\5c7e400e-6312-4521-a7f3-7ac1c272f61d\session.v3.jsonl" ($ds+$nl+$ds.Replace('dsh-private','copy-private')+$nl)
+    $meter='{"id":"private-same","timestamp":"2026-01-01T00:00:00Z","model":"test-cn","usage":{"prompt_tokens":125,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens":24}}'
+    Fixture 'report\TRAE CN\one.jsonl' ($meter+$nl+$meter+$nl)
+    Fixture 'report\扣子\one.jsonl' ('{"timestamp":"2026-01-01T00:00:00Z","id":"private-same","usage":{"input_tokens":8,"output_tokens":36}}'+$nl)
+    $trajectory='AppData\Local\DoubaoWork\User Data\Default\.doubaowork\agent_mode\workspace\.sessions\private\agents\main\system\trajectory.jsonl'
+    Fixture $trajectory ($meter.Replace('"model"','"role":"assistant","model"')+$nl+'{"role":"user","content":"private","id":"ignored","timestamp":1767225600,"usage":{"output_tokens":900}}'+$nl)
+    Fixture 'report\豆包工作\empty.jsonl' ('{"id":"private","timestamp":1767225600,"quota":9999,"tokens_per_second":200}'+$nl)
     $report=ReadStats
+    Verify $report 'TRAE CN' 45 80 24
+    Verify $report '扣子' 8 0 36
+    Verify $report '豆包工作' 45 80 24
     Verify $report 'DSH' 60 140 30 2
     Verify $report 'WorkBuddy 国内版' 28 103 17
     Verify $report 'WorkBuddy 国际版' 23 48 10
@@ -117,7 +126,7 @@ INSERT INTO message VALUES('s','{"role":"user","tokens":{"input":88888}}',170000
     Verify (ReadStats) 'WorkBuddy 国内版' 23 48 10
     Fixture $relative ($line+$nl)
     Verify (ReadStats) 'WorkBuddy 国内版' 28 103 17
-    'PASS: 13 ledgers; DSH inherited messages, both editions, cache accounting, copies, subagents, deduplication, partial writes, replacement and truncation'
+    'PASS: 16 ledgers; byte clients, DSH inherited messages, both editions, cache accounting, copies, subagents, deduplication, partial writes, replacement and truncation'
     $app=[AI_Island.App]::new()
     $app.InitializeComponent()
     $t=$lib.GetType('AI_Island.Views.TokenWindow',$true)
@@ -159,7 +168,7 @@ INSERT INTO message VALUES('s','{"role":"user","tokens":{"input":88888}}',170000
     [void]$render.Invoke($window,@())
     Check ($hero.Text -eq '—') 'No invented totals outside time window'
     $window.Close()
-    'PASS: WPF token page, all 13 clients + dual-edition filter, click and reset, model table, timeline, empty period'
+    'PASS: WPF token page, all 16 clients + dual-edition filter, click and reset, model table, timeline, empty period'
 } finally {
     $target=Get-Item -LiteralPath $dir -Force
     if($target.FullName -eq $dir -and $target.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and $target.Name.StartsWith('Island-Usage-') -and !$target.LinkType) {

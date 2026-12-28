@@ -68,20 +68,22 @@ public partial class MsgPopupWindow : Window {
         return probing && elapsed<650?50:0;
     }
     static bool Quiet=>App.ShuttingDown || locked || SystemUiTracker.IsFullscreen || island is not { IsVisible:true };
+    internal static bool CanTakeBanners=>!Quiet && island?.WaitingForEntrance!=true && queue.Count<28;
 
     internal static void Attach(IslandWindow host){
         island=host;
-        host.IsVisibleChanged+=(_,_)=>{if(host.IsVisible)ShowPendingRelease();};
+        host.IsVisibleChanged+=(_,_)=>{NoticeRelay.Surface();if(host.IsVisible)ShowPendingRelease();};
         SystemEvents.SessionSwitch+=Session;
         host.Closed+=(_,_)=>{
             SystemEvents.SessionSwitch-=Session;
-            StopAll();island=null;
+            StopAll();island=null;NoticeRelay.Surface();
         };
     }
     static void Session(object sender,SessionSwitchEventArgs e){
         if(e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock))return;
         Application.Current?.Dispatcher.InvokeAsync(()=>{
             locked=e.Reason==SessionSwitchReason.SessionLock;
+            NoticeRelay.Surface();
             LyricConductor.Surfaces();
             if(locked)StopAll();else ShowPendingRelease();
         });
@@ -121,6 +123,7 @@ public partial class MsgPopupWindow : Window {
         }
         if(queue.Count==0)queuedAt=Environment.TickCount64;
         queue.Add(notice,immediate);
+        if(queue.Count>=28)NoticeRelay.Surface();
         if(current==null)Pump();
         else if(immediate)current.Retract();
         else current.Schedule();
@@ -143,7 +146,9 @@ public partial class MsgPopupWindow : Window {
             win.Show();
             if(win.PrivateNotice)InkTheme.ExcludeSelfFromCapture(win);
             win.Animate();
+            if(next.Kind=="toast" && win.IsVisible)SuiteLink.ToastShown();
         }catch(Exception ex){
+            NoticeRelay.PresentationFailed();
             App.Log("bubble show "+ex.GetType().Name);
             var failed=current;current=null;
             try{failed?.Close();}catch{}

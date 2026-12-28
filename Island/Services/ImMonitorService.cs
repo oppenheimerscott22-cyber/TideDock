@@ -44,7 +44,37 @@ public static class ImMonitorService
     static void Wake(){
         try{ToastWake.Release();}catch(SemaphoreFullException){}
     }
-    static void ToastChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)=>Wake();
+    // A transient toast can leave the notification center before the next
+    // list snapshot. Keep a bounded in-memory handoff, never dismiss the item.
+    static readonly Queue<UserNotification> arrivals=new();
+    static void ToastChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args){
+        try{
+            if(args.ChangeKind==UserNotificationChangedKind.Added && (Enabled || SuiteLink.Toasts) &&
+               sender.GetNotification(args.UserNotificationId) is {} item){
+                lock(arrivals){
+                    if(arrivals.Count>=64)arrivals.Dequeue();
+                    arrivals.Enqueue(item);
+                }
+            }
+        }catch{ /* The list snapshot remains the fallback. */ }
+        Wake();
+    }
+    static string[] Lines(UserNotification toast){
+        try{
+            var visual=toast.Notification.Visual;
+            if(visual==null)return [];
+            static string[] Text(NotificationBinding? binding)=>binding?.GetTextElements()
+                .Select(e=>e.Text?.Trim()??"").Where(t=>t.Length>0).Take(8).ToArray()??[];
+            try{
+                var generic=Text(visual.GetBinding(KnownNotificationBindings.ToastGeneric));
+                if(generic.Length!=0)return generic;
+            }catch{}
+            foreach(var binding in visual.Bindings){
+                try{var lines=Text(binding);if(lines.Length!=0)return lines;}catch{}
+            }
+        }catch{}
+        return [];
+    }
     internal static async void RequestAccess(){
         try{
             var listener=UserNotificationListener.Current;
@@ -65,6 +95,7 @@ public static class ImMonitorService
             _toastsStarted=true;
             var since=DateTimeOffset.Now;
             _=Task.Run(()=>WatchToastsAsync(since));
+            _=Task.Run(MusicNotices.Watch);
         }
         Wake();
         if (!SuiteLink.Messages || _started) return;
@@ -76,7 +107,7 @@ public static class ImMonitorService
     // Share the native listener across all sources. No history replay or dismissal.
     private static async Task WatchToastsAsync(DateTimeOffset since)
     {
-        var seen = new HashSet<(uint Id, long Time)>();
+        var seen = new Dictionary<(uint Id,long Time),int>();
         bool warned = false,subscribed=false;
         UserNotificationListener? source=null;
         while (!App.ShuttingDown)
@@ -85,6 +116,8 @@ public static class ImMonitorService
             {
                 if (!Enabled && !SuiteLink.Toasts)
                 {
+                    lock(arrivals)arrivals.Clear();
+                    seen.Clear();
                     if(subscribed && source!=null){source.NotificationChanged-=ToastChanged;subscribed=false;}
                     since = DateTimeOffset.Now;
                     await ToastWake.WaitAsync();
@@ -94,6 +127,7 @@ public static class ImMonitorService
                 var listener = source??=UserNotificationListener.Current;
                 if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed)
                 {
+                    lock(arrivals)arrivals.Clear();
                     if(SuiteLink.Toasts)SuiteLink.ToastStatus("denied");
                     await ToastWake.WaitAsync(30000);
                     since=DateTimeOffset.Now;
@@ -101,44 +135,54 @@ public static class ImMonitorService
                 }
                 if(!subscribed)try{listener.NotificationChanged+=ToastChanged;subscribed=true;}catch{}
                 var toasts = await listener.GetNotificationsAsync(NotificationKinds.Toast);
+                UserNotification[] events;
+                lock(arrivals){events=arrivals.ToArray();arrivals.Clear();}
                 if(SuiteLink.Toasts)SuiteLink.ToastStatus("ready");
                 var now = DateTimeOffset.Now;
                 var retained = new HashSet<(uint, long)>();
-                foreach (var toast in toasts.OrderBy(n => n.CreationTime))
+                foreach (var toast in events.Concat(toasts).OrderBy(n => n.CreationTime))
                 {
                     try
                     {
                         var at = toast.CreationTime;
                         if (at < since || now - at > TimeSpan.FromMinutes(2)) continue;
                         var key = (toast.Id, at.UtcTicks);
-                        retained.Add(key);
-                        if (!seen.Add(key)) continue;
+                        bool first=retained.Add(key);
+                        if(first && seen.ContainsKey(key) && !events.Any(e=>e.Id==toast.Id))continue;
                         // AppInfo is not implemented for some unpackaged notifications.
                         string name="",id="";
-                        try{var info=toast.AppInfo;name=info.DisplayInfo.DisplayName??"";id=info.AppUserModelId??"";}catch{}
+                        try{name=toast.AppInfo.DisplayInfo.DisplayName??"";}catch{}
+                        try{id=toast.AppInfo.AppUserModelId??"";}catch{}
                         var im=Identify(name,id);
                         bool forward=SuiteLink.Toasts && at.UtcTicks>=Interlocked.Read(ref SuiteLink.ToastSince);
                         if(!forward && !(im!=null && Enabled))continue;
-                        var elements = toast.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
-                        var lines=elements?.Select(e=>e.Text.Trim()).Where(t=>t.Length>0).Take(4).ToArray()??[];
-                        if(im!=null && Enabled)FromLines(im,lines,"通知");
+                        var lines=Lines(toast);
+                        var text=string.Join(" · ",lines.Distinct());
+                        int fingerprint=HashCode.Combine(id,name,text);
+                        if(seen.TryGetValue(key,out var last) && last==fingerprint)continue;
+                        seen[key]=fingerprint;
+                        if(im!=null && Enabled && FromLines(im,lines,"通知"))continue;
+                        if(forward && MusicNotices.Matches(name,id,lines.FirstOrDefault()??""))
+                            MusicNotices.Deliver(lines,at.UtcTicks,false);
                         else if(forward){
-                            var text=string.Join(" · ",lines.Distinct());
-                            string label=Clip(string.IsNullOrWhiteSpace(name)?"Windows 通知":name,48);
+                            string label=DockBubbleSignals.Sender(name,id);
                             string body=text.Length==0?"收到一条新通知":Clip(text,300);
                             System.Windows.Application.Current?.Dispatcher.InvokeAsync(()=>{
                                 if(SuiteLink.Toasts && at.UtcTicks>=Interlocked.Read(ref SuiteLink.ToastSince))
-                                    DockBubbleSignals.Toast(label,body);
+                                    DockBubbleSignals.Toast(label,body,id);
                             });
                         }
                     }
                     catch (Exception) { /* One unsupported toast must not suppress the rest. */ }
                 }
-                seen.IntersectWith(retained);
+                foreach(var stale in seen.Keys.Where(k=>!retained.Contains(k)).ToArray())seen.Remove(stale);
                 await ToastWake.WaitAsync(subscribed?4000:1000);
             }
             catch (Exception ex)
             {
+                lock(arrivals)arrivals.Clear();
+                if(subscribed && source!=null)try{source.NotificationChanged-=ToastChanged;}catch{}
+                source=null;subscribed=false;
                 if (!warned) App.Log($"im: notifications unavailable ({ex.GetType().Name}); local OCR active");
                 warned = true;
                 if(SuiteLink.Toasts)SuiteLink.ToastStatus("error");
@@ -295,14 +339,16 @@ public static class ImMonitorService
         return (main, popups);
     }
 
-    private static void FromLines(ImState im, IEnumerable<string> lines, string source)
+    private static bool FromLines(ImState im, IEnumerable<string> lines, string source)
     {
         var parts = lines.Select(s => s.Trim()).Where(s => s.Length > 0 &&
             s != im.Label && !Regex.IsMatch(s, @"^(?:\d{1,2}:\d{2}|关闭|查看|回复|×|WeChat|Weixin)$")).ToArray();
-        if (parts.Length == 0) return;
+        if (parts.Length == 0) return false;
         var body = parts.Length == 1 ? parts[0] : string.Join(" ", parts.Skip(1));
-        if (!Readable(body)) return;
+        if (!Readable(body)) return false;
+        if(source=="通知" && im.Hwnd!=0 && Win32.GetForegroundWindow()==im.Hwnd)return false;
         QueuePreview(im, parts.Length > 1 ? $"{parts[0]}：{body}" : body, source);
+        return true;
     }
 
     private static bool Readable(string text)

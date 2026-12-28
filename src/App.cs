@@ -64,6 +64,7 @@ internal sealed partial class App : Application {
         public bool IslandTasks {get;set;}=true;
         public bool IslandFlashes {get;set;}=true;
         public bool IslandNotifications {get;set;}
+        public bool IslandOnlyBanners {get;set;}
         public bool IslandCloud {get;set;}
         public bool IslandWeather {get;set;}
         public bool IslandBalances {get;set;}
@@ -92,7 +93,8 @@ internal sealed partial class App : Application {
                 prefs.IslandMedia?"media":"",prefs.IslandTasks?"tasks":"",
                 prefs.IslandLyrics && prefs.IslandMedia?"lyrics":"",
                 prefs.EdgeRecord?"":"record-off",
-                prefs.IslandFlashes?"flashes":"",prefs.IslandNotifications?"toasts":""));
+                prefs.IslandFlashes?"flashes":"",prefs.IslandNotifications?"toasts":"",
+                prefs.IslandNotifications && prefs.IslandOnlyBanners?"island-banners":""));
     }
     void IslandCommand(string command){
         if(island?.Ready!=true || !island.Send(command))Notice("请先开启顶部智能岛并等待连接。",true);
@@ -126,6 +128,7 @@ internal sealed partial class App : Application {
             }
             return;
         }
+        TideNotices.BannerLease.Recover(0);
         try{new App{ShutdownMode=ShutdownMode.OnExplicitShutdown}.Run();}
         catch(Exception e){Log("startup "+e.GetType().Name);}
         finally{singleton.ReleaseMutex();}
@@ -301,6 +304,7 @@ internal sealed partial class App : Application {
         Toggle("任务进度气泡",()=>prefs.IslandTasks,v=>{prefs.IslandTasks=v;SendOptions();});
         Toggle("应用闪烁提醒",()=>prefs.IslandFlashes,v=>{prefs.IslandFlashes=v;SendOptions();});
         Toggle("Windows 通知气泡",()=>prefs.IslandNotifications,v=>{prefs.IslandNotifications=v;SendOptions();});
+        Toggle("仅在智能岛弹出",()=>prefs.IslandOnlyBanners,v=>{prefs.IslandOnlyBanners=v;SendOptions();});
         Toggle("微信与 QQ 消息预览",()=>prefs.IslandMessages,v=>{
             prefs.IslandMessages=v;
             if(!v){prefs.IslandCloud=false;switches["云端截图识别"].Item.Checked=false;}
@@ -554,6 +558,7 @@ internal sealed partial class App : Application {
         value+=$" island={island?.State} sharedFeed={shared&&prefs.AgentFeed} glass={(prefs.LiquidGlass?"liquid":"classic")} backdrops={dock?.Frost.Count??0} classicAccent={dock?.Frost.ClassicCount??0}";
         if(prefs.IslandMedia && prefs.EdgeRecord)value+=" record="+(island?.RecordState??"off");
         if(prefs.IslandLyrics)value+=" lyrics="+(island?.LyricMode??"off");
+        if(prefs.IslandNotifications)value+=" toasts="+(island?.ToastState??"");
         if(state!=value){
             state=value;
             try{

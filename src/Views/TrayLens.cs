@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using TideDock.Native;
 using static TideDock.Native.Win32;
 
 namespace TideDock.Views;
@@ -27,7 +28,7 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
     readonly DrawingVisual highlight=new();
     nint thumb;
     Rect cell=Rect.Empty,target=Rect.Empty;
-    long stamp;
+    double stamp;
     double amount;
     bool running,dead;
     internal void Poll(Rect hit,POINT p){
@@ -41,8 +42,16 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
         }
         target=hit;
         if(running || hit==cell)return;
-        running=true;stamp=Environment.TickCount64-12;
+        running=true;stamp=DockMotionClock.Milliseconds;
         CompositionTarget.Rendering+=Draw;
+    }
+    // DWM thumbnails require integer RECTs, but our real glyph textures do not.
+    internal static Rect SmoothBounds(RECT core,double pitch,double amount,int zoom){
+        var lens=TideBar.LensAt(0,amount);
+        int side=core.Right-core.Left;
+        double extra=side*(lens.Zoom-1)*Math.Clamp(zoom,0,35)/20;
+        double top=Math.Clamp(core.Top-extra*.5+lens.Rise*pitch/55,core.Top-extra,core.Top);
+        return new Rect(core.Left-extra*.5,top,side+extra,side+extra);
     }
     internal static RECT ZoomBounds(RECT core,double pitch,double amount,int zoom){
         var lens=TideBar.LensAt(0,amount);
@@ -67,8 +76,8 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
             var cfg=style();
             bool active=!hit.IsEmpty && (cfg.Focus||cfg.Lens);
             if(active && hit!=cell){cell=hit;amount=0;}
-            long now=Environment.TickCount64;
-            double step=SystemParameters.ClientAreaAnimation?1-Math.Exp(-Math.Clamp(now-stamp,1,50)*.024):1;
+            double now=DockMotionClock.Milliseconds;
+            double step=SystemParameters.ClientAreaAnimation?DockMotionClock.Step(now-stamp):1;
             stamp=now;
             amount+=((active?1:0)-amount)*step;
             if(!active && amount<.01){
@@ -94,8 +103,7 @@ internal sealed class TrayLens(nint tray,RECT box,double dpi,Func<(bool Focus,bo
                 if(cfg.Focus)TideBar.DrawFocus(dc,x/dpi,y/dpi,pitch,amount,pitch/55);
                 dc.Pop();
                 if(cfg.Lens && glyph!=null){
-                    var target=ZoomBounds(TrayGlass.IconCore(cell,dpi),cell.Width,amount,cfg.Zoom);
-                    dc.DrawImage(glyph,new Rect(target.Left,target.Top,target.Right-target.Left,target.Bottom-target.Top));
+                    dc.DrawImage(glyph,SmoothBounds(TrayGlass.IconCore(cell,dpi),cell.Width,amount,cfg.Zoom));
                 }
                 dc.Pop();
             }

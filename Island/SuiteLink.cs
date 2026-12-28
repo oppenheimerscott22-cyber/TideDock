@@ -24,6 +24,7 @@ internal static class SuiteLink {
             Toasts=toasts;
             ToastStatus(toasts?"checking":"off");
         }
+        Services.NoticeRelay.Configure(flags.Contains("island-banners"));
         Services.IslandMedia.Configure(Media);
         LyricConductor.Configure(Media && flags.Contains("lyrics"));
         IslandWindow.Ensure().SetRecordEnabled(Media && !flags.Contains("record-off"));
@@ -69,11 +70,19 @@ internal static class SuiteLink {
         lyricStatus=state;
         try{pipe?.WriteLine("lyrics:"+state);}catch(IOException){}
     }
-    internal static void ToastStatus(string status){
+    internal static void BannerStatus(int count){
+        try{pipe?.WriteLine("banners:"+count);}catch(IOException){}
+    }
+    internal static void ToastShown(){
+        try{pipe?.WriteLine("toastShown");}catch(IOException){}
+    }
+    internal static void ToastStatus(string status,long sampled=0){
         var ui=Application.Current?.Dispatcher;
         if(ui==null || ui.HasShutdownStarted)return;
-        if(!ui.CheckAccess()){ui.InvokeAsync(()=>ToastStatus(status));return;}
+        if(sampled==0)sampled=Environment.TickCount64;
+        if(!ui.CheckAccess()){ui.InvokeAsync(()=>ToastStatus(status,sampled));return;}
         if(!Toasts && status=="ready")status="off";
+        Services.NoticeRelay.Read(status=="ready",sampled);
         if(toastStatus==status)return;
         toastStatus=status;
         try{pipe?.WriteLine("toasts:"+status);}catch(IOException){}

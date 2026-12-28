@@ -99,7 +99,10 @@ static class TransportFixture {
             };
             loop.Run();
         }else{
-            using var form=new Shell{Width=1050,Height=620,Left=50,Top=100,StartPosition=Forms.FormStartPosition.Manual,
+            // The transport is laid out in WPF DIPs; WinForms sizes the host in pixels.
+            // Keep the last button (including the duplicate case) inside the fixture at high desktop scaling.
+            int width=Math.Max(1050,(int)Math.Ceiling(1050*System.Windows.Media.VisualTreeHelper.GetDpi(bar).DpiScaleX));
+            using var form=new Shell{Width=width,Height=620,Left=50,Top=100,StartPosition=Forms.FormStartPosition.Manual,
                 WindowState=Forms.FormWindowState.Minimized,ShowInTaskbar=false,Text=caption};
             var grid=new Grid();
             grid.Children.Add(host);

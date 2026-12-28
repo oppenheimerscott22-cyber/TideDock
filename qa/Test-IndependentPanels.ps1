@@ -51,12 +51,7 @@ try {
                     $t.GetMethod('ApplyTheme',$binding).Invoke($p,@($night))
                     if($Live){$p.UpdateLayout()}
                     $edge=$p.TryFindResource('GlassInk')
-                    if($n -eq 1){
-                        if($edge -or $p.TryFindResource('TitleInk')){throw 'Start retained a halo'}
-                    }else{
-                        if(!$edge -or ![object]::ReferenceEquals($p.TryFindResource('TitleInk'),$edge)){throw "No matching body and title contrast: $n liquid=$liquid"}
-                        if($edge.GetType().Name -eq 'InkEdge' -and ($edge.Rim.R -eq 0) -ne $night){throw 'Wrong contrast polarity'}
-                    }
+                    if($edge -or $p.TryFindResource('TitleInk')){throw "Panel $n retained a halo"}
                     foreach($layer in $layers){
                         $type=$layer.GetType()
                         $surface=($type.GetFields($binding)|Where-Object Name -match 'target').GetValue($layer)

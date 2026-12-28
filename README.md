@@ -1,8 +1,8 @@
-# 潮汐桌面 · Tide Desktop 1.0.3
+# 潮汐桌面 · Tide Desktop 1.0.4
 
-[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
+[项目主页](https://oppenheimerscott22-cyber.github.io/) · [官网与下载](https://oppenheimerscott22-cyber.github.io/TideDock/) · [国内下载](https://cnb.cool/oppen-lab/TideDock/-/releases/tag/v1.0.4) · [版本与校验文件](https://github.com/oppenheimerscott22-cyber/TideDock/releases/latest)
 
-> **1.0.3**　播放器最小化后，桌面歌词仍可单独识别。潮汐会区分主窗口和歌词条，避免把最小化的主窗口当成歌词。拖动银链歌词、悬停控歌，按应用查看 AI 用量。接回副屏，恢复之前的桌面布局。点击网络、音量或电池可直接在底栏调节常用设置。
+> **1.0.4**　开启「仅在智能岛弹出」，让已适配的通知在顶部出现一次，仍可用 Win + N 查看。新增 TRAE CN、扣子和豆包工作任务胶囊。优化托盘跟手动效与小字号显示，保留最小化时识别独立歌词条的能力。
 
 **智能岛把每个 AI 的任务放进独立的玻璃胶囊。** Codex 在改代码，WorkBuddy 在整理文档？不必来回切窗口，看一眼顶部就知道谁还在运行。点击胶囊回到对应应用，右键查看进行中的任务详情。底部应用坞按屏幕管理窗口，两部分可独立开关。
 
@@ -15,7 +15,7 @@
 | Codex 任务完成 | 显示简短的结果摘要，点开回到任务 |
 | 空闲时 | 查看时间、天气和性能趋势，管理备忘、课表和用量 |
 
-智能体联动需手动开启，支持 Codex、WorkBuddy 国内版、WorkBuddy 国际版、DSH、Claude Code；Antigravity 需要本地通知源。网站演示使用示例数据。
+智能体联动需手动开启，支持 Codex、WorkBuddy 国内版、WorkBuddy 国际版、DSH、Claude Code、TRAE CN、扣子和豆包工作；Antigravity 需要本地通知源。网站演示使用示例数据。
 
 两个 WorkBuddy 同时工作时各有一枚顶部胶囊，按版本分别显示模型和最近一步的输出速率。悬停查看完整模型 ID，点击回到对应客户端；未找到窗口时只调用该版本的 Windows 应用标识。DSH 胶囊优先定位 DeepSeek Harness 窗口或标明 DSH 的终端，再尝试已在本机 3080 端口运行的 DSH 网页，不启动新服务。缺少输出计数或样本过期时显示「— tok/s」。
 
@@ -32,7 +32,9 @@
 - 退出播放时，歌词沿银链缩成水滴回到原来的挂点，收完再合并音乐胶囊。暂停时会短暂保留控制，悬停或拖动期间不收起；中途恢复播放会从当前动画帧接回。其他智能体胶囊不随音乐退出。
 - 网易云音乐、QQ 音乐、酷狗、酷我、Spotify、Apple Music 等共用同一套控制。优先使用 Windows 媒体会话，未接入的桌面播放器可由应用音频活动驱动唱片，不录音。此时默认盘芯，无进度和专辑封面。切歌、暂停取决于播放器提供的接口或其窗口是否接受媒体命令。
 - 消息按到达顺序轮播，积压时缩短间隔，悬停暂停，右键收起。重复的闪烁提醒会合并，同一任务的进度在原卡更新。音乐、应用闪烁、任务进度可分别关闭。
-- 「Windows 通知气泡」在新安装时默认关闭。开启并获得通知访问权限后，仅展示新通知，不回放历史，不清除通知或切换请勿打扰。点击通知气泡打开通知中心。应用仅在自己窗口内绘制的弹窗不属于系统通知。
+- 「Windows 通知气泡」在新安装时默认关闭。开启并获得通知访问权限后，仅展示新通知，不回放历史，不清除通知或切换请勿打扰。普通气泡点击打开通知中心。
+- 「仅在智能岛弹出」是独立的可选开关。开启后，适配应用的新消息走顶部气泡，暂时关闭对应的 Windows 横幅，保留声音与通知中心。点「查看接管列表」可按类别查看本机实际生效的来源。退出、锁屏、全屏隐藏或监听失效时交还系统。[支持范围、例外与恢复方法](docs/notification-routing.md)
+- 开启该开关也会识别网易云音乐新出现的独立角落提示窗（仅本机 OCR，不走云识别）；每日推荐、新歌、订阅和互动消息与系统通知去重，点击对应气泡回到播放器，不自动播放。不会读取主界面、歌词、迷你播放器或历史消息。仅嵌在客户端页面里的推荐横幅不属于独立通知。
 
 ## 安装、升级和退出
 
@@ -74,7 +76,7 @@
 - 潮汐快速设置：自绘控件和底栏共用一套玻璃、色调和边缘高光。弹出前仅对将要显示的区域取一次小尺寸亮度样本，在本机内存中决定黑白字色，不保存画面。面板打开期间不读取系统卡片的画面，不切换原生卡片透明度。关闭底栏液态玻璃、关闭系统透明、启用高对比度或屏幕空间不足时使用系统面板。
 - 首页可调亮度、音量、静音和无线开关；硬件及系统授权决定可用性。用箭头、滚轮或 Page Up / Page Down 翻页；Esc 返回或关闭。蓝牙和辅助功能有子页；无线网络选择、声音输出、实时字幕、投放与投影使用系统入口；夜间模式、热点、VPN、就近共享和节能模式等打开对应的系统设置页。右键快捷按钮可进入对应设置。打开面板只读取设备状态。
 - 窗口化 Windows 设置和最近激活的资源管理器文件夹各自跟踪玻璃背景。液态模式使用和底栏相同的玻璃底板，与系统绘制的窗口内容混合；没有将系统控件换成自绘控件。弹出快速设置不再撤去文件夹底板。首次启动时会短暂复查设置窗口是否加载完毕，系统背景仅在玻璃生效期间停用，退出时归还。关闭「底栏液态玻璃」或「桌面与系统」中的对应开关可还原。最大化、高对比度、关闭系统透明、已有分层或停用系统背景失败时保留原生效果。
-- 字形着色器：项目直接嵌入 Panels/InkEdge.ps；若修改 HLSL，在 Windows SDK 开发者命令行进入 Panels，执行文件首行所示的 fxc 命令重新生成。
+- 底栏状态区、输入法菜单、快速设置、菜单提示和桌面面板直接绘制文字，不给文字或状态区套描边滤镜、阴影；保留原来的玻璃边缘和主题色。
 
 ## 隐私与外部服务
 
@@ -82,6 +84,8 @@
 
 - 智能体联动：在本机读取 Codex、WorkBuddy、Claude Code 等会话状态，可能在岛上显示任务结果摘要。联动时由岛负责监听，向坞仅发送应用标识与忙闲、完成标记。关闭岛时底部按选项自行读取。不安装外部全局 hooks。
 - DSH 使用本机 .dsh/sessions 的 v3 会话事件，按消息 ID 去重，子会话继承的历史不重复计量。支持明文及压缩记录。压缩记录依赖 Island/tools/libzstd.dll（Windows x64 Zstandard，分发时附带对应 BSD 许可证），不依赖系统 PATH，不改 DSH 配置。
+- TRAE CN、扣子和豆包工作分别按应用路由。客户端公开的停止生成按钮、TRAE 本地回合标签、扣子工具执行事件、豆包工作轨迹的角色与工具状态可触发胶囊。仅启动软件不会触发。扣子没有持续生成信号时只短暂显示工具活动。不读取工具输出，不按文件大小估算 Token。
+- 三种客户端均可在 %LOCALAPPDATA%\AI-Island\TokenUsage 下以显示名建子目录，每会话放一个 .jsonl。每条记录使用 timestamp（ISO 8601）、请求 id、model 和 usage（input_tokens / cached_input_tokens / output_tokens 或 prompt_tokens / completion_tokens）。可选 status 为 start、step、finish，速率只用明确的 tokens_per_second 或输出数与 duration_ms。只有带真实计数的已结算记录参与累计；不要重复导入同一会话。豆包工作本地 trajectory.jsonl 有相应字段时也可直接统计。
 - Token 统计仅在打开用量页时扫描，打开期间每分钟刷新。WorkBuddy 国内版（.workbuddy）和国际版（WorkBuddy AI，.workbuddy-ai）分开统计，子任务归入对应主会话。「WorkBuddy 合计」只筛选这两版，不额外累加。ZCode 只读 model_usage，不重复汇总回合记录。每小时的模型用量与增量去重标记缓存在 %LOCALAPPDATA%\AI-Island\TokenUsage，不复制对话内容。总量包括缓存命中，API 估算不等于实际扣费。
 - 消息预览：开启后读取微信和 QQ 通知与可见窗口，默认用 Windows 本地 OCR，需要对应语言支持。截图上传是独立开关，默认关闭。开启云端识别后，微信和 QQ 的窗口截图会发往 DeepSeek，可能包含私人信息并产生费用；只在有权处理这些内容时启用。
 - 余额：按需访问 DeepSeek 和阿里云，账本保留在本机。可通过 DEEPSEEK_API_KEY、ALIBABA_CLOUD_ACCESS_KEY_ID、ALIBABA_CLOUD_ACCESS_KEY_SECRET 提供自己的配置；也兼容岛已有配置，不从其他应用迁移密钥。视觉模型需支持图像输入。
@@ -99,4 +103,4 @@ pwsh -NoProfile -STA -File .\qa\Test-Frost260.ps1
 
 输出 app 和 release。自测覆盖分裂布局、任务状态、托盘、动画、DPI、毛玻璃策略与文档保护，不代表每款第三方应用或云服务均已实测。主程序保留 TideDock.exe 文件名以便升级。顶部为独立 WPF 子进程，设置为 WinUI 3。
 
-发布新版时，递增根目录 `VERSION`（例如 `1.0.3`），运行上述构建命令。用对应标签 `v1.0.3` 发布 GitHub 正式版，填写更新说明，上传 `TideDesktop-Setup-1.0.3-win-x64.exe` 和对应的 `.sha256` 文件，并核对 GitHub 资产的 SHA-256。不要复用旧标签。草稿和预发布版不参与更新。可运行 `pwsh -NoProfile -STA -File .\qa\Test-Updates.ps1 -Online -Fixture` 检查在线版本及隔离安装交接。
+发布新版时，递增根目录 `VERSION`（例如 `1.0.4`），运行上述构建命令。用对应标签 `v1.0.4` 发布 GitHub 正式版，填写更新说明，上传 `TideDesktop-Setup-1.0.4-win-x64.exe` 和对应的 `.sha256` 文件，并核对 GitHub 资产的 SHA-256。不要复用旧标签。草稿和预发布版不参与更新。可运行 `pwsh -NoProfile -STA -File .\qa\Test-Updates.ps1 -Online -Fixture` 检查在线版本及隔离安装交接。

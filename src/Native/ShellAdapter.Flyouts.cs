@@ -139,7 +139,8 @@ internal sealed partial class ShellAdapter {
                 if((r.Left!=goal.X || r.Top!=y) && !SetWindowPos(host,0,goal.X,y,0,0,MoveOnly))return;
                 // The shell may redo its layout once on a mixed-DPI monitor.
                 if(elapsed>=400)return;
-                await Task.Delay(animate && elapsed<PanelEntrance.DurationMs?12:55);
+                if(animate && elapsed<PanelEntrance.DurationMs)await DockMotionClock.NextFrame();
+                else await Task.Delay(55);
             }
         }catch(Exception ex){App.Log("quick settings position "+ex.GetType().Name);}
     }
@@ -153,7 +154,7 @@ internal sealed partial class ShellAdapter {
             int y=goal.Y+q.Slide.Pixels(q.Screen.Scale);
             if(r.Top!=y && !SetWindowPos(q.Host,0,r.Left,y,0,0,MoveOnly))break;
             if(q.Slide.Finished)break;
-            await Task.Delay(12);
+            await DockMotionClock.NextFrame();
         }
         if(ticket!=quickRequest || !ReferenceEquals(card,q) || !q.Slide.Closing)return;
         card=null;
@@ -165,7 +166,7 @@ internal sealed partial class ShellAdapter {
         GetWindowThreadProcessId(h,out var owner);
         int previous=PanelEntrance.Offset(scale,0);
         while(previous>0){
-            await Task.Delay(12);
+            await DockMotionClock.NextFrame();
             if(ticket!=placementId || !MayRaise(origin,GetForegroundWindow(),h,(long)Stopwatch.GetElapsedTime(start).TotalMilliseconds) ||
                !IsWindowVisible(h) || IsIconic(h) ||
                GetWindowThreadProcessId(h,out var pid)==0 || pid!=owner ||

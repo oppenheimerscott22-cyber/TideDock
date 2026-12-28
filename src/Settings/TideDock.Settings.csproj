@@ -19,6 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\Island\Services\LocalHearts.cs" Link="LocalHearts.cs"/>
+    <Compile Include="..\..\Island\Services\BannerLease.cs" Link="BannerLease.cs"/>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260209005" />
   </ItemGroup>
   <Target Name="PublishWinUIResources" AfterTargets="Publish">

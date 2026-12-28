@@ -117,6 +117,7 @@ public partial class App : Application
 			((DispatcherObject)island).Dispatcher.BeginInvoke((Delegate)(Action)delegate
 			{
 				island.ApplyFullscreen(fs);
+				NoticeRelay.Surface();
 			}, Array.Empty<object>());
 		};
 		if (Environment.GetCommandLineArgs().Contains("--open-course"))
@@ -217,6 +218,7 @@ public partial class App : Application
 	{
 		Log("app: exiting, code=" + e.ApplicationExitCode);
 		ShuttingDown = true;
+		NoticeRelay.Shutdown();
 		TideLyrics.LyricLease.Release();
 		IslandMedia.Configure(false);
 		WeatherService.Stop();

@@ -20,19 +20,36 @@ internal static class DockBubbleSignals {
         Win32.SetForegroundWindow(h);
     }
     static string Label(string name)=>name.ToLowerInvariant() switch{
+        "chatgpt" or "codex" or "openai.codex" or "openai.chatgpt-desktop"=>"ChatGPT",
+        "workbuddyai-app" or "workbuddy"=>"WorkBuddy",
         "weixin" or "wechat"=>"微信","qq" or "qqnt" or "tim"=>"QQ",
         "msedge"=>"Microsoft Edge","chrome"=>"Chrome","firefox"=>"Firefox","quark"=>"夸克",
         "discord"=>"Discord","telegram"=>"Telegram","slack"=>"Slack","feishu" or "lark"=>"飞书",
         "dingtalk"=>"钉钉","ms-teams" or "teams"=>"Microsoft Teams","outlook" or "olk"=>"Outlook",
         "explorer"=>"资源管理器","steam"=>"Steam","idman"=>"IDM","thunder"=>"迅雷",
         "winword"=>"Word","excel"=>"Excel","wps"=>"WPS","code"=>"VS Code",
+        "cloudmusic" or "neteasecloudmusic"=>MusicNotices.Source,
         "applicationframehost"=>"Windows 应用",_=>name
     };
-    internal static void Toast(string label,string body){
+    internal static string Sender(string name,string id){
+        if(!string.IsNullOrWhiteSpace(name))return ImMonitorService.Clip(name.Trim(),48);
+        if(id.StartsWith("OpenAI.Codex_",StringComparison.OrdinalIgnoreCase) ||
+           id.StartsWith("OpenAI.ChatGPT-Desktop_",StringComparison.OrdinalIgnoreCase))return "ChatGPT";
+        string category=TideNotices.BannerLease.Category(id);
+        return category.Length>0?category:"Windows 通知";
+    }
+    internal static void Toast(string label,string body,string id){
+        string glyph=TideNotices.BannerLease.Category(id) switch{
+            "AI 助手"=>"\uE945","即时消息" or "协作"=>"\uE8BD","浏览器"=>"\uE774",
+            "影音社交"=>"\uE8D6","文件工具"=>"\uE8B7","游戏"=>"\uE7FC","开发工具"=>"\uE943",_=>"\uE715"
+        };
+        PostToast(label,new("toast",label,body,glyph,SuiteLink.NotificationCenter));
+    }
+    internal static void PostToast(string label,Bubble card){
         if(native.Count>=96)native.Remove(native.MinBy(x=>x.Value).Key);
         native[Label(label)]=Environment.TickCount64;
         MsgPopupWindow.RemoveKey("flash:"+Label(label));
-        MsgPopupWindow.Post(new("toast",label,body,"\uE715",SuiteLink.NotificationCenter));
+        MsgPopupWindow.Post(card);
     }
     internal static void Receive(string value){
         var parts=value.Split(':');
@@ -68,7 +85,8 @@ internal static class DockBubbleSignals {
             using var p=Process.GetProcessById((int)pid);
             string label=Label(p.ProcessName);
             if(label is "AI-Island" or "TideDock" or "TideDock.Settings" or "ShellExperienceHost" ||
-               (SuiteLink.Messages && label is ("微信" or "QQ")) || (SuiteLink.Agents && label.Equals("Codex",StringComparison.OrdinalIgnoreCase)))return;
+               (SuiteLink.Messages && label is ("微信" or "QQ")) ||
+               (SuiteLink.Agents && p.ProcessName.Equals("Codex",StringComparison.OrdinalIgnoreCase)))return;
             await Task.Delay(SuiteLink.Toasts?1600:300);
             if(!SuiteLink.Flashes || App.ShuttingDown || !Valid(h,pid) || Win32.GetForegroundWindow()==h ||
                (native.TryGetValue(label,out long seen) && seen>=at-4000))return;

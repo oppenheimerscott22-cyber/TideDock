@@ -25,7 +25,15 @@ internal sealed class BubbleQueue {
     internal bool Accept(Bubble item,long now){
         if(item.Key!="" || item.Kind=="preview")return true;
         // Repeated copies from Windows and local IM recognition share a short window.
-        int fingerprint=HashCode.Combine(item.Title.Trim(),item.Body.Trim());
+        // ChatGPT's Windows sender is also used by Codex. Do not merge
+        // unrelated approvals, failures or concurrent tasks by app/time alone.
+        string title=item.Title.Trim(),body=item.Body.Trim();
+        if((item.Kind=="toast" && title is "ChatGPT" or "Codex") ||
+           (item.Kind=="agent" && title=="Codex · 任务完成")){
+            if(body.StartsWith("任务完成 · ",StringComparison.Ordinal))body=body["任务完成 · ".Length..];
+            if(body.Length>=8 && body!="点击查看结果")title="OpenAI · 通知";
+        }
+        int fingerprint=HashCode.Combine(title,body);
         if(recent.TryGetValue(fingerprint,out long last) && now-last<3500)return false;
         if(recent.Count>=96)recent.Remove(recent.MinBy(k=>k.Value).Key);
         recent[fingerprint]=now;

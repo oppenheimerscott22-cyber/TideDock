@@ -51,7 +51,6 @@ public static class CapsuleGlass {
         int value=NoBackdrop;
         DwmSetWindowAttribute(handle,BackdropAttribute,ref value,sizeof(int));
     }
-    public static System.Windows.Media.Effects.Effect LightInkEdge=>InkEdge.For(true);
     public static readonly SolidColorBrush Wash;
     public static readonly LinearGradientBrush Rim;
     static CapsuleGlass(){

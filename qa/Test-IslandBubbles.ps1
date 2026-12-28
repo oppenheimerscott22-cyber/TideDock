@@ -9,6 +9,26 @@ $queue=$lib.GetType('AI_Island.Services.BubbleQueue',$true)
 $bubble=$lib.GetType('AI_Island.Services.Bubble',$true)
 $music=$lib.GetType('AI_Island.Services.MediaCard',$true)
 $popup=$lib.GetType('AI_Island.Views.MsgPopupWindow',$true)
+$notices=$lib.GetType('AI_Island.Services.MusicNotices',$true)
+$source=$notices.GetMethod('Matches',$static)
+if(!$source.Invoke($null,@('','C:\Music\cloudmusic.exe','每日推荐')) -or
+   !$source.Invoke($null,@('网易云音乐','','')) -or
+   $source.Invoke($null,@('网易云音乐助手','another.exe','每日推荐'))){throw 'App routing'}
+$classes=$notices.GetMethod('PopupClass',$static)
+foreach($c in 'DesktopLyrics','MiniPlayer','OrpheusBrowserHost','tooltips_class32'){
+    if($classes.Invoke($null,@($c))){throw "Unexpected popup: $c"}
+}
+if(!$classes.Invoke($null,@('SystemHintWindow'))){throw 'Missing player popup class'}
+$format=$notices.GetMethod('Format',$static)
+$filter=$notices.GetMethod('Accept',$static)
+$daily=$format.Invoke($null,@([string[]]@('网易云音乐','每日推荐','精选已更新','立即查看'),$false))
+$corner=$format.Invoke($null,@([string[]]@('每 日 推 荐','精选已更新'),$true))
+$release=$format.Invoke($null,@([string[]]@('新歌上线','测试'),$true))
+if($daily.Title -ne '网易云音乐 · 每日推荐' -or $daily.Kind -ne 'toast' -or !$daily.Open -or $daily.Body -ne '精选已更新' -or
+   $release.Title -ne '网易云音乐 · 新歌动态' -or $format.Invoke($null,@([string[]]@('播放','上一首'),$true))){throw 'Music notification routing'}
+if(!$filter.Invoke($null,@($daily,0L)) -or $filter.Invoke($null,@($corner,800L)) -or !$filter.Invoke($null,@($release,810L)) -or
+   !$filter.Invoke($null,@($daily,14000L))){throw 'Player popup and Windows toast deduplication'}
+'PASS NetEase: recommendation, new release, player action, native + local dedupe, no lyrics / tray hovers'
 # No visible host: an update waits without interrupting full-screen work.
 # Replacing it and then ignoring it must not leave a stale reminder.
 $releaseNotice=$popup.GetMethod('ReleaseNotice',$static)

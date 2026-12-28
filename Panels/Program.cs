@@ -77,9 +77,6 @@ public sealed partial class DesktopPanel:Window {
         // The native backplate already has the capsule wash. A second
         // theme-colored veil here would turn it into an opaque-looking sheet.
         liquidFace.Color=clear?Colors.Transparent:Solid(dark?"#1C222A":"#F6F6F6");
-        // Start uses solid glyphs in BOTH themes, not a contrast shader.
-        if(clear && !plainStart)Resources["GlassInk"]=Resources["TitleInk"]=InkEdge.For(dark);
-        else{Resources.Remove("GlassInk");Resources.Remove("TitleInk");}
         string panel=dark?"#12FFFFFF":"#65FFFFFF";
         string field=dark?"#20080B0F":"#20FFFFFF";
         if(classic){
@@ -125,10 +122,9 @@ public sealed partial class DesktopPanel:Window {
     TextBlock Txt(string s,double size=14,Brush? color=null,bool bold=false){
         var t=new TextBlock{Text=s,FontFamily=Body,FontSize=Math.Max(12.5,size),
             Foreground=color??Ink,VerticalAlignment=VerticalAlignment.Center,FontWeight=bold?FontWeights.SemiBold:FontWeights.Medium,TextTrimming=TextTrimming.CharacterEllipsis};
-        if(page!=1)t.SetResourceReference(EffectProperty,bold||size>=16?"TitleInk":"GlassInk");
         return t;
     }
-    TextBlock Glyph(string s,double size=16,Brush? color=null){var t=Txt(s,size,color);t.FontFamily=Symbols;t.FontWeight=FontWeights.Normal;if(page!=1)t.SetResourceReference(EffectProperty,"GlassInk");t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
+    TextBlock Glyph(string s,double size=16,Brush? color=null){var t=Txt(s,size,color);t.FontFamily=Symbols;t.FontWeight=FontWeights.Normal;t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
     ScrollViewer Scroll(UIElement p)=>new(){Content=p,Background=hit,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,PanningMode=PanningMode.VerticalOnly};
     static readonly ControlTemplate Plain=MakeTemplate();
     static ControlTemplate MakeTemplate(){
@@ -190,7 +186,6 @@ public sealed partial class DesktopPanel:Window {
         var g=Box("36 * 32");Put(g,Glyph("\uE721",15,Soft));
         var f=new TextBox{Template=(ControlTemplate)FindResource("GlassEdit"),Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=selection,SelectionOpacity=.92,
             VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,Padding=new(0),FocusVisualStyle=null};
-        if(page!=1)f.SetResourceReference(EffectProperty,"GlassInk");
         g.Background=hit;
         AutomationProperties.SetName(f,hint);
         var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;
@@ -312,7 +307,7 @@ public sealed partial class DesktopPanel:Window {
         Background=Clear;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;
         ShowInTaskbar=false;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
-        if(page==1)TextOptions.SetTextRenderingMode(this,TextRenderingMode.Grayscale);
+        TextOptions.SetTextRenderingMode(this,TextRenderingMode.Grayscale);
         Content=new Viewbox{Child=stage,Stretch=Stretch.Fill};
         message.HorizontalAlignment=HorizontalAlignment.Center;message.VerticalAlignment=VerticalAlignment.Bottom;
         message.Margin=new(0,0,0,22);message.Padding=new(14,9,14,9);message.MaxWidth=550;message.Foreground=Brushes.White;message.Background=B("#F0222630");

@@ -13,7 +13,13 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     long started;
     public bool Ready {get;private set;}
     public Action? OpenUpdates {get;set;}
-    public string ToastState {get;private set;}="";
+    string toastState="";
+    int banners=-1,shown;
+    public string ToastState=>toastState+(banners switch{
+        -2=>" · 横幅设置异常，正在回退",
+        >=0 when toastState=="已连接 Windows 通知"=>$" · 已接管 {banners} 个应用横幅 · 已弹出 {shown} 条通知",
+        _=>""
+    });
     public string LyricState {get;private set;}="";
     public string LyricMode {get;private set;}="off";
     public string RecordState {get;private set;}="off";
@@ -91,11 +97,17 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
             if(LyricState!=mode){LyricState=mode;changed();}
             return;
         }
+        if(message=="toastShown" && Ready){shown++;return;}
+        if(message.StartsWith("banners:",StringComparison.Ordinal) && Ready &&
+           int.TryParse(message[8..],out int count) && count>=-2){
+            if(count!=banners){banners=count;changed();}
+            return;
+        }
         if(message.StartsWith("toasts:",StringComparison.Ordinal) && Ready){
             var next=message[7..] switch{
                 "ready"=>"已连接 Windows 通知","denied"=>"尚未获准读取通知","error"=>"通知服务暂不可用","off"=>"未开启系统通知",_=>"正在检查权限"
             };
-            if(next!=ToastState){ToastState=next;changed();}
+            if(next!=toastState){toastState=next;changed();}
             return;
         }
         if(!agents||!Ready||!message.StartsWith("activity:"))return;
@@ -115,7 +127,8 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         bool planned=stopping;
         TideLyrics.LyricLease.Recover(p.Id);
         TideMusic.HeartWindow.Recover(p.Id);
-        p.Dispose();child=null;Ready=stopping=false;ToastState=LyricState="";RecordState=LyricMode="off";
+        TideNotices.BannerLease.Recover(p.Id);
+        p.Dispose();child=null;Ready=stopping=false;toastState=LyricState="";banners=-1;shown=0;RecordState=LyricMode="off";
         if(closed)return;
         if(Environment.TickCount64-started>60000)failures=0;
         State=!enabled?"已关闭":code==17?"已有独立岛，请先退出旧版":"已退出，请重新开启";
@@ -136,6 +149,7 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         try{child.StandardInput.Close();child.WaitForExit(2200);}catch{}
         TideLyrics.LyricLease.Recover(child.Id);
         TideMusic.HeartWindow.Recover(child.Id);
+        TideNotices.BannerLease.Recover(child.Id);
         child.Dispose();child=null;
     }
 }

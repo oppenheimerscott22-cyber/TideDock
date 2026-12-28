@@ -81,7 +81,7 @@ internal static class CardSkin {
     public static TextBlock Text(string label,double size=13,Brush? color=null)=>new(){
         Foreground=color??Brushes.White,Text=label,FontFamily=Face,FontSize=size,
         FontWeight=FontWeights.Medium,VerticalAlignment=VerticalAlignment.Center,
-        TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap,Effect=CapsuleGlass.LightInkEdge
+        TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap
     };
     public static Border Surface(UIElement child,CornerRadius corner,Thickness pad,bool hint=false)=>new(){
         Background=hint?Tip:Menu,BorderBrush=hint?TipEdge:MenuEdge,BorderThickness=new Thickness(1),CornerRadius=corner,
@@ -114,6 +114,8 @@ internal sealed class CardWindow:Window {
         Content=card;UseLayoutRounding=true;
         card.SizeChanged+=(_,e)=>card.Clip=new RectangleGeometry(new Rect(e.NewSize),corner,corner);
         TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this,TextRenderingMode.Grayscale);
+        TextOptions.SetTextHintingMode(this,TextHintingMode.Fixed);
         IsHitTestVisible=input;
         Closed+=(_,_)=>{StopFrames();pane.Dispose();};
         IsVisibleChanged+=(_,_)=>{if(!IsVisible){StopFrames();pane.Hide();}};
@@ -179,6 +181,20 @@ internal sealed class CardWindow:Window {
         IsHitTestVisible=true;
         Activate();
     }
+    // Menus and hints have no glyph outline. Use the existing one-shot brightness
+    // probe, never a second glass layer. Quick Settings keeps its own 21 inks.
+    internal readonly SolidColorBrush MenuInk=new(Colors.White);
+    internal readonly SolidColorBrush MenuAccent=new(Color.FromRgb(160,228,255));
+    async void ReadMenuTone(int x,int y,int w,int h){
+        try{
+            var bits=await System.Threading.Tasks.Task.Run(()=>QuickContrast.Sample(x,y,w,h));
+            if(bits==null || !IsVisible || Retiring || card.Background==CardSkin.Flat)return;
+            if(System.Numerics.BitOperations.PopCount(bits.Value)>=11){
+                MenuInk.Color=Color.FromRgb(7,10,15);
+                MenuAccent.Color=Color.FromRgb(0,69,94);
+            }
+        }catch(Exception){/* Keep the default ink if sampling fails. */}
+    }
     public void Present(Desk monitor,int cx,int edgeY,bool hint){
         var s=monitor.Scale;
         double maxW=monitor.Width/s-22;
@@ -196,6 +212,7 @@ internal sealed class CardWindow:Window {
         bool animate=input && PanelEntrance.Enabled(GlassMenu.Motion);
         IsHitTestVisible=input;
         px=x;py=y;pw=width;ph=height;dpi=s;
+        if(!Reuse && !SystemParameters.HighContrast)ReadMenuTone(x,y,width,height);
         if(animate)y+=PanelEntrance.Offset(s,0);
         appliedY=y;card.Opacity=animate?.42:1;
         Left=x/s;Top=y/s;
@@ -219,6 +236,7 @@ internal sealed class GlassTip:IDisposable {
         var label=CardSkin.Text(text,14);
         label.MaxWidth=Math.Min(320,desk.Width/desk.Scale-54);
         window=new CardWindow(CardSkin.Surface(label,new CornerRadius(21),new Thickness(16,9,16,9.5),true),false);
+        label.Foreground=window.MenuInk;
         window.Present(desk,anchorX,barTop,true);
     }
     public void Hide(){
@@ -297,11 +315,11 @@ internal static class GlassMenu {
             var label=item.Text??"";
             bool check=item is Forms.ToolStripMenuItem{Checked:true};
             bool toggle=item.Tag is true;
-            var icon=CardSkin.Text(item.Enabled?Symbol(label,toggle,check):"\uE909",item.Enabled?13:15,check||!item.Enabled?CardSkin.Ice:Brushes.White);
+            var icon=CardSkin.Text(item.Enabled?Symbol(label,toggle,check):"\uE909",item.Enabled?13:15,check||!item.Enabled?window.MenuAccent:window.MenuInk);
             icon.FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
             icon.Width=30;icon.TextAlignment=TextAlignment.Center;
             if(toggle && !check)icon.Opacity=.5;
-            var txt=CardSkin.Text(label,item.Enabled?13.5:12.5);
+            var txt=CardSkin.Text(label,item.Enabled?13.5:12.5,window.MenuInk);
             if(!item.Enabled)txt.FontWeight=FontWeights.SemiBold;
             txt.Margin=new Thickness(5,0,0,0);
             var content=new DockPanel{LastChildFill=true};

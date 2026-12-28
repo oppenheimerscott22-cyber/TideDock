@@ -207,6 +207,10 @@ public partial class TokenWindow : Window
         if(rows.Any(r=>r.Agent==DshJournal.App))Notes.Text+="\nDSH 统计本机 v3 会话，子会话继承的消息按 ID 去重。";
         else if(FilterName(filter)==DshJournal.App && !report.Rows.Any(r=>r.Agent==DshJournal.App))
             Notes.Text+="\nDSH 需要 v3 会话记录；读取压缩记录还需 Island/tools/libzstd.dll。";
+        if(ByteClients.IsClient(FilterName(filter))){
+            Notes.Text+="\n只统计带时间、请求 ID 和 Token 数的记录。不把任务次数、上下文或额度当用量。";
+            if(!report.Rows.Any(r=>r.Agent==FilterName(filter)))Notes.Text+="\n客户端未提供用量时，可在 TokenUsage\\"+FilterName(filter)+" 中放入用量 JSONL。";
+        }
         if(filter==AllAgents || FilterName(filter)=="Antigravity")
             Notes.Text+="\nAntigravity  ·  "+agState+(q==null?"":$"   /   {q.Group} {q.Name}额度已用 {q.UsedPercent:0.#}%（{acc!.CheckedAt.LocalDateTime:MM/dd HH:mm} 缓存）");
         if(money&&missing>0)Notes.Text+="\n点右上角「单价」填写实际模型价格。尚未定价的模型不参与费用合计。";
