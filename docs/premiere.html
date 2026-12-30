@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我不想每次换屏都重排桌面，所以做了潮汐桌面｜卡片收成环，布局分屏记</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="我不想为了桌面美化和日常工作装好几个软件，也不想一换屏就重排桌面。看看潮汐怎么把卡片收成环、记住每块屏的布局，还能让手机接着电脑上的 AI 会话改稿。"><title>不想再装好几个软件，我把桌面美化和生产力工具做进了潮汐桌面｜收纳成环、换屏归位、AI 跨端续聊</title>
 <style>
 *{margin:0;box-sizing:border-box}body{width:1080px;height:1920px;overflow:hidden;background:#06070a;font:36px/1.4 "Microsoft YaHei UI",sans-serif;color:#fbfbff}main{position:absolute;width:1080px;height:1920px;overflow:hidden;transform-origin:0 0;text-align:center;isolation:isolate}
 #field,.sheen{position:absolute;inset:-16%;z-index:-1;background:radial-gradient(ellipse at 45% 48%,#1b2b4a,transparent 57%),#030409}
@@ -50,18 +50,29 @@ main{left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--s));transform-o
 .reason em{font-style:normal;background:linear-gradient(110deg,#90ddff,#8aaaff);background-clip:text;color:transparent}
 .answer{font-size:64px;white-space:nowrap;font-weight:600}
 .promise{color:#c6dcff;font-size:39px;white-space:nowrap}
-.bead{width:46px;height:46px;border-radius:13px;background:linear-gradient(146deg,#fff,#5eb1ff);box-shadow:inset 0 2px 2px #fffe,0 0 27px #388dff54}
+.unit{display:grid;justify-items:center;align-content:center;gap:16px;font-size:32px;font-weight:600;border-radius:44px}
+.unit svg{width:72px;height:72px;fill:none;stroke:#a9d8ff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#stage .product{font-size:108px;font-weight:700;letter-spacing:-.05em;white-space:nowrap}
+#stage .reason{font-size:83px}
+#stage .promise{font-size:40px}
+#stage .seed{background:linear-gradient(140deg,#edf9ff,#70bbff);box-shadow:0 0 26px #5badff70;border-radius:9px}
+#stage .introIcon{width:214px;height:214px;border-radius:24%;filter:drop-shadow(0 16px 50px #4ca6ff55)}
+#stage .under{font-size:34px;letter-spacing:.05em;color:#abd5ff;white-space:nowrap}
+.phone .line{font-size:26px;padding:19px 18px}
+#stage .phone b{font-size:32px}
+#stage .device:not(.phone) .line{font-size:31px}
+#stage .device:not(.phone){padding-left:38px}
 @media(max-width:400px){.chapters button{padding:9px 1.45vw}}
 </style>
 <main><div id="field"></div><div class="sheen"></div><div class="sheen"></div><div id="over"></div><div id="head"></div><div id="sub"></div><div id="stage"></div><div id="foot"></div><div id="wipe"></div></main>
 <script>
 const $=x=>document.querySelector(x),stage=$('#stage'),logo=new Image();logo.src='TideDock.png'
-const lengths=[256,320,320,256,256,128], starts=lengths.map((_,i)=>lengths.slice(0,i).reduce((a,b)=>a+b,0))
+const lengths=[640,320,320,256,256,128], starts=lengths.map((_,i)=>lengths.slice(0,i).reduce((a,b)=>a+b,0))
 const scenes=[
 ['潮汐桌面    /    桌面收纳','六张卡片，收成一圈。','转到「项目」，找到设计稿。','潮汐栖境   ·   开发预览'],
 ['潮汐桌面    /    换屏记忆','换屏，不用重摆。','新屏自动适配，接回原屏恢复布局。','潮汐栖境   ·   开发预览'],
-['潮汐桌面    /    智能岛','两个任务，一眼看清。','不同应用分开显示，完成后直接打开。','智能岛   ·   任务状态示意'],
-['潮汐桌面    /    潮汐互联','离开电脑，继续聊。','同一段对话，不必从头解释。','潮汐互联   ·   Windows  +  Android'],
+['潮汐桌面    /    智能岛','一个 AI，一枚胶囊。','分开看进度，点开胶囊回到任务。','智能岛   ·   任务状态示意'],
+['潮汐桌面    /    潮汐互联','电脑起稿，手机改。','接着刚才的 Codex 会话，不用复制粘贴。','潮汐互联   ·   Windows  +  Android'],
 ['','','','GPT 制作    ·    产品交互示意']]
 const clamp=n=>Math.min(1,Math.max(0,n)),ease=x=>1-(1-clamp(x))**4,step=(t,a,b)=>ease((t-a)/b),pop=x=>1+2.22*(clamp(x)-1)**3+1.22*(clamp(x)-1)**2
 let t,id,els=[],idx=0
@@ -78,19 +89,39 @@ function render(chapter,frame){
  ;[over,head,sub,foot].forEach((v,i)=>{let el=$(['#over','#head','#sub','#foot'][i]),z=step(t,.06+i*.112,.68);el.textContent=v;el.style.opacity=z*(i>1?.78:1);el.style.transform='translateY('+((1-z)*53)+'px)'})
  $('#wipe').style.opacity=scene===4?0:out*.95
  document.querySelectorAll('.sheen').forEach((el,k)=>{el.style.transform='translateY('+(100*Math.sin(t*.55+scene*2)+k*155)+'px) rotate('+(-31+scene*6+Math.cos(t*.47)*7+k*10)+'deg)';el.style.opacity=k?.6:1})
- stage.style.transform='scale('+(1+t*.012+out*.14)+')'
+ stage.style.transform='scale('+(1+t*(scene===-1 ? .003 : .012)+out*.14)+')'
  const bars='<span class="bars">'+('<i></i>'.repeat(6))+'</span>'
  if(scene===-1){
-   const next=step(t,.75,.56),why=step(t,1.96,.64),feature=step(t,2.48,.62)
-   const shift=-134*why
-   put('我不想每次<em>换屏</em>，','reason',0,-169+shift+30*(1-a),.98+.02*a,.85+.15*a)
-   put('都重排一次桌面。','reason',0,-35+shift+46*(1-next),1,next)
-   put('所以，我做了潮汐桌面。','answer',0,33+40*(1-why),1,why)
-   put('卡片收成环，每块屏记住自己的布局。','promise',0,154+35*(1-feature),1,feature)
-   const p=pop((t-2.16)/1.04)
+   const shift=step(t,3.13,.48),join=step(t,5.65,.8),rise=step(t,6.04,.85)
+   const first=step(t,.76,.6),second=step(t,3.34,.54),last=step(t,4.02,.5)
+   const statement=step(t,6.46,.72),tag=step(t,7.07,.64),example=step(t,8.33,.73)
+   put('为了让桌面<em>好看又好用</em>，','reason',0,-490+36*(1-a)-70*shift,.98+.02*a,(1-shift)*(.86+.14*a))
+   put('我装了好几个软件。','reason',0,-360+46*(1-first)-70*shift,1,first*(1-shift))
+   put('一换屏，','reason',0,-490+40*(1-second)-70*join,1,second*(1-join))
+   put('桌面又得<em>重新摆一遍</em>。','reason',0,-360+40*(1-last)-70*join,1,last*(1-join))
+   const items=[
+     ['玻璃应用坞','M3 8h26v16H3z M8 15h2v2H8z M15 15h2v2h-2z M22 15h2v2h-2z'],
+     ['桌面歌词','M12 23V8l15-3v15 M12 23a4 4 0 1 1-4-4h4 M27 20a4 4 0 1 1-4-4h4'],
+     ['文件收纳','M3 7h10l3 4h13v15H3z M3 14h26'],
+     ['消息提醒','M4 24h24l-3-5v-6a9 9 0 0 0-18 0v6z M14 28h4'],
+     ['AI 进度','M4 17v-3 M10 22V9 M16 27V5 M22 21V11 M28 17v-3'],
+     ['跨端续聊','M17 23H3V6h24v4 M8 27h9 M21 13h8v15h-8z M24 25h2']
+   ]
+   const squeeze=pop((t-3.42)/.89)
+   items.forEach(([label,d],i)=>{
+     const show=pop((t-1.05-i*.115)/.64),mix=step(t,5.5+i*.047,.86)
+     const x=((i%3)-1)*279*(1-squeeze)+((i%2)-.5)*246*squeeze
+     const y=(i<3?-34:207)*(1-squeeze)+(Math.floor(i/2)-1)*211*squeeze+97*squeeze
+     put('<svg viewBox="0 0 32 32"><path d="'+d+'"/></svg>'+label,'glass unit',x*(1-mix),y*(1-mix)+44*(1-show),show*(1-.93*mix)*(1-.14*squeeze),show*(1-mix),0,226,200)
+   })
+   put('<img src="'+logo.src+'" class="introIcon" alt="">','',0,-382*rise,pop((t-5.94)/.95),rise)
+   put('所以，我做了','under',0,-167+32*(1-statement),1,statement)
+   put('潮汐桌面','product',0,-47+24*(1-statement),1,statement)
+   put('把桌面美化和生产力工具装进一个应用。','promise',0,100+36*(1-tag),1,tag)
+   put('卡片收成环，每块屏都记得怎么摆。','under',0,348+24*(1-example),1,example)
    for(let i=0;i<6;i++){
-     const rad=(i+p)*Math.PI/3
-     put('','bead',((i%3)-1)*59*(1-p)+88*Math.sin(rad)*p,381+(i<3?-29:29)*(1-p)-88*Math.cos(rad)*p,.8*pop((t-1.64-.04*i)/.43),step(t,1.64+.04*i,.43),p*90)
+     const rad=(i+pop((t-8.34)/1.02))*Math.PI/3
+     put('','seed',68*Math.sin(rad),498-68*Math.cos(rad),example,example,0,28,28)
    }
  }else if(scene===0){
  const circle=pop((t-1.01)/.95),turn=pop((t-2.06)/.78)+pop((t-2.94)/.78),open=pop((t-3.77)/.68)
@@ -118,13 +149,13 @@ function render(chapter,frame){
  put(bars+'09:41','glass chip',0,-148,1.13*a-.43*z,a)
  put('Codex <small>'+Math.floor(32*clamp(z))+' tok/s</small>','glass chip',-287*z,-148,.83*z,z)
  put('WorkBuddy <small>'+Math.floor(25*clamp(m))+' tok/s</small>','glass chip',289*m,-148,.73*m,m)
- put('Codex　整理文档','glass chip',0,47,z,z*(1-done))
+ put('Codex　写海报标题','glass chip',0,47,z,z*(1-done))
  put('WorkBuddy　生成周报','glass chip',0,223,m,m)
- put('✓　文档已整理　<small>打开文件</small>','glass chip',0,47,.7+.3*done,done)
+ put('✓　标题已写好　<small>查看会话</small>','glass chip',0,47,.7+.3*done,done)
  }else if(scene===3){
- let z=pop((t-1.03)/.94),b=step(t,2.1,.42),c=step(t,2.94,.43)
- put('<b>电脑　/　海报方案</b><br><div class="line">保留第二稿。</div><br><div class="line reply" style="opacity:'+b+'">标题再短一点。</div><br><div class="line" style="opacity:'+c+'">潮汐之间</div>','device',-67*z,-120*z,.78+.22*a,a,-4*z,789,538)
- put('<b>同一会话</b><br><div class="line">保留第二稿。</div><div class="line reply" style="opacity:'+b+'">标题再短一点。</div><div class="line" style="opacity:'+c+'">潮汐之间</div>','device phone',220,110+(1-z)*520,z,z,4,366,653)
+ let z=pop((t-1.03)/.94),b=step(t,2.1,.42),c=step(t,2.94,.43),reply=step(t,2.31,.42),sync=step(t,3.16,.43)
+ put('<b>电脑　/　Codex</b><br><div class="line">潮汐之间，一切就位</div><br><div class="line reply" style="opacity:'+reply+'">再短一点。</div><br><div class="line" style="opacity:'+c+'">潮汐之间</div>','device',-67*z,-120*z,.78+.22*a,a,-4*z,789,538)
+ put('<b>手机 · 原会话</b><br><div class="line">潮汐之间，一切就位</div><div class="line reply" style="opacity:'+b+'">再短一点。</div><div class="line" style="opacity:'+sync+'">潮汐之间</div>','device phone',220,110+(1-z)*520,z,z,4,366,653)
  }else{
  put('<img class="logo" alt="" src="'+logo.src+'">','',0,-376,.85*pop(t/.55),a)
  put('潮汐桌面','title',0,-116,1,step(t,.1,.5))
@@ -140,13 +171,13 @@ function render(chapter,frame){
  stage.querySelectorAll('.bars i').forEach((el,i)=>el.style.height=15+39*Math.abs(Math.sin(t*6+i*.64))+'px')
 }
 </script>
-<nav class="chapters" aria-label="跳到重点演示">
+<nav class="chapters" aria-label="跳到初衷或功能演示">
 <button>初衷</button><button>收纳</button><button>换屏记忆</button><button>智能岛</button><button>手机续聊</button><button>应用坞</button>
 </nav>
 <div class="controls">
 <a href="./" aria-label="返回潮汐桌面官网">返回</a>
 <button type="button" id="play">暂停</button>
-<input type="range" id="seek" min="0" max="1535" value="0" aria-label="短片进度">
+<input type="range" id="seek" min="0" max="1919" value="0" aria-label="短片进度">
 <output>0:00</output>
 </div>
 <script>
@@ -192,5 +223,5 @@ addEventListener('resize',fit);
 addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();play.click()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 fit();
-if(matchMedia('(prefers-reduced-motion: reduce)').matches){paint(215);pause()}else start();
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){paint(533);pause()}else start();
 </script></html>
