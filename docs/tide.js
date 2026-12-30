@@ -234,6 +234,8 @@ routes.forEach(button=>button.addEventListener('click',()=>{
  function play(i){
    current=i;
    const [pc,context,mobile,q,a,note]=scenes[i];
+   const flow=[['发送消息','同步回复'],['切换档位','返回结果'],['尝试重连','恢复连接']][i];
+   all('.tl-wire span').forEach((el,k)=>el.textContent=flow[k]);
    controls.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
    $('.tl-pc .tl-agent').textContent=pc;$('.tl-old').textContent=context;
    $('.tl-phone .tl-agent').textContent=mobile;
