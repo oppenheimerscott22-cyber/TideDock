@@ -262,6 +262,44 @@ routes.forEach(button=>button.addEventListener('click',()=>{
    visible=entry.isIntersecting;
  },{threshold:.35}).observe(demo);
 })();
+;(()=>{
+ const lab=document.querySelector('.orbit-lab'),slots=[...lab.querySelectorAll('.orbit-slot')],core=lab.querySelector('.orbit-core'),toggle=lab.querySelector('.orbit-switch');
+ const samples=['会议纪要.docx · 本周计划.pdf','海报初稿.png · 封面.jpg','浏览器 · 计算器','海岸.mov · 花絮.mp4','夜航.flac · 潮声.wav','设计稿.fig · 说明.md'];
+ let selected=0,cards=false,angle=0,frame=0,progress=0;
+ function draw(){
+   slots.forEach((b,i)=>{
+     const a=(i-angle)*Math.PI/3;
+     const x=50+36*Math.sin(a),y=50-36*Math.cos(a);
+     b.style.setProperty('--x',(x+(26+48*(i%2)-x)*progress)+'%');
+     b.style.setProperty('--y',(y+(20+30*Math.floor(i/2)-y)*progress)+'%');
+   });
+ }
+ function select(index){
+   cancelAnimationFrame(frame);
+   const start=angle,from=progress,delta=((index-start)%6+6)%6;
+   const end=start+(delta>3?delta-6:delta),time=performance.now();
+   selected=index;core.textContent=slots[index].textContent;
+   slots.forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)));
+   lab.querySelector('.orbit-files').textContent=samples[index];
+   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+   function move(now){
+     const t=reduced||document.body.classList.contains('paused')?1:Math.min(1,Math.max(0,(now-time)/600));
+     const k=1+2.35*(t-1)**3+1.35*(t-1)**2;
+     angle=start+(end-start)*k;progress=from+(Number(cards)-from)*k;draw();
+     if(t<1)frame=requestAnimationFrame(move);
+   }
+   move(time);
+ }
+ slots.forEach((b,i)=>b.onclick=()=>select(i));
+ core.onclick=()=>select((selected+1)%6);
+ toggle.onclick=()=>{
+   cards=!cards;lab.classList.toggle('cards',cards);
+   lab.querySelector('h3').textContent=cards?'卡片收纳':'圆环收纳';
+   lab.querySelector('p').textContent=cards?'点击卡片查看分类。切回圆环时保留当前选择。':'点击分类，让它旋转到顶部。点击圆心，依次翻看。';
+   toggle.textContent=cards?'切换到圆环':'切换到卡片';select(selected);
+ };
+ select(0);
+})();
 
 ;(()=>{
 const root=document.getElementById('tide112');if(!root)return;
