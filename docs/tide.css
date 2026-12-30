@@ -200,3 +200,44 @@ body.paused .relay-display>*{transition:none}
 @media(max-width:850px){#relay{grid-template-columns:minmax(0,1fr);gap:22px}.relay-display{height:275px}#relay-state{min-height:3.7em}}
 @media(max-width:440px){.relay-modes{display:flex}.relay-modes button{flex:auto;font-size:14px;padding:8px 4px}#relay-state{min-height:5.55em}.relay-island{padding:0 13px}}
 @media(prefers-reduced-motion:reduce){.relay-display>*{transition:none}}
+
+/* Tide Link • isolated two-device stage */
+.tl-choices,.tl-footer,.tl-demo,.tl-top{display:flex;align-items:center}
+.tl-choices{gap:6px;margin:32px 0 18px;flex-wrap:wrap}
+.tl-choices button,.tl-replay{padding:9px 18px;border:1px solid var(--edge);border-radius:30px;font-size:14px}
+.tl-choices [aria-pressed=true]{background:#c0efff;color:#05152b}
+.tl-demo{isolation:isolate;position:relative;overflow:hidden;padding:5% 9%;border:1px solid #649ad455;border-radius:32px;background:radial-gradient(ellipse at 60% 90%,#104579,transparent 58%),linear-gradient(125deg,#101e35,#060d19)}
+.tl-demo:before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(#94dfff38 1px,transparent 1px) 0 0/19px 19px;mask-image:linear-gradient(135deg,#000,transparent 64%)}
+.tl-device{position:relative;display:flex;flex-direction:column;background:linear-gradient(145deg,#142740ed,#070f1bf5);border:1px solid #baebff5e;box-shadow:inset 0 1px #ffffff38,0 22px 40px #0005;padding:3%;gap:14px;font-size:clamp(14px,1.3vw,18px)}
+.tl-pc{width:53%;border-radius:16px;margin-bottom:3%}
+.tl-pc:after{content:'';position:absolute;top:100%;left:30%;width:40%;height:12%;background:linear-gradient(#2e4560,#6890b7);clip-path:polygon(35% 0,65% 0,69% 86%,100% 93%,100% 100%,0 100%,0 93%,31% 86%)}
+.tl-top{font-size:.77em;color:var(--dim);gap:10px}
+.tl-top i{width:6px;height:6px;border-radius:50%;background:#a6eaff;box-shadow:10px 0 #829ab4,20px 0 #496380;margin-right:22px}
+.tl-agent{font-weight:600;line-height:1.3}
+.tl-phone{width:29%;border-radius:30px;padding:4% 2% 2%;min-height:345px;box-shadow:inset 0 0 0 4px #0006,0 20px 36px #0004}
+.tl-phone:before,.tl-home{content:'';background:#03070c;border-radius:20px;align-self:center;width:30%;height:9px;position:absolute;top:12px}
+.tl-home{position:static;background:#cbe1ec;height:3px;margin-top:auto}
+.tl-msg,.tl-old{font-size:.91em;padding:.6em .9em;border-radius:15px 15px 15px 3px;background:#ffffff13;align-self:flex-start;max-width:95%;overflow-wrap:anywhere}
+.tl-old{color:#c6d6ec}.tl-question{align-self:flex-end;background:#9fe6ff;color:#061729;border-radius:15px 15px 3px 15px}
+.tl-wire{position:relative;flex:1;height:2px;background:#aeeaff36}
+.tl-wire i{position:absolute;left:0;right:0;height:100%;background:linear-gradient(90deg,transparent,#97efff,transparent);filter:drop-shadow(0 0 5px #49dcff);opacity:0}
+.tl-footer{justify-content:space-between;color:var(--dim);font-size:13px;margin:15px 0}
+.tl-replay{color:var(--blue)}.tl-text{max-width:50em;min-height:3.3em;color:#d5e6f9}
+.tl-guide{margin-top:20px;color:var(--dim)}.tl-guide summary,.tl-guide a{cursor:pointer;color:var(--blue)}
+.tl-guide li{margin:8px 0}
+@keyframes tl-pop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes tl-flow{0%{clip-path:inset(0 0 0 100%);opacity:1}50%{clip-path:inset(0);opacity:1}100%{clip-path:inset(0 100% 0 0);opacity:0}}
+.tl-run .tl-msg{animation:tl-pop .46s cubic-bezier(.15,.83,.3,1) both}
+.tl-run .tl-wire i{animation:tl-flow .85s .36s both}
+.tl-run .tl-pc .tl-question{animation-delay:1s}
+.tl-run .tl-pc .tl-answer{animation-delay:1.85s}
+.tl-run .tl-wire i+i{animation-delay:2.17s;animation-direction:reverse;animation-fill-mode:none}
+.tl-run .tl-phone .tl-answer{animation-delay:2.9s}
+.tl-demo[data-scene="2"] .tl-question{background:#ffcf95}
+.paused .tl-demo *{animation:none!important}
+@media(max-width:720px){
+.tl-demo{padding:26px 3%;border-radius:19px}.tl-pc{width:48%}.tl-phone{width:42%;min-height:285px;padding:30px 3% 12px;border-radius:21px}
+.tl-device{font-size:13px;gap:10px}.tl-choices button,.tl-replay{padding:9px 8px;font-size:12px}
+.tl-choices{gap:4px}.tl-top i{display:none}.tl-footer{font-size:12px}.tl-msg,.tl-old{padding:.55em}
+}
+@media(prefers-reduced-motion:reduce){.tl-demo *{animation:none!important}}

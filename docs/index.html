@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>潮汐桌面 1.1.0 · Windows 11 智能岛、通知分流与多屏应用坞</title>
-<meta name="description" content="下载潮汐桌面 1.1.0。老用户无需卸载，在原目录覆盖安装即可保留设置。智能岛支持文件暂存、下载接力，按应用显示 AI 进度，支持通知分流、银链歌词和多屏布局记忆。">
+<title>潮汐桌面 1.1.0 · 电脑与手机续聊、智能岛与多屏应用坞</title>
+<meta name="description" content="下载潮汐桌面 1.1.0。用 Android 手机接着 Windows 电脑原会话聊，切换模型、查看进度。智能岛支持文件暂存、下载接力，按应用显示 AI 进度，支持通知分流、银链歌词和多屏布局记忆。">
 <link rel="icon" href="TideDock.png">
-<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css?v=104"><script defer src="tide.js?v=104"></script></head>
+<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css?v=1102"><script defer src="tide.js?v=1102"></script></head>
 <body id="top"><header><nav class="wrap"><a class="brand" href="#top"><img src="TideDock.png" width="34" height="34" alt="">潮汐桌面</a>
-<a href="#play">体验智能岛</a><a href="#listening">银链歌词</a><a href="#glass">外观</a><a href="#install">下载与更新</a><a class="home" href="../">项目站 ↗</a><button id="motion" aria-label="暂停背景动效" title="暂停背景动效">Ⅱ</button></nav><i id="progress"></i></header>
+<a href="#link">潮汐互联</a><a href="#play">智能岛</a><a href="#listening">银链歌词</a><a href="#glass">外观</a><a href="#install">下载与更新</a><a class="home" href="../">项目站 ↗</a><button id="motion" aria-label="暂停页面动效" title="暂停页面动效">Ⅱ</button></nav><i id="progress"></i></header>
 <main>
 <section id="hero">
 <canvas id="current" aria-hidden="true"></canvas>
@@ -16,9 +16,9 @@
 <a href="#play" data-agent="1" aria-label="查看 WorkBuddy 的任务示例"><b>WorkBuddy</b><span>25 tok/s</span></a>
 </div>
 <h1>潮汐桌面</h1>
-<p>拖到智能岛暂存，悬停应用坞切换窗口，再把文件拖进去。</p>
+<p>电脑上看任务进度，手机上接着聊。</p>
 <div class="actions"><a class="cta upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.1.0/TideDesktop-Setup-1.1.0-win-x64.exe">下载 1.1.0 ↓</a><a class="more" href="https://cnb.cool/oppen-lab/TideDock/-/releases/download/v1.1.0/TideDesktop-Setup-1.1.0-win-x64.exe">国内下载 · Windows</a></div>
-<small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源 ↗</a> &nbsp; · &nbsp; <a href="#relay">体验通知分流</a> &nbsp; · &nbsp; <a href="#install">升级与校验</a> &nbsp; · &nbsp; <a href="#support">问题工单</a></small>
+<small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源 ↗</a> &nbsp; · &nbsp; <a href="#link">体验手机续聊</a> &nbsp; · &nbsp; <a href="#relay">体验通知分流</a> &nbsp; · &nbsp; <a href="#install">升级与校验</a> &nbsp; · &nbsp; <a href="#support">问题工单</a></small>
 </div>
 <div class="demo">
 <div id="balloon" hidden role="status"></div>
@@ -30,10 +30,27 @@
 <button aria-label="音乐" data-title="音乐" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12 M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></button>
 <button aria-label="电池" data-title="电池" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h17v10H2z M22 10v4M6 10v4m3-4v4m3-4v4"/></svg></button></div>
 <span>移近图标，或轻点打开预览</span></div>
-<div class="meta wrap"><span>TIDE DESKTOP &nbsp; / &nbsp; 1.1.0</span><a href="#play" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 05</span></div>
+<div class="meta wrap"><span>TIDE DESKTOP &nbsp; / &nbsp; 1.1.0</span><a href="#link" aria-label="浏览下一节">↓</a><span>01 &nbsp;—&nbsp; 06</span></div>
 </section>
-<section id="play" class="wrap block"><div class="mark">01 &nbsp; / &nbsp; INTERACTION</div><h2>谁在跑，谁做完了？</h2>
-<p class="story">同时开着几个 AI，不必来回切窗口。新版加入 TRAE CN、扣子和豆包工作。开启任务读取后，智能岛按应用分出玻璃胶囊，没在跑任务就不占位置。点一下回到对应应用，右键查看运行详情。只想用智能岛？底部应用坞可以单独关闭。</p>
+<section class="wrap block" id="link" aria-labelledby="link-title">
+<div class="mark">01 &nbsp; / &nbsp; TIDE LINK</div>
+<h2 id="link-title">走到哪，聊到哪。</h2>
+<p class="story">电脑上还在跑的任务，出门后用手机接着聊。选中电脑上的原会话，上一轮的内容还在。消息和回复留在同一条对话里。</p>
+<div class="tl-choices" role="group" aria-label="切换互联演示">
+<button aria-pressed="true">原会话续聊</button><button aria-pressed="false">切换思考档位</button><button aria-pressed="false">断线重连</button>
+</div>
+<div class="tl-demo" data-scene="0">
+<div class="tl-device tl-pc"><div class="tl-top"><i></i>电脑 · 原会话</div><div class="tl-agent">WorkBuddy 国际版</div><div class="tl-old">海报方案 / 第 2 稿</div><div class="tl-msg tl-question">保留第二稿，标题再短一点。</div><div class="tl-msg tl-answer">新标题：潮汐之间</div></div>
+<div class="tl-wire" aria-hidden="true"><i></i><i></i><b></b></div>
+<div class="tl-device tl-phone"><div class="tl-top">潮汐互联</div><div class="tl-agent">手机 · 同一会话</div><div class="tl-msg tl-question">保留第二稿，标题再短一点。</div><div class="tl-msg tl-answer">新标题：潮汐之间</div><div class="tl-home"></div></div>
+</div>
+<div class="tl-footer"><span>动画示意 · 不连接你的设备</span><button type="button" class="tl-replay">↻　重播</button></div>
+<p class="tl-text" aria-live="polite">在手机上选中原任务，发送下一句。电脑原会话收到消息，回复再同步回手机，无需复制聊天记录。</p>
+<details class="tl-guide"><summary>第一次连接，怎么设置？</summary>
+<ol><li>在 Windows 版「潮汐互联」打开扫码配对，用 Android 版扫描电脑上的二维码。</li><li>在电脑上按需开启对话同步与调用智能体。只对信任的设备开启「跟随电脑原会话」。</li><li>在手机选择智能体和原会话。两版 WorkBuddy 需要电脑保持解锁、客户端打开；反重力桌面版先在实际运行环境启用连接组件。</li></ol>
+<a href="#install">下载 Windows 与 Android 版 ↓</a></details></section>
+<section id="play" class="wrap block"><div class="mark">02 &nbsp; / &nbsp; INTERACTION</div><h2>谁在跑，谁做完了？</h2>
+<p class="story">同时开着几个 AI，不必来回切窗口。可分别查看 WorkBuddy 国内版与国际版的活动，任务统计和手机续聊是两项独立功能。开启任务读取后，智能岛按应用分出玻璃胶囊，没在跑任务就不占位置。点一下回到对应应用，右键查看运行详情。只想用智能岛？底部应用坞可以单独关闭。</p>
 <div class="split"><div class="picker" role="group" aria-label="切换交互示意">
 <button aria-pressed="true"><b>智能岛 · 任务胶囊</b><span>一个 Codex 任务就能触发分裂。同一应用并行跑两项，胶囊上显示 ×2。任务完成时，岛上浮出一行结果摘要。</span></button>
 <button aria-pressed="false"><b>自适应应用坞</b><span>应用增加时先延长胶囊，空间用完才缩图标。每块屏幕独立计算，拖动预览可以跨屏。</span></button>
@@ -50,7 +67,7 @@
 <section hidden><div id="panes"><button aria-pressed="true">开始</button><button aria-pressed="false">文件</button><button aria-pressed="false">通知</button><button aria-pressed="false">电池</button></div><div id="pane" aria-live="polite"><b>搜索应用</b><p>在开始图标上停留 250 毫秒，或单击立即展开。</p></div></section>
 <small>交互示意 · 示例数据，不读取你的设备</small></div></div></section>
 <section class="wrap block" id="listening">
-<div class="mark">02 &nbsp; / &nbsp; NOW PLAYING</div>
+<div class="mark">03 &nbsp; / &nbsp; NOW PLAYING</div>
 <div class="duet">
 <div><h2>歌词从岛上<br>垂下来。</h2>
 <p>播放时，屏幕顶边的黑胶合拢转动。拖一下银链上的歌词卡，松手看它摆回来。靠近歌词就能换歌、暂停或喜欢，不必切回播放器。</p>
@@ -63,13 +80,13 @@
 <div class="music-controls"><button id="next-line" aria-label="切换下一句示例歌词">下一句 ↗</button><button id="toggle-disc">暂停黑胶</button></div>
 <small>无声交互示意 · 试试拖动歌词卡</small>
 </div></div></section>
-<section id="glass" class="wrap block"><div class="mark">03 &nbsp; / &nbsp; APPEARANCE</div>
+<section id="glass" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; APPEARANCE</div>
 <div class="gallery"><div><h2>玻璃有层次，<br>文字有对比。</h2><p>在液态玻璃和经典毛玻璃间切换。经典模式跟随系统或应用主题，局部增强字形对比，浅色开始菜单不加描边。智能岛还可以单独选字体。</p>
 <div id="tabs"><button aria-pressed="true">玻璃与兼容</button><button aria-pressed="false">顶部岛</button></div></div>
 <a id="shot" href="glass.png" aria-label="打开设置大图"><img loading="lazy" src="glass.png" alt="玻璃与兼容设置实机截图"><span>放大 ↗</span></a></div>
 <dialog><button aria-label="关闭大图">×</button><img alt="潮汐桌面设置截图"></dialog>
 </section>
-<section id="features" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; TOOLKIT</div><h2>从开工到收工。</h2>
+<section id="features" class="wrap block"><div class="mark">05 &nbsp; / &nbsp; TOOLKIT</div><h2>从开工到收工。</h2>
 <div id="relay" data-mode="island" role="group" aria-labelledby="relay-title">
 <div class="relay-copy">
 <span>1.0.4 &nbsp; / &nbsp; 通知分流演示</span>
@@ -97,12 +114,12 @@
 <article><h3>按屏幕管理窗口</h3><p>任务栏先伸长，再缩图标。悬停放大、滚轮浏览窗口组、拖动预览跨屏。放大倍率和预览等待时间都能调。</p></article>
 <article><h3>文件与通知</h3><p>文件浮窗最多打开七个目录标签。通知可悬停暂停轮播、右键收起。点网络、音量或电池，在快速设置中查看连接状态。</p></article>
 <article><h3>玻璃留在背景</h3><p>托盘动效适配不同刷新率，图标随光标抬起。右键给单个应用加毛玻璃，排除名单优先。WPS、Office 只尝试标题区，不透明的自绘内容可能看不到效果。</p></article>
-<article><h3>看用量，也看余额</h3><p>按智能体筛选用量，查看模型、输入、缓存、输出和估算费用，区分重置公告与个人额度。配置自己的凭据后可查 DeepSeek、阿里云余额和本地支出记录。</p></article>
+<article><h3>看用量，也看余额</h3><p>按智能体筛选用量，查看模型、输入、缓存、输出和估算费用，区分重置公告与个人额度。在账户管理中心配置后，可查 DeepSeek、阿里云等服务的余额和本地支出记录。</p></article>
 <article><h3>没跑任务时，岛上有什么？</h3><p>看时间、天气和性能趋势，管理备忘，或拖入 Excel 课表。微信与 QQ 消息预览、天气和账户查询按需开启。</p></article>
 </div></section>
-<section id="install" class="wrap block"><div class="mark">05 &nbsp; / &nbsp; UPDATE &nbsp; 1.1.0</div><h2>升级，不用从头设置。</h2>
+<section id="install" class="wrap block"><div class="mark">06 &nbsp; / &nbsp; UPDATE &nbsp; 1.1.0</div><h2>升级，不用从头设置。</h2>
 <p class="release-info">Windows 11 x64 · 222.5 MiB · 未签名 EXE · 新装与覆盖更新共用一个安装包</p>
-<p class="story">智能岛和应用坞现在共用一个进程，可分别开关。应用坞两侧放得下桌面图标，文件面板新增搜索和预览，也可切回 Windows 资源管理器。</p>
+<p class="story">Windows 安装包已包含互联服务。Android 公开版沿用 0.8.0 的签名；内部测试版包名不同，会并存，需单独配对。</p>
 <div class="actions mirrors"><a class="cta upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.1.0/TideDesktop-Setup-1.1.0-win-x64.exe">下载 1.1.0 ↓</a><a class="more" href="https://cnb.cool/oppen-lab/TideDock/-/releases/download/v1.1.0/TideDesktop-Setup-1.1.0-win-x64.exe">国内下载 · Windows</a><a class="more" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.0">查看更新内容 ↗</a></div>
 <p class="story">在手机上接着电脑原任务聊，切换模型、查看进度。首次使用，请在电脑的潮汐互联里扫码配对。</p><div class="actions"><a class="cta" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.1.0/TideMobile-0.16.1-android-arm64.apk">Android ARM64 · 0.16.1 ↓</a><a class="more" href="https://cnb.cool/oppen-lab/TideDock/-/releases/download/v1.1.0/TideMobile-0.16.1-android-arm64.apk">国内下载 · Android</a></div><ol class="upgrade-steps">
 <li><b>退出旧版</b><p>从托盘退出潮汐桌面，无需卸载。首次安装直接运行下载的 EXE。</p></li>

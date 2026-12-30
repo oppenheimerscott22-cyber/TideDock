@@ -53,7 +53,7 @@ function tick(t){
 function play(){
  cancelAnimationFrame(raf);document.body.classList.toggle('paused',paused);
  $('#motion').textContent=paused?'▶':'Ⅱ';
- $('#motion').title=paused?'播放背景动效':'暂停背景动效';
+ $('#motion').title=paused?'播放页面动效':'暂停页面动效';
  $('#motion').setAttribute('aria-label',$('#motion').title);
  if(!paused&&active&&!document.hidden)raf=requestAnimationFrame(tick)
 }
@@ -222,3 +222,41 @@ routes.forEach(button=>button.addEventListener('click',()=>{
  routes.forEach(other=>other.setAttribute('aria-pressed',String(other===button)));
  $('#relay-state').textContent=relayLabels[mode];
 }));
+
+;(()=>{
+ const demo=$('.tl-demo'), controls=all('.tl-choices button');
+ const scenes=[
+ ['WorkBuddy 国际版','海报方案 / 第 2 稿','手机 · 同一会话','保留第二稿，标题再短一点。','新标题：潮汐之间',$('.tl-text').textContent],
+ ['反重力 · 桌面版','Gemini Helium · High','Gemini Helium','思考程度 → Low','已按 Low 档回复','点击输入框下的模型名，按电脑客户端提供的档位选择。下一条消息应用新选择；选「跟随原会话」即可恢复。可选项随账号和模型变化。'],
+ ['电脑 · 备用入口','已配对设备','手机 · 入口切换','主入口断开','备用入口已连接','免账号公网连接可启用双入口热备。主入口失效时，手机会尝试使用就绪的备用入口。两路都离线时，需要等电脑网络与公网入口恢复。']
+ ];
+ let current=0,visible=false;
+ function play(i){
+   current=i;
+   const [pc,context,mobile,q,a,note]=scenes[i];
+   controls.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+   $('.tl-pc .tl-agent').textContent=pc;$('.tl-old').textContent=context;
+   $('.tl-phone .tl-agent').textContent=mobile;
+   all('.tl-question').forEach(e=>e.textContent=q);
+   all('.tl-answer').forEach(e=>e.textContent=a);
+   $('.tl-text').textContent=note;
+   demo.dataset.scene=i;
+   demo.classList.remove('tl-run');
+   void demo.offsetWidth;
+   if(!paused&&!reduce.matches) demo.classList.add('tl-run');
+ }
+ controls.forEach((button,i)=>button.onclick=()=>play(i));
+ $('.tl-replay').onclick=()=>play(current);
+ function motion(){
+   const off=paused||reduce.matches;
+   $('.tl-replay').hidden=off;
+   if(off)demo.classList.remove('tl-run');else if(visible)play(current);
+ }
+ motion();
+ $('#motion').addEventListener('click',()=>queueMicrotask(motion));
+ reduce.addEventListener('change',()=>queueMicrotask(motion));
+ new IntersectionObserver(([entry])=>{
+   if(entry.isIntersecting&&!visible)play(current);
+   visible=entry.isIntersecting;
+ },{threshold:.35}).observe(demo);
+})();
