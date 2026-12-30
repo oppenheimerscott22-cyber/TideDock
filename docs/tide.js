@@ -280,7 +280,10 @@ routes.forEach(button=>button.addEventListener('click',()=>{
    const end=start+(delta>3?delta-6:delta),time=performance.now();
    selected=index;core.textContent=slots[index].textContent;
    slots.forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)));
-   lab.querySelector('.orbit-files').textContent=samples[index];
+   const list=lab.querySelector('.orbit-files');
+   list.replaceChildren(...samples[index].split(' · ').map(name=>{
+     const row=document.createElement('span');row.textContent=name;return row;
+   }));
    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
    function move(now){
      const t=reduced||document.body.classList.contains('paused')?1:Math.min(1,Math.max(0,(now-time)/600));
@@ -292,13 +295,33 @@ routes.forEach(button=>button.addEventListener('click',()=>{
  }
  slots.forEach((b,i)=>b.onclick=()=>select(i));
  core.onclick=()=>select((selected+1)%6);
- toggle.onclick=()=>{
-   cards=!cards;lab.classList.toggle('cards',cards);
+ toggle.querySelectorAll('button').forEach((btn,n)=>btn.onclick=()=>{
+   if(cards===Boolean(n))return;
+   cards=Boolean(n);lab.classList.toggle('cards',cards);
+   [...toggle.children].forEach((el,j)=>el.setAttribute('aria-pressed',String(n===j)));
+   core.disabled=cards;
    lab.querySelector('h3').textContent=cards?'卡片收纳':'圆环收纳';
    lab.querySelector('p').textContent=cards?'点击卡片查看分类。切回圆环时保留当前选择。':'点击分类，让它旋转到顶部。点击圆心，依次翻看。';
-   toggle.textContent=cards?'切换到圆环':'切换到卡片';select(selected);
- };
+   select(selected);
+ });
+ lab.querySelector('.orbit-stage').addEventListener('keydown',e=>{
+   if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+   e.preventDefault();
+   const sign=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;
+   select((selected+sign*(cards&&['ArrowUp','ArrowDown'].includes(e.key)?2:1)+6)%6);
+   if(e.target!==core)slots[selected].focus({preventScroll:true});
+ });
  select(0);
+ if('IntersectionObserver' in window){
+   const intro=new IntersectionObserver(entries=>{
+     if(!entries.some(e=>e.isIntersecting))return;
+     intro.disconnect();
+     if(document.body.classList.contains('paused')||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+     angle=-1;select(0);
+   },{threshold:.6});
+   intro.observe(lab.querySelector('.orbit-stage'));
+   for(const event of ['pointerdown','focusin'])lab.addEventListener(event,()=>intro.disconnect(),{once:true});
+ }
 })();
 
 ;(()=>{

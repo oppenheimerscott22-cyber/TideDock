@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>潮汐桌面 1.1.3 · 电脑与手机续聊、智能岛与多屏应用坞</title>
+<title>潮汐桌面 · Windows 11 智能岛、多屏应用坞与桌面收纳预览</title>
 <meta name="description" content="下载潮汐桌面 1.1.3。用 Android 手机接着 Windows 电脑原会话聊，切换模型、查看进度。智能岛支持文件暂存、下载接力，按应用显示 AI 进度，支持通知分流、银链歌词和多屏布局记忆。">
 <link rel="icon" href="TideDock.png">
-<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css?v=1133"><script defer src="tide.js?v=1133"></script></head>
+<meta name="theme-color" content="#050a12"><link rel="stylesheet" href="tide.css?v=1133"><link rel="stylesheet" href="premiere.css?v=1"><script defer src="tide.js?v=1134"></script></head>
 <body id="top"><header><nav class="wrap"><a class="brand" href="#top"><img src="TideDock.png" width="34" height="34" alt="">潮汐桌面</a>
 <a href="#link">潮汐互联</a><a href="#play">智能岛</a><a href="#listening">银链歌词</a><a href="#glass">外观</a><a href="#space">桌面收纳</a><a href="#install">下载与更新</a><a class="home" href="../">项目站<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button id="motion" aria-label="暂停页面动效" title="暂停页面动效">Ⅱ</button></nav><i id="progress"></i></header>
 <main>
@@ -16,9 +16,9 @@
 <a href="#play" data-agent="1" aria-label="查看 WorkBuddy 的任务示例"><b>WorkBuddy</b><span>25 tok/s</span></a>
 </div>
 <h1>潮汐桌面</h1>
-<p>电脑上看任务进度，手机上接着聊。</p>
-<div class="actions"><a class="cta upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.1.3/TideDesktop-Setup-1.1.3-win-x64.exe">下载 1.1.3<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></a><a class="more" href="https://cnb.cool/oppen-lab/TideDock/-/releases">国内镜像 · 查看版本</a></div>
-<small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a> &nbsp; · &nbsp; <a href="#link">体验手机续聊</a> &nbsp; · &nbsp; <a href="#relay">体验通知分流</a> &nbsp; · &nbsp; <a href="#space">体验收纳</a> &nbsp; · &nbsp; <a href="#install">升级与校验</a> &nbsp; · &nbsp; <a href="#support">问题工单</a></small>
+<p>电脑上的任务，抬眼就见。离开电脑，手机接着聊。</p>
+<div class="actions"><a class="cta upgrade" href="https://github.com/oppenheimerscott22-cyber/TideDock/releases/download/v1.1.3/TideDesktop-Setup-1.1.3-win-x64.exe">下载 1.1.3<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></a><a class="more" href="premiere.html"><svg aria-hidden="true" viewBox="0 0 20 20" width="19" height="19"><circle cx="10" cy="10" r="9" stroke="currentColor" fill="none"/><path d="M8 6.2v7.6l6-3.8z" fill="currentColor"/></svg>观看短片</a></div>
+<small id="how" role="status">Windows 11 x64 &nbsp; · &nbsp; <a href="https://github.com/oppenheimerscott22-cyber/TideDock">免费开源<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a> &nbsp; · &nbsp; <a href="https://cnb.cool/oppen-lab/TideDock/-/releases">国内镜像</a></small>
 </div>
 <div class="demo">
 <div id="balloon" hidden role="status"></div>
@@ -30,7 +30,7 @@
 <button aria-label="音乐" data-title="音乐" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12 M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></button>
 <button aria-label="电池" data-title="电池" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h17v10H2z M22 10v4M6 10v4m3-4v4m3-4v4"/></svg></button></div>
 <span>移近图标，或轻点打开预览</span></div>
-<div class="meta wrap"><span>TIDE DESKTOP &nbsp; / &nbsp; 1.1.3</span><span>01 &nbsp;—&nbsp; 06</span></div>
+<div class="meta wrap"><span>WINDOWS 11</span><span>TIDE DESKTOP &nbsp; / &nbsp; 1.1.3</span></div>
 </section>
 <section class="wrap block" id="link" aria-labelledby="link-title">
 <div class="mark">01 &nbsp; / &nbsp; TIDE LINK</div>
@@ -83,7 +83,7 @@
 <section id="glass" class="wrap block"><div class="mark">04 &nbsp; / &nbsp; APPEARANCE</div>
 <div class="gallery"><div><h2>玻璃有层次，<br>文字有对比。</h2><p>在液态玻璃和经典毛玻璃间切换。经典模式跟随系统或应用主题，局部增强字形对比，浅色开始菜单不加描边。智能岛还可以单独选字体。</p>
 <div id="tabs"><button aria-pressed="true">玻璃与兼容</button><button aria-pressed="false">顶部岛</button></div></div>
-<a id="shot" href="glass.png" aria-label="打开设置大图"><img loading="lazy" src="glass.png" alt="玻璃与兼容设置实机截图"><span>放大<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></span></a></div>
+<a id="shot" href="glass.png" aria-label="打开设置大图"><img loading="lazy" width="2911" height="2078" src="glass.png" alt="玻璃与兼容设置实机截图"><span>放大<svg class="tide-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></span></a></div>
 <dialog><button aria-label="关闭大图">×</button><img alt="潮汐桌面设置截图"></dialog>
 </section>
 <section id="features" class="wrap block"><div class="mark">05 &nbsp; / &nbsp; TOOLKIT</div><h2>从开工到收工。</h2>
@@ -123,9 +123,9 @@
 <div class="labnav"></div><div class="labframe"><div><h3></h3><p></p></div><div class="labpanel"><div class="labview" aria-live="polite"></div><div class="labactions"></div></div></div>
 </section>
 <section id="space" class="wrap block" aria-labelledby="space-title">
-<div class="mark">开发预览 &nbsp; / &nbsp; TIDE SPACE</div>
-<h2 id="space-title">潮汐栖境：桌面收纳，随屏而变。</h2>
-<p>开发版预览 · 官网 1.1.3 安装包尚未包含收纳功能。下方用示例文件演示，不读取本机目录。</p>
+<div class="mark">潮汐栖境 &nbsp; · &nbsp; 开发预览</div>
+<h2 id="space-title">摊开是卡片，<br><span>收起是一圈。</span></h2>
+<p>点一点，换个摆法。演示只使用示例文件。<br><small>桌面收纳为开发预览，1.1.3 版暂未包含。</small></p>
 <div class="orbit-lab">
 <div class="orbit-stage"><div class="orbit-track"></div>
 <button class="orbit-core" aria-label="切换下一个分类">文档</button>
@@ -133,9 +133,9 @@
 </div>
 <div class="orbit-copy"><h3>圆环收纳</h3><p>点击分类，让它旋转到顶部。点击圆心，依次翻看。</p>
 <div class="orbit-files" aria-live="polite">会议纪要.docx · 本周计划.pdf</div>
-<button class="orbit-switch">切换到卡片</button></div></div>
+<div class="orbit-switch" role="group" aria-label="收纳方式"><button aria-pressed="true">圆环</button><button aria-pressed="false">卡片</button></div></div></div>
 <div class="grid">
-<article><h3>一组文件，两种摆法</h3><p>常用文件摊成卡片，想留出桌面就切成圆环。拖圆心贴边，圆环收成半圈；滚动内圈切换分类，移到外侧扇面翻看文件。</p></article>
+<article><h3>贴边，再省一半空间</h3><p>把圆心拖到屏幕边缘，圆环就收成半圈。滚动内圈切换分类，在外侧扇面翻看文件。</p></article>
 <article><h3>拖标签分组，不搬原件</h3><p>把「文档」拖到「工作」卡片里，就能并排查看两个标签。拖到桌面空白处，又是一张独立卡片。拖左上角手柄则移动整组。</p></article>
 <article><h3>换一块屏，也记得摆在哪</h3><p>从双屏回到笔记本，卡片按可用空间和系统缩放调整。首次连接的屏幕自动适配，重新接回熟悉的组合，恢复上次的位置和大小。</p></article>
 </div>

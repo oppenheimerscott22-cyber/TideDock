@@ -1,0 +1,141 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潮汐桌面 · 各就各位</title>
+<style>
+*{margin:0;box-sizing:border-box}body{width:1080px;height:1920px;overflow:hidden;background:#06070a;font:36px/1.4 "Microsoft YaHei UI",sans-serif;color:#fbfbff}main{position:absolute;width:1080px;height:1920px;overflow:hidden;transform-origin:0 0;text-align:center;isolation:isolate}
+#field,.sheen{position:absolute;inset:-16%;z-index:-1;background:radial-gradient(ellipse at 45% 48%,#1b2b4a,transparent 57%),#030409}
+.light{color:#13151d}.light #field{background:radial-gradient(ellipse at 60% 54%,#b1cdf6,transparent 50%),#f5f6fa}
+.sheen{border-radius:50%;height:1150px;top:1060px;left:-560px;width:2650px;background:linear-gradient(180deg,#bcebffab,#477bfa77 3%,#132d9780 10%,transparent 42%);box-shadow:0 -2px 7px #ffffffac,0 -28px 140px #3461d752;transform:rotate(-24deg) skew(-20deg)}
+.light .sheen{background:linear-gradient(180deg,#ffffffef,#a5bdee99 20%,#ffffff00 80%);box-shadow:0 -1px 8px white,0 -10px 90px #acbceabe}
+#over,#foot,#head,#sub,#stage,#wipe{position:absolute;width:100%}#over{top:210px;font:600 29px 'Segoe UI';letter-spacing:.19em;color:#91c2ff}.light #over{color:#245fd3}
+#head{top:308px;font-weight:700;font-size:102px;line-height:1.19;letter-spacing:-.04em}#sub{top:470px;font-size:39px;font-weight:500;opacity:.78}#foot{bottom:228px;letter-spacing:.025em;font-size:28px;opacity:.75}#stage{top:1055px;height:0;perspective:1700px}#wipe{inset:0;pointer-events:none;background:#090a0f}
+.p{position:absolute;left:50%;top:50%;translate:-50% -50%}.glass{background:linear-gradient(125deg,#ffffff35,#ffffff0a 48%,#6ea1ff22),#081631a8;box-shadow:inset 0 2px 4px #ffffffbb,inset 0 -2px 2px #bfdfff57,0 36px 90px #02071842;border:1px solid #e3f4ff66;border-radius:1000px;color:white}
+.light .glass{background:linear-gradient(145deg,#ffffffed,#f8fbffc7 65%,#ccddeb99);color:#142134;border-color:#fffd;box-shadow:inset 0 3px 3px white,0 30px 76px #172c5624}
+.dot{height:690px;width:690px;border-radius:100%;border:2px solid #9abfff70}
+.chip{font-size:37px;font-weight:bold;display:flex;align-items:center;justify-content:center;gap:22px;padding:32px 42px;white-space:nowrap}
+.chip small{font-weight:400;font-size:32px;color:#ace4ff}
+.bars{display:flex;gap:7px;align-items:center;height:56px}.bars i{width:7px;border-radius:10px;background:linear-gradient(#66dcff,#5a7bff)}
+.ico{width:104px;height:82px;background:linear-gradient(165deg,#83d7ff,#3181fa 83%);border-radius:14px;position:relative;box-shadow:inset 0 4px 3px #dcffff99,0 10px 18px #2749a62b;margin:16px auto 12px}
+.ico:before{content:'';position:absolute;z-index:-1;left:0;top:-12px;border-radius:12px 12px 0 0;background:#3071e1;width:52px;height:33px}
+.group{width:204px;height:190px;padding:18px;border-radius:38px;font-size:31px;font-weight:600}
+#stage .chosen{background:linear-gradient(140deg,#36b8ff,#1656e3);color:white;box-shadow:0 24px 68px #0078f550,inset 0 2px 3px #fffa}.chosen .ico{background:linear-gradient(white,#cce9ff)}
+.app{border-radius:25px;width:93px;height:93px;background:linear-gradient(140deg,#8feaff,#144de2);font-size:46px;display:grid;place-items:center;font-weight:700;color:#fff;box-shadow:inset 0 2px 3px #fff9,0 10px 25px #04082726}
+.device{border:9px solid #101114;box-shadow:0 0 0 3px #a9aeb5,0 50px 80px #08173740,inset 0 0 0 3px #323640;border-radius:37px;background:linear-gradient(140deg,#233456,#0c1020);color:white;text-align:left;padding:54px;overflow:hidden}
+.line{display:inline-block;border-radius:28px;background:#3986fd;margin-top:24px;padding:21px 30px;font-size:35px}.reply{background:#ffffff1f}
+.phone{border-radius:70px;padding:87px 30px 0;background:linear-gradient(165deg,#eef2ff,#cedef9);color:#13213c}.phone:after{content:"";background:#000;width:110px;height:30px;border-radius:40px;position:absolute;top:19px;left:50%;translate:-50%}
+.phone .line{color:white;font-size:29px}.phone .reply{background:white;color:#182342}
+#stage .logo{border-radius:24%;width:270px;filter:drop-shadow(0 18px 52px #4482bb36)}
+.title{font-size:122px;white-space:nowrap;font-weight:bold;letter-spacing:-.045em}.minor{font-size:42px;white-space:nowrap;color:#99ceff}
+
+body{width:100%;height:100vh;height:100dvh;background:radial-gradient(ellipse at 50% 54%,#192843,#030408 67%);font-family:system-ui,"Microsoft YaHei UI",sans-serif}
+main{left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--s));transform-origin:center}
+.controls{position:fixed;display:flex;align-items:center;gap:13px;width:min(92%,440px);left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));padding:9px 15px;background:#12151deb;border-radius:30px;font:14px/1.4 system-ui;color:white;box-shadow:inset 0 0 0 1px #ffffff38}
+.controls button,.controls a{font:inherit;color:inherit;text-decoration:none;background:transparent;white-space:nowrap;border:none;cursor:pointer;padding:6px}
+.controls input{min-width:34px;flex:1;cursor:pointer;accent-color:#77c5ff}
+.controls output{font-variant-numeric:tabular-nums}
+</style>
+<main><div id="field"></div><div class="sheen"></div><div class="sheen"></div><div id="over"></div><div id="head"></div><div id="sub"></div><div id="stage"></div><div id="foot"></div><div id="wipe"></div></main>
+<script>
+const $=x=>document.querySelector(x),stage=$('#stage'),logo=new Image();logo.src='TideDock.png'
+const scenes=[
+['TIDE   /   DESKTOP','桌面，留白。','用到时，再展开。','潮汐桌面    ·    Windows 11'],
+['01    /    ISLAND','进度，抬眼就见。','任务并行，胶囊分开。','智能岛    /    任务状态示意'],
+['02    /    DOCK','多开几个，也从容。','先伸长应用坞，再缩小图标。','多屏应用坞    /    各屏独立计算'],
+['03    /    LINK','离开电脑，继续聊。','同一段对话，从电脑到手机。','潮汐互联    /    Windows  +  Android'],
+['04    /    SPACE','一转，找到它。','同一组文件，圆环与卡片随时切换。','潮汐栖境    /    开发预览'],
+['','','','GPT 制作    ·    产品交互示意']]
+const clamp=n=>Math.min(1,Math.max(0,n)),ease=x=>1-(1-clamp(x))**4,step=(t,a,b)=>ease((t-a)/b),pop=x=>1+2.22*(clamp(x)-1)**3+1.22*(clamp(x)-1)**2
+let t,id,els=[],idx=0
+function put(html,cl,x,y,s=1,o=1,r=0,w,h){
+ let el=els[idx++];if(!el){el=document.createElement('div');els.push(el);stage.append(el)}
+ if(el.dataset.last!==html){el.innerHTML=html;el.dataset.last=html}
+ el.className='p '+cl;el.style.cssText='transform:translate('+x+'px,'+y+'px) rotate('+r+'deg) scale('+s+');opacity:'+clamp(o)+';'+(w?'width:'+w+'px;':'')+(h?'height:'+h+'px;':'');return el
+}
+function render(scene,frame){
+ if(id!==scene){stage.replaceChildren();els=[];id=scene;document.body.className=[0,1,5].includes(scene)?'':'light'}
+ idx=0;t=frame/60;let a=step(t,0,.76),out=step(t,3.95,.32)
+ let [over,head,sub,foot]=scenes[scene]
+ ;[over,head,sub,foot].forEach((v,i)=>{let el=$(['#over','#head','#sub','#foot'][i]),z=step(t,.06+i*.112,.68);el.textContent=v;el.style.opacity=z*(i>1?.78:1);el.style.transform='translateY('+((1-z)*53)+'px)'})
+ $('#wipe').style.opacity=scene===5?0:out*.97
+ document.querySelectorAll('.sheen').forEach((el,k)=>{el.style.transform='translateY('+(100*Math.sin(t*.55+scene*2)+k*155)+'px) rotate('+(-31+scene*6+Math.cos(t*.47)*7+k*10)+'deg)';el.style.opacity=k?.6:1})
+ stage.style.transform='scale('+(1+t*.012+out*.14)+')'
+ const bars='<span class="bars">'+('<i></i>'.repeat(6))+'</span>'
+ if(scene===0){
+ let z=step(t,1.25,.87)
+ for(let i=0;i<5;i++)put('','dot',0,0,(.19+i*.18)*step(t,i*.13,.98)*(1+.07*t),.78-z*.52)
+ put(bars+'09:41','glass chip',0,-174*z,1.23*pop(t/.82)*(1-z*.22),a)
+ put('<img class="logo" src="'+logo.src+'">','',0,72,.2+.87*pop((t-1.34)/.92),z)
+ put('Tide Desktop','minor',0,287,1,step(t,1.68,.66))
+ }else if(scene===1){
+ let z=pop((t-.54)/.83),m=pop((t-1.29)/.84),q=step(t,2.57,.54)
+ put('Codex <small>× 2</small>','glass chip',-278*z,-145*z,.9*z,z)
+ put('WorkBuddy','glass chip',259*m,-145*m,.87*m,m)
+ put(bars+'09:41','glass chip',0,-145*z,1.25*a-.38*z,a)
+ put('Codex &nbsp;·&nbsp; '+Math.round(42*z)+' tok/s','glass chip',0,43,.64+.33*z,z*(1-q))
+ put('WorkBuddy <small>'+Math.round(31*m)+' tok/s</small>','glass chip',0,192,.99*m,m)
+ put('✓ &nbsp; 文档已整理完成','glass chip',0,43,.8+.23*q,q)
+ }else if(scene===2){
+ let e=[0,0,0,.68,1.16,1.64,2.12].map((d,i)=>pop((t-d)/.61)),n=e.reduce((a,b)=>a+b,0),m=step(t,2.82,.52)-step(t,3.55,.35)
+ put('','glass',0,0,a,1,0,45+n*117,156)
+ ;['✦','▰','W','▶','◇','♫','✉'].forEach((v,i)=>{let x=(i-(n-1)/2)*117,p=m*Math.exp(-Math.pow((i-3)/.95,2));let el=put(v,'app',x+Math.sign(i-3)*m*18,150*(1-e[i])-67*p,e[i]*(1+p*.46),e[i]);el.style.filter='hue-rotate('+[0,215,7,150,33,122,287][i]+'deg)'})
+ put('播放器','glass chip',0,-214,.8,m)
+ }else if(scene===3){
+ let z=pop((t-1.03)/.94),b=step(t,2.1,.42),c=step(t,2.94,.43)
+ put('<b>电脑　/　海报方案</b><br><div class="line">保留第二稿。</div><br><div class="line reply" style="opacity:'+b+'">标题再短一点。</div><br><div class="line" style="opacity:'+c+'">潮汐之间</div>','device',-67*z,-120*z,.78+.22*a,a,-4*z,789,538)
+ put('<b>同一会话</b><br><div class="line">保留第二稿。</div><div class="line reply" style="opacity:'+b+'">标题再短一点。</div><div class="line" style="opacity:'+c+'">潮汐之间</div>','device phone',220,110+(1-z)*520,z,z,4,366,653)
+ }else if(scene===4){
+ let q=pop((t-.84)/.8)+pop((t-1.68)/.8),m=step(t,2.84,.86)
+ put('','dot',0,0,a,1-m)
+ ;['文档','图片','项目','音乐','应用','视频'].forEach((v,i)=>{let ang=(i-q)*Math.PI/3,z=pop((t-i*.05)/.52)
+ put('<div class="ico"></div>'+v,'glass group'+(i===Math.round(q)?' chosen':''),345*Math.sin(ang)*(1-m)+((i%3)-1)*278*m,-345*Math.cos(ang)*(1-m)+(i<3?-151:151)*m,z*(.9+.31*m),z)})
+ put('收纳','glass chip',0,0,a*(1-m),1-m)
+ }else{
+ put('<img class="logo" src="'+logo.src+'">','',0,-425,pop(t/.79),a)
+ put('潮汐桌面','title',0,-133,1,step(t,.33,.7))
+ put('为 Windows 11 打造。','minor',0,25,1,step(t,.59,.7))
+ put('免费开源　 /　TideDock','glass chip',0,270,.94,step(t,1.17,.72))
+ put('oppenheimerscott22-cyber.github.io/TideDock/','',0,419,.89,step(t,1.4,.66)).style.whiteSpace='nowrap'
+ }
+ stage.querySelectorAll('.bars i').forEach((el,i)=>el.style.height=15+39*Math.abs(Math.sin(t*6+i*.64))+'px')
+}
+</script>
+<div class="controls">
+<a href="./" aria-label="返回潮汐桌面官网">返回</a>
+<button type="button" id="play">暂停</button>
+<input type="range" id="seek" min="0" max="1535" value="0" aria-label="短片进度">
+<output>0:00</output>
+</div>
+<script>
+if(document.referrer && new URL(document.referrer).origin===location.origin && history.length>1){
+  document.querySelector('.controls a').onclick=e=>{if(!e.ctrlKey&&!e.metaKey){e.preventDefault();history.back()}};
+}
+const play=$('#play'),seek=$('#seek'),end=1535;
+let active=false,offset=0,clock=0,raf=0;
+function fit(){
+  $('main').style.setProperty('--s',Math.min(innerWidth/1080,(innerHeight-66)/1920));
+  $('main').style.top=(innerHeight-66)/2+'px';
+}
+function paint(frame){
+  const f=Math.max(0,Math.min(end,Math.floor(frame)));
+  render(Math.floor(f/256),f%256);seek.value=f;
+  $('output').textContent='0:'+String(Math.floor(f/60)).padStart(2,'0');
+}
+function run(){
+  const frame=offset+(performance.now()-clock)*.06;
+  paint(frame);
+  if(frame>=end)pause();
+  else raf=requestAnimationFrame(run);
+}
+function pause(){
+  active=false;cancelAnimationFrame(raf);play.textContent=+seek.value===end?'重播':'播放';
+}
+function start(){
+  offset=+seek.value===end?0:+seek.value;active=true;
+  clock=performance.now();play.textContent='暂停';run();
+}
+play.onclick=()=>active?pause():start();
+seek.oninput=()=>{offset=+seek.value;clock=performance.now();paint(offset);if(!active)pause()};
+addEventListener('resize',fit);
+addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();play.click()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+fit();
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){paint(119);pause()}else start();
+</script></html>
