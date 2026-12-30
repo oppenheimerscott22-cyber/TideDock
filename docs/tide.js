@@ -260,3 +260,18 @@ routes.forEach(button=>button.addEventListener('click',()=>{
    visible=entry.isIntersecting;
  },{threshold:.35}).observe(demo);
 })();
+
+;(()=>{
+const root=document.getElementById('tide112');if(!root)return;
+const q=s=>root.querySelector(s),view=q('.labview'),nav=q('.labnav'),actions=q('.labactions');
+let timer;
+const scenes=[
+['打开偏好','下次打开，从哪里开始？','在文件管理器里选择「打开偏好」。固定位置时只打开一栏，旧标签和布局仍保留。切回记忆模式即可恢复。',['上次工作区','此电脑','本地磁盘','当前文件夹'],['恢复工作区｜设计稿　/　下载　·　双栏布局','此电脑｜设备和驱动器　C:　D:','本地磁盘 D:｜单栏　/　项目　素材　归档','D: / 项目 / 海岸｜单栏　/　源文件　成片']],
+['Wi-Fi','保存过的网络，少输一次密码。','优先显示当前连接，再按信号排序。已保存的网络复用系统配置；加入新网络时可选自动连接。',['已保存网络','新网络','自动连接','失败提示'],['家中网络　·　已保存｜使用系统配置连接…','工作室　·　新网络｜安全密钥　••••••••　　☐ 自动连接','工作室　·　新网络｜安全密钥　••••••••　　☑ 自动连接','连接超时｜请检查信号。若密钥错误或权限被撤销，会分别提示。']],
+['音乐胶囊','切歌时，胶囊留在原位。','播放器窗口短暂隐藏或标题消失时，原进程和窗口仍匹配才短暂保留。切换主播放器时等新曲信息到达再更新。',['切歌','短暂隐藏','切换播放器'],['◉　潮汐电台　·　01｜正在读取下一首…','◉　潮汐电台　·　01｜窗口暂时隐藏，保留胶囊约 1.35 秒','◉　播放器 A　·　01｜等待播放器 B 的曲目信息…']],
+['消息与代码','工作继续，消息不打架。','任务中再发送可选择排队或引导。只有支持本轮追加的 Codex 任务可引导；WorkBuddy、反重力等原会话按队列执行。点击代码可展开或收起。',['排队','本轮引导','不支持引导','展开代码'],['正在整理文件｜下一条：生成目录　·　排队中','正在整理文件｜已补充本轮：按日期分组','原会话不支持本轮追加｜已改为排队，当前任务继续','代码 · 3 行｜const list = files.slice();\nlist.sort();\nrender(list);']]
+];
+function paint(s){const [heading,text]=s.split('｜');const b=document.createElement('b');b.textContent=heading;view.replaceChildren(b,text);if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&view.animate)view.animate([{opacity:.45,transform:'translateY(6px)'},{opacity:1,transform:'translateY(0)'}],{duration:280})}
+function controls(el,labels,run){el.replaceChildren();labels.forEach((x,i)=>{const b=document.createElement('button');b.type='button';b.textContent=x;b.onclick=()=>{clearTimeout(timer);[...el.children].forEach(c=>c.setAttribute('aria-pressed',String(c===b)));run(i,b)};el.append(b)});el.firstChild.click()}
+controls(nav,scenes.map(x=>x[0]),i=>{const [,title,desc,labels,frames]=scenes[i];q('h3').textContent=title;q('p').textContent=desc;controls(actions,labels,(j,b)=>{if(i===3){const open=j===3&&b.textContent==='收起代码';actions.lastChild.textContent=j===3&&!open?'收起代码':'展开代码';if(open){paint('代码 · 3 行｜已折叠，原文保留');return}}paint(frames[j]);let end=i===2?['◉　潮汐电台　·　02｜下一首已就绪','◉　潮汐电台　·　01｜窗口恢复，继续播放','◉　播放器 B　·　02｜主胶囊已切换'][j]:i===1&&j===0?'家中网络　·　已连接｜无需重复输入密钥':i===3&&j===0?'整理完成｜正在生成目录':'';if(end)timer=setTimeout(()=>paint(end),1350)})})
+})();

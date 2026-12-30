@@ -16,7 +16,7 @@ function FindControl($o,$name){
 }
 function Click($name){
  $b=FindControl $p $name
- if(!$b){throw "missing $name"}
+ for($retry=0;!$b -and $retry -lt 6;$retry++){Pump;$b=FindControl $p $name};if(!$b){throw "missing $name visible=$($p.IsVisible) line=$($MyInvocation.ScriptLineNumber)"}
  $b.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent,$b));Pump
 }
 try{
@@ -27,7 +27,7 @@ try{
  Add-Type -AssemblyName Microsoft.VisualBasic
  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path,'OnlyErrorDialogs','SendToRecycleBin')
  $p=[Activator]::CreateInstance($t,@(0,[Action]{},[Action[int]]{}))
- $p.ShowActivated=$false;$p.Left=-16000;$p.Top=-16000;$p.Show();Pump
+ $p.ShowActivated=$false;$p.ShowInTaskbar=$false;$p.Opacity=0;$p.Left=-16000;$p.Top=-16000;$p.Show();$t.GetField("leaveWatch",[Reflection.BindingFlags]"NonPublic,Instance").GetValue($p).Stop();Pump
  Click '智能回收站'
  $list=FindControl $p '回收站项目'
  1..15|%{if(!$list.Items.Count){Pump}}
@@ -55,4 +55,4 @@ try{
  1..13|%{if(!(Test-Path $path)){Pump}}
  if(!(Test-Path $path) -or [io.file]::ReadAllText($path) -ne 'TideDock fixture'){throw 'restore'}
  'PASS recycle UI, exact path, category, time, conflict protection, cancel and recover'
-}finally{if($p){$p.Close()};$dir.Delete($true)}
+}finally{if($p){$p.Close();Pump};$dir.Delete($true)}

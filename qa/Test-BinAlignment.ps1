@@ -31,7 +31,7 @@ function Verify($name){
 }
 try{
  $p=[Activator]::CreateInstance($t,@(0,[Action]{},[Action[int]]{}))
- $p.ShowActivated=$false;$p.Opacity=0;$p.Left=-16000;$p.Top=-16000;$p.Show();Pump
+ $p.ShowActivated=$false;$p.Opacity=0;$p.Left=-16000;$p.Top=-16000;$p.Show();$t.GetField("leaveWatch",[Reflection.BindingFlags]"NonPublic,Instance").GetValue($p).Stop();Pump
  Verify '智能回收站'
  Click '智能回收站'
  $list=FindControl $p '回收站项目'
@@ -44,4 +44,4 @@ try{
   if($list.SelectedItems.Count){throw 'unselect'}
   'PASS select and unselect'
  }
-}finally{if($p){$p.Close()}}
+}finally{if($p){$p.Close();Pump}}

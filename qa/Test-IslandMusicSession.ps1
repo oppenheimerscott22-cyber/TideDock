@@ -59,7 +59,14 @@ try{
     CheckState '切歌测试' $true 4000
     $session.PlaybackStatus='Paused'
     CheckState '切歌测试' $false 3000
-    CheckState '' $false 4300
+    # A paused player retains its capsule; only closing the session should remove it.
+    $until=[Environment]::TickCount64+4300
+    do {
+        Tick
+        $paused=$field.GetValue($win)
+        if(!$paused -or $paused.Playing -or $paused.Title -ne '切歌测试'){throw 'Paused capsule lost or replaced'}
+    } while([Environment]::TickCount64 -lt $until)
+    'PASS paused session retained for 4300 ms'
     $session.PlaybackStatus='Playing'
     CheckState '切歌测试' $true 4000
     $session.PlaybackStatus='Closed'

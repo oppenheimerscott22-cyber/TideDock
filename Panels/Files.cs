@@ -292,7 +292,7 @@ public sealed partial class DesktopPanel {
         reload=()=>leftSide.Refresh();
         setQuery=q=>{active.Search.Text=q;active.Search.Focus();active.Search.SelectAll();};
         void SaveDesk(){
-            if(workHome!=null)SaveWorkspace(workHome,new(tabs.Select(t=>t.Path).ToArray(),current,
+            if(workHome!=null&&fixedStart==null)SaveWorkspace(workHome,new(tabs.Select(t=>t.Path).ToArray(),current,
                 sides.Skip(1).Select(side=>side.Path).ToArray(),mode,fractionX,fractionY,Array.IndexOf(sides,active)));
         }
         restoreWorkspace=state=>{
@@ -302,7 +302,14 @@ public sealed partial class DesktopPanel {
             if(sides[state.Active].Body.Visibility==Visibility.Visible)Activate(sides[state.Active]);
         };
         stopFiles=()=>{SaveDesk();foreach(var s in sides)s.Cancel();closePreview?.Invoke();};
-        resumeFiles=()=>{foreach(var s in sides)if(s.Body.Visibility==Visibility.Visible)s.Refresh();};
+        resumeFiles=()=>{
+            if(fixedStart is {} path){
+                if(path!=Computer&&!StartFolder(path))path=Computer;
+                restoreWorkspace(new Workspace([path],0,[Computer,Computer,Computer],1,.5,.5,0));
+                return;
+            }
+            foreach(var s in sides)if(s.Body.Visibility==Visibility.Visible)s.Refresh();
+        };
         openOmni=()=>ShowOmni(shell,root,p=>active.Go(p),()=>ShowSpace(shell,root,active.Path,p=>active.Go(p)));
         fileKey=key=>{
             switch(key){
@@ -325,11 +332,19 @@ public sealed partial class DesktopPanel {
             ShowSpace(shell,root,path,p=>active.Go(p));
         },0,36));
         Put(shortcuts,Btn(Label("\uE8B1","文件索引"),"管理本地索引",()=>ShowCatalog(shell,root),0,36));
+        Put(shortcuts,Btn(Label("\uE713","打开偏好"),"自定义文件管理器启动位置",()=>ShowStartOptions(shell,root,active.Path),0,36));
         var globalLabel=Label("\uE721","全局搜索");
         globalLabel.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         Put(globalLabel,Pad(Txt("Ctrl+K",12.5,Soft),2,0,5,0),2);
         Put(shortcuts,Btn(globalLabel,"全局搜索   Ctrl+K",()=>active.Go(Global),0,36));
-        Put(shortcuts,Btn(Label("\uE74D","智能回收站"),"智能回收站",()=>ShowSmartBin(shell,root),0,36));
+        var binEntry=Label("\uE74D","智能回收站");
+        var binText=(TextBlock)binEntry.Children[1];
+        Grid.SetColumn(binText,0);
+        Grid.SetColumnSpan(binText,2);
+        binText.HorizontalAlignment=HorizontalAlignment.Stretch;
+        binText.TextAlignment=TextAlignment.Center;
+        binText.VerticalAlignment=VerticalAlignment.Center;
+        Put(shortcuts,Btn(binEntry,"智能回收站",()=>ShowSmartBin(shell,root),0,36));
         Place("\uE715",Inbox,Inbox);
         Put(shortcuts,channelRail);updateChannels=Channels;Channels();
         Place("\uE770",Computer,Computer);

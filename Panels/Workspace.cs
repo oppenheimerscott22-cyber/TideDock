@@ -4,12 +4,47 @@ namespace TideDock.Panels;
 public sealed partial class DesktopPanel {
     sealed record Workspace(string[] Paths,int Selected,string[] Extra,int Mode,double X,double Y,int Active);
     string? workHome;
+    string? fixedStart;
+    static bool StartFolder(string path){
+        try{return Path.IsPathFullyQualified(path)&&!path.StartsWith(@"\\")&&
+            new DriveInfo(path).DriveType==DriveType.Fixed&&Directory.Exists(path);}
+        catch{return false;}
+    }
+    void ShowStartOptions(Grid shell,Grid root,string currentPath){
+        if(workHome is not {} home){Note("请从潮汐坞打开文件面板");return;}
+        var (body,end,_)=ToolView(shell,root,"打开偏好");
+        var stack=Put(body,new StackPanel{Margin=new(12)});
+        Put(stack,Txt("每次打开文件管理器时",16,Ink,true));
+        Put(stack,Pad(Txt("当前："+(fixedStart??"记住上次工作区"),13,Soft),0,12,0,18));
+        void Pick(string label,string? value){
+            Put(stack,Btn(Txt((fixedStart==value?"✓  ":"    ")+label,14,Ink),label,()=>{
+                try{
+                    Directory.CreateDirectory(home);
+                    var file=Path.Combine(home,"file-start.json");
+                    File.WriteAllText(file+".new",JsonSerializer.Serialize(value));
+                    File.Move(file+".new",file,true);
+                }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Note("保存失败，请检查磁盘空间");return;}
+                fixedStart=value;end();Note("已保存，下次打开生效");
+            },0,44,fixedStart==value?Card:Clear));
+        }
+        Pick("记住上次工作区（标签、路径和布局）",null);
+        Pick("始终打开此电脑",Computer);
+        foreach(var d in DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed&&d.IsReady))
+            Pick("始终打开本地磁盘 "+d.Name,d.Name);
+        if(StartFolder(currentPath)&&Path.GetPathRoot(currentPath)!=currentPath)Pick("固定当前文件夹："+currentPath,currentPath);
+        Put(stack,Pad(Txt("固定位置将以单栏打开，不覆盖原来的工作区记录。",13,Soft),0,14,0,0));
+    }
     Action<Workspace>? restoreWorkspace;
     Action? openOmni;
     public void OpenOmni(){if(page==0&&!dead)openOmni?.Invoke();}
     public void ConfigureWorkspace(string home){
         if(page!=0)return;
         workHome=home;
+        try{
+            var file=new FileInfo(Path.Combine(home,"file-start.json"));
+            if(file.Exists&&file.Length<65536)fixedStart=JsonSerializer.Deserialize<string>(File.ReadAllText(file.FullName));
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){fixedStart=null;}
+        if(fixedStart!=null)return;
         if(ReadWorkspace(home) is {} prior)restoreWorkspace?.Invoke(prior);
     }
     static Workspace? ReadWorkspace(string home){

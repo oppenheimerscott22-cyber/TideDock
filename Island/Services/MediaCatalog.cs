@@ -10,6 +10,7 @@ internal static partial class IslandMedia {
     sealed record Entry(MediaCard Card,Session? Session,PlayerActivity.Found? Local);
     static Entry[] transports=[],windows=[];
     static int rosterVersion;
+    static readonly Dictionary<uint,long> missingMusic=new();
     static bool scanning;
     static long nextScan;
     internal static string Key(string id){
@@ -28,7 +29,7 @@ internal static partial class IslandMedia {
         return transports.Concat(windows).Where(e=>keys.Add(Key(e.Card.Source))).Select(e=>e.Card).ToArray();
     }
     static void ResetCatalog(){
-        rosterVersion++;nextScan=0;windows=[];transports=[];CatalogChanged?.Invoke();
+        rosterVersion++;nextScan=0;missingMusic.Clear();windows=[];transports=[];CatalogChanged?.Invoke();
     }
     static void Replace(ref Entry[] entries,Entry[] updated){
         bool changed=!entries.Select(x=>x.Card).SequenceEqual(updated.Select(x=>x.Card));
@@ -97,6 +98,19 @@ internal static partial class IslandMedia {
             var rows=await Task.Run(()=>Scan(strips));
             if(enabled&&token==revision){
                 foreach(var h in strips)LyricConductor.TryParkNow(h);
+                // A player may briefly hide its main window or clear its title.
+                // Do not treat that as a close followed by a fresh launch.
+                long now=Environment.TickCount64;
+                foreach(var old in windows){
+                    if(old.Local is not {} app || PlayerWords.Player(app.App)=="")continue;
+                    if(rows.Any(r=>r.Card.Source==old.Card.Source)){
+                        missingMusic.Remove(app.Pid);continue;
+                    }
+                    if(!missingMusic.TryGetValue(app.Pid,out var since))missingMusic[app.Pid]=since=now;
+                    if(now-since<1350 && AI_Island.Native.Win32.GetWindowThreadProcessId(app.Main,out uint pid)!=0 && pid==app.Pid)
+                        rows=[..rows,old];
+                    else missingMusic.Remove(app.Pid);
+                }
                 bool opened=rows.Any(r=>!windows.Any(old=>old.Local?.Pid==r.Local?.Pid && old.Card.Source==r.Card.Source));
                 bool biliChanged=windows.Any(w=>Key(w.Card.Source)=="哔哩哔哩")!=rows.Any(w=>Key(w.Card.Source)=="哔哩哔哩");
                 Replace(ref windows,rows);

@@ -126,14 +126,17 @@ internal sealed partial class TideQuick {
         try{
             var adapter=(await WiFiAdapter.FindAllAdaptersAsync()).FirstOrDefault()??throw new InvalidOperationException();
             if(!Live||page!=detail)return;
-            void Render(){
+            var id=adapter.NetworkAdapter.NetworkAdapterId;
+            async Task Render(){
+                var known=await Task.Run(()=>SavedWifi.Profiles(id));
+                if(!Live||page!=detail||expanded!=null||radioPending)return;
                 var profiles=NetworkInformation.GetConnectionProfiles().Where(p=>p.IsWlanConnectionProfile).ToList();
                 string Ssid(ConnectionProfile p){try{return p.WlanConnectionProfileDetails?.GetConnectedSsid()??p.ProfileName;}catch{return p.ProfileName;}}
-                var known=profiles.Select(Ssid).ToHashSet(StringComparer.Ordinal);
                 var current=profiles.FirstOrDefault(p=>p.NetworkAdapter?.NetworkAdapterId==adapter.NetworkAdapter.NetworkAdapterId&&p.GetNetworkConnectivityLevel()!=NetworkConnectivityLevel.None);
                 network=current==null?"":Ssid(current);
                 var aps=adapter.NetworkReport.AvailableNetworks.Where(n=>n.Ssid.Length>0)
-                    .OrderByDescending(n=>n.Ssid==network).ThenByDescending(n=>n.SignalBars).DistinctBy(n=>n.Ssid).ToList();
+                    .OrderByDescending(n=>n.Ssid==network).ThenByDescending(n=>n.SignalBars)
+                    .DistinctBy(n=>(n.Ssid,n.SecuritySettings.NetworkAuthenticationType!=NetworkAuthenticationType.Open80211)).ToList();
                 rows.Children.Clear();States();
                 if(network!=""&&!aps.Any(a=>a.Ssid==network))
                     Row(rows,"\uE701",network,"已连接",true,box=>Buttons(box).Children.Add(RadioButton("断开连接",()=>Disconnect(adapter))));
@@ -141,16 +144,18 @@ internal sealed partial class TideQuick {
                     bool connected=ap.Ssid==network,secure=ap.SecuritySettings.NetworkAuthenticationType!=NetworkAuthenticationType.Open80211;
                     var label=secure?"安全":"开放";
                     string icon=ap.SignalBars switch{<=1=>"\uE872",2=>"\uE873",3=>"\uE874",_=>"\uE701"};
-                    Row(rows,icon,ap.Ssid,connected?"已连接，"+label:known.Contains(ap.Ssid)?"已保存，"+label:"",
-                        connected,box=>NetworkInfo(box,adapter,ap,known.Contains(ap.Ssid),secure,connected),secure);
+                    known.TryGetValue((ap.Ssid,secure),out var profile);
+                    Row(rows,icon,ap.Ssid,connected?"已连接，"+label:profile!=null?"已保存，"+label:label,
+                        connected,box=>NetworkInfo(box,adapter,ap,profile,secure,connected),secure);
                 }
                 if(rows.Children.Count==0)Hint(rows,"未找到可用网络");
                 if(adapter.NetworkReport.AvailableNetworks.Any(n=>n.Ssid.Length==0))
                     Row(rows,"\uE701","隐藏的网络","",false,box=>Buttons(box).Children.Add(RadioButton("输入网络名称",()=>Launch("ms-availablenetworks:"))));
             }
-            if(adapter.NetworkReport.AvailableNetworks.Count>0)Render();
+            if(adapter.NetworkReport.AvailableNetworks.Count>0)await Render();
+            if(!Live||page!=detail||radioPending)return;
             await adapter.ScanAsync();
-            if(Live&&page==detail&&expanded==null)Render();
+            if(Live&&page==detail&&expanded==null)await Render();
         }catch{
             if(!Live||page!=detail||expanded!=null)return;
             if(rows.Children.OfType<Border>().Any())return;
@@ -162,13 +167,15 @@ internal sealed partial class TideQuick {
     void Disconnect(WiFiAdapter adapter){
         try{adapter.Disconnect();NetworkLink.Invalidate();nextRadios=0;Wireless();}catch{Note("断开失败，请重试");}
     }
-    void NetworkInfo(StackPanel box,WiFiAdapter adapter,WiFiAvailableNetwork ap,bool saved,bool secure,bool connected){
+    void NetworkInfo(StackPanel box,WiFiAdapter adapter,WiFiAvailableNetwork ap,string? profile,bool secure,bool connected){
+        bool saved=profile!=null;
         if(connected){
             var controls=Buttons(box);
             controls.Children.Add(RadioButton("管理网络",()=>Settings("network-wifisettings")));
             controls.Children.Add(RadioButton("断开连接",()=>Disconnect(adapter),true));return;
         }
-        var auto=new CheckBox{Content="自动连接",Foreground=tone[6],IsChecked=true,Margin=new(3,3,0,5)};box.Children.Add(auto);
+        var auto=new CheckBox{Content="自动连接",Foreground=tone[6],IsChecked=true,Margin=new(3,3,0,5)};
+        if(!saved)box.Children.Add(auto);
         var page=detail;
         var password=new PasswordBox{Height=32,Padding=new(6,4,6,0),MaxLength=64,Background=Back,Foreground=tone[6],BorderBrush=Edge};
         if(!saved&&secure){
@@ -181,12 +188,36 @@ internal sealed partial class TideQuick {
             var mode=auto.IsChecked==true?WiFiReconnectionKind.Automatic:WiFiReconnectionKind.Manual;
             radioPending=true;box.IsEnabled=false;
             try{
-                var result=secure&&!saved?await adapter.ConnectAsync(ap,mode,new PasswordCredential{Password=password.Password}):await adapter.ConnectAsync(ap,mode);
+                var status=WiFiConnectionStatus.UnspecifiedFailure;
+                if(profile!=null){
+                    var id=adapter.NetworkAdapter.NetworkAdapterId;
+                    for(int attempt=0;attempt<2;attempt++){
+                        if(attempt>0){
+                            if(!Live||page!=detail)return;
+                            await adapter.ScanAsync();
+                            var fresh=await Task.Run(()=>SavedWifi.Profiles(id));
+                            if(!Live||page!=detail)return;
+                            if(!fresh.TryGetValue((ap.Ssid,secure),out var next)||next!=profile){
+                                Note("热点不可见或配置已变化，请刷新");return;
+                            }
+                        }
+                        if(await Task.Run(()=>SavedWifi.Connect(id,profile))){status=WiFiConnectionStatus.Success;break;}
+                    }
+                }else{
+                    var result=secure?await adapter.ConnectAsync(ap,mode,new PasswordCredential{Password=password.Password}):await adapter.ConnectAsync(ap,mode);
+                    status=result.ConnectionStatus;
+                }
                 NetworkLink.Invalidate();nextRadios=0;
                 if(!Live||page!=detail)return;
-                if(result.ConnectionStatus==WiFiConnectionStatus.Success){radioPending=false;network=ap.Ssid;States();Wireless();}
-                else Note(result.ConnectionStatus==WiFiConnectionStatus.InvalidCredential?"网络密钥不正确":"连接失败，可使用系统验证");
-            }catch{if(Live&&page==detail)Note("连接失败，可使用系统验证");}
+                if(status==WiFiConnectionStatus.Success){radioPending=false;network=ap.Ssid;States();Wireless();}
+                else Note(status switch{
+                    WiFiConnectionStatus.InvalidCredential=>"网络密钥不正确",
+                    WiFiConnectionStatus.NetworkNotAvailable=>"热点已不可见",
+                    WiFiConnectionStatus.Timeout=>"连接超时，请检查信号",
+                    WiFiConnectionStatus.AccessRevoked=>"请检查无线网络权限",
+                    _=>saved?"重试后仍未连接，请检查信号或已保存的凭据":"连接失败，请检查网络"
+                });
+            }catch{if(Live&&page==detail)Note("无线连接异常，请检查网卡和权限");}
             finally{password.Clear();if(page==detail){radioPending=false;box.IsEnabled=true;}}
         },true);
         if(secure)controls2.Children.Add(RadioButton("系统验证",()=>Launch("ms-availablenetworks:")));

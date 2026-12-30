@@ -241,3 +241,14 @@ body.paused .relay-display>*{transition:none}
 .tl-choices{gap:4px}.tl-top i{display:none}.tl-footer{font-size:12px}.tl-msg,.tl-old{padding:.55em}
 }
 @media(prefers-reduced-motion:reduce){.tl-demo *{animation:none!important}}
+
+#tide112 .labnav,#tide112 .labactions{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0}
+#tide112 button{font:inherit;color:var(--text);border-radius:22px;padding:9px 16px;min-height:44px;cursor:pointer;background:#18273a;border:1px solid var(--edge)}
+#tide112 button:hover,#tide112 button[aria-pressed=true]{background:#a8e6ff;color:#071526}
+#tide112 .labframe{display:grid;grid-template-columns:2fr 3fr;gap:5%;align-items:center;margin-top:24px;padding:clamp(18px,4vw,48px);background:radial-gradient(ellipse at 85% 110%,#154564,transparent 65%),#0b1320;border-radius:28px;border:1px solid var(--edge)}
+#tide112 h3{font-size:clamp(22px,3vw,34px);line-height:1.25;margin:0 0 14px}
+#tide112 .labframe p{color:#c3d6e7}
+#tide112 .labpanel{min-width:0;padding:20px;border:1px solid var(--edge);border-radius:23px;background:#ffffff09}
+#tide112 .labview{min-height:105px;white-space:pre-line;overflow-wrap:anywhere;line-height:1.9}
+#tide112 .labview b{display:block;color:var(--blue);font-weight:600;letter-spacing:.04em}
+@media(max-width:740px){#tide112 .labframe{grid-template-columns:1fr;gap:20px}#tide112 button{font-size:14px;padding:9px 12px}#tide112 .labpanel{padding:14px}}

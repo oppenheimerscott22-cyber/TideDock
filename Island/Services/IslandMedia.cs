@@ -176,7 +176,8 @@ internal static partial class IslandMedia {
                 active=sessions.FirstOrDefault(MusicPlaying)??active;
             bool keepLocal=PreferLocal(LyricConductor.HasStrips,localPlayer is {Playing:true},
                 active?.SourceAppUserModelId,active!=null && Playing(active));
-            UpdateCatalog(sessions,keepLocal?null:active);
+            // Never remove the incoming primary from the rail before its metadata arrives.
+            if(active==null || keepLocal)UpdateCatalog(sessions,null);
             if(active==null){
                 target=null;
                 if(localPlayer==null && last!=null){last=null;ChangedSong?.Invoke(null);MsgPopupWindow.Forget("media");}
@@ -206,6 +207,7 @@ internal static partial class IslandMedia {
             bool changed=song!=last;
             localPlayer=null;last=song;target=active;
             if(changed)ChangedSong?.Invoke(song);
+            UpdateCatalog(sessions,active);
             if(requested)LyricConductor.OpenControls(true);
             if(art==null && (announce||playing))LoadCover(song,active,props.Thumbnail,ticket);
         }catch(Exception ex){
