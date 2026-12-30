@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="我不想为了桌面美化和日常工作装好几个软件，也不想一换屏就重排桌面。看看潮汐怎么把卡片收成环、记住每块屏的布局，还能让手机接着电脑上的 AI 会话改稿。"><title>不想再装好几个软件，我把桌面美化和生产力工具做进了潮汐桌面｜收纳成环、换屏归位、AI 跨端续聊</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="我不想为了桌面美化和日常工作装好几个软件，也不想一换屏就重排桌面。看看潮汐怎么把卡片收成环、记住每块屏的布局，还能让手机接着电脑上的 AI 会话改稿。"><title>不想再装好几个软件，我把桌面美化和生产力工具做进了潮汐桌面｜手机续聊电脑上的 AI 任务、收纳成环、换屏归位</title>
 <style>
 *{margin:0;box-sizing:border-box}body{width:1080px;height:1920px;overflow:hidden;background:#06070a;font:36px/1.4 "Microsoft YaHei UI",sans-serif;color:#fbfbff}main{position:absolute;width:1080px;height:1920px;overflow:hidden;transform-origin:0 0;text-align:center;isolation:isolate}
 #field,.sheen{position:absolute;inset:-16%;z-index:-1;background:radial-gradient(ellipse at 45% 48%,#1b2b4a,transparent 57%),#030409}
@@ -48,7 +48,6 @@ main{left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--s));transform-o
 
 .reason{white-space:nowrap;font-size:94px;line-height:1.2;font-weight:700;letter-spacing:-.045em}
 .reason em{font-style:normal;background:linear-gradient(110deg,#90ddff,#8aaaff);background-clip:text;color:transparent}
-.answer{font-size:64px;white-space:nowrap;font-weight:600}
 .promise{color:#c6dcff;font-size:39px;white-space:nowrap}
 .unit{display:grid;justify-items:center;align-content:center;gap:16px;font-size:32px;font-weight:600;border-radius:44px}
 .unit svg{width:72px;height:72px;fill:none;stroke:#a9d8ff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -63,17 +62,59 @@ main{left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--s));transform-o
 #stage .device:not(.phone) .line{font-size:31px}
 #stage .device:not(.phone){padding-left:38px}
 @media(max-width:400px){.chapters button{padding:9px 1.45vw}}
+
+.linkScreen{font-size:32px;line-height:1.35}
+.linkScreen .dim{font-size:26px;color:#b9d5ff}
+.linkScreen.phone .dim{color:#43597d}
+.linkScreen .row{border-radius:22px;background:#ffffffdb;margin:14px 0;padding:18px 21px;font-size:31px;font-weight:600;box-shadow:0 7px 16px #3a67950b}
+.linkScreen .on{background:#1268de;color:white;box-shadow:0 7px 25px #1268de40}
+.linkScreen .on::after{content:'✓';float:right;color:white}
+.linkScreen .on .dim{color:white}
+#stage .pcLink{padding:46px}
+.wire{height:4px;background:linear-gradient(90deg,#98cbff,#1463ee);border-radius:9px}
+#stage .trace{background:white;box-shadow:0 0 10px #2789ff,0 0 24px #0064ff;border-radius:50%}
+#stage .pairMark{font-size:32px;color:#185cc2;border-radius:26px;white-space:nowrap;padding:20px 34px;font-weight:bold}
+.scan{display:grid;grid-template-columns:repeat(11,12px);width:max-content;padding:14px;margin:30px 0 24px;border-radius:16px;background:white;position:relative}
+.scan i{height:12px}
+.scan span{position:absolute;left:-8px;right:-8px;height:5px;background:#2796ff;box-shadow:0 0 14px #1a98fc}
+#stage .linkBubble{font-size:28px;white-space:nowrap;margin-top:22px;border-radius:22px;padding:17px 20px;max-width:100%;width:max-content;background:#ffffff24}
+#stage .phone .linkBubble{background:#fff}
+#stage .linkBubble.ask{margin-left:auto;background:#066bdc;color:white}
+#stage .note{color:#20365e;white-space:nowrap;font-size:32px;font-weight:600}
+#stage .linkScreen.phone{padding:80px 28px 20px}
+#stage .linkScreen h3{font-size:41px;margin-bottom:14px}
+#stage .linkScreen .badge{font-size:24px;letter-spacing:.05em;color:#1358ba;margin-top:24px;font-weight:600}
+.steps{position:fixed;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#06090eef;border-radius:20px;padding:4px}
+.steps:not([hidden]){display:flex;align-items:center}
+.steps button{font:500 12px system-ui;color:#cbd4e4;background:transparent;border:none;padding:6px 10px;border-radius:20px;cursor:pointer}
+.steps button[aria-current=true]{background:#254f95;color:white}
+@media(max-width:350px){.chapters button{padding-inline:1.25vw}.steps button{padding-inline:7px}}
+
+/* Chapter titles stay prominent even when the portrait film is scaled down. */
+#over{top:133px;font:700 76px/1.22 "Microsoft YaHei UI","PingFang SC",system-ui;letter-spacing:.015em;color:#9acbff}
+.light #over{color:#145cc8}
+#head{top:283px;font-size:100px;line-height:1.17}
+#sub{top:438px;font-size:41px}
+#foot{font-size:31px}
+.chapters{gap:3px;padding:5px;max-width:97%}
+.chapters button{font-size:18px;font-weight:600;padding:9px 16px}
+.steps button{font-size:15px;padding:7px 12px}
+@media(max-width:720px){
+ .chapters{display:grid;grid-template-columns:repeat(3,1fr);width:min(94%,410px);border-radius:24px;gap:1px}
+ .chapters button{font-size:clamp(15px,4.35vw,18px);padding:6px 3px}
+ .steps button{padding:6px clamp(6px,2vw,10px);font-size:clamp(13px,3.9vw,16px)}
+}
 </style>
 <main><div id="field"></div><div class="sheen"></div><div class="sheen"></div><div id="over"></div><div id="head"></div><div id="sub"></div><div id="stage"></div><div id="foot"></div><div id="wipe"></div></main>
 <script>
 const $=x=>document.querySelector(x),stage=$('#stage'),logo=new Image();logo.src='TideDock.png'
-const lengths=[640,320,320,256,256,128], starts=lengths.map((_,i)=>lengths.slice(0,i).reduce((a,b)=>a+b,0))
+const lengths=[448,1280,256,320,320,128], starts=lengths.map((_,i)=>lengths.slice(0,i).reduce((a,b)=>a+b,0))
 const scenes=[
-['潮汐桌面    /    桌面收纳','六张卡片，收成一圈。','转到「项目」，找到设计稿。','潮汐栖境   ·   开发预览'],
-['潮汐桌面    /    换屏记忆','换屏，不用重摆。','新屏自动适配，接回原屏恢复布局。','潮汐栖境   ·   开发预览'],
-['潮汐桌面    /    智能岛','一个 AI，一枚胶囊。','分开看进度，点开胶囊回到任务。','智能岛   ·   任务状态示意'],
+['桌面收纳','六张卡片，收成一圈。','转到「项目」，找到设计稿。','潮汐栖境   ·   开发预览'],
+['换屏记忆','换屏，不用重摆。','新屏自动适配，接回原屏恢复布局。','潮汐栖境   ·   开发预览'],
+['智能岛','一个 AI，一枚胶囊。','分开看进度，点开胶囊回到任务。','智能岛   ·   任务状态示意'],
 ['潮汐桌面    /    潮汐互联','电脑起稿，手机改。','接着刚才的 Codex 会话，不用复制粘贴。','潮汐互联   ·   Windows  +  Android'],
-['','','','GPT 制作    ·    产品交互示意']]
+['多屏应用坞','','','GPT 制作    ·    产品交互示意']]
 const clamp=n=>Math.min(1,Math.max(0,n)),ease=x=>1-(1-clamp(x))**4,step=(t,a,b)=>ease((t-a)/b),pop=x=>1+2.22*(clamp(x)-1)**3+1.22*(clamp(x)-1)**2
 let t,id,els=[],idx=0
 function put(html,cl,x,y,s=1,o=1,r=0,w,h){
@@ -81,17 +122,32 @@ function put(html,cl,x,y,s=1,o=1,r=0,w,h){
  if(el.dataset.last!==html){el.innerHTML=html;el.dataset.last=html}
  el.className='p '+cl;el.style.cssText='transform:translate('+x+'px,'+y+'px) rotate('+r+'deg) scale('+s+');opacity:'+clamp(o)+';'+(w?'width:'+w+'px;':'')+(h?'height:'+h+'px;':'');return el
 }
+const linkStory=[
+ ['电脑起稿，手机接手。','用 Android 手机扫描电脑上的配对码。','在电脑端为可信设备开启对话同步和智能体调用。'],
+ ['接着原会话聊。','先选电脑上的智能体，再选「海报标题」。','开启「跟随电脑原会话」，不用复制聊天记录。'],
+ ['手机改，电脑也看见。','一句「再短一点」，发回刚才的对话。','同一个任务，两端同步。电脑需保持在线。'],
+ ['想到一句，随时补。','任务还在跑？给这轮补要求，或留到下一轮。','仅部分 Codex 任务支持本轮引导，其他任务按顺序排队。']
+]
 function render(chapter,frame){
- const scene=chapter-1
- if(id!==chapter){stage.replaceChildren();els=[];id=chapter;document.body.className=[-1,2,4].includes(scene)?'':'light'}
- idx=0;t=frame/60;let a=step(t,0,.76),out=scene===4?0:step(t,lengths[chapter]/60-.32,.32)
+ const scene=[-1,3,2,0,1,4][chapter]
+ const part=scene===3?Math.floor(frame/320):0
+ if(scene===3)frame%=320
+ if(id!==chapter||stage.dataset.shot!==String(part)){stage.dataset.shot=part;stage.replaceChildren();els=[];id=chapter;document.body.className=[-1,2,4].includes(scene)?'':'light'}
+ idx=0;t=frame/60;let a=step(t,0,.76),out=scene===4?0:step(t,(scene===3?320:lengths[chapter])/60-.32,.32)
  let [over,head,sub,foot]=scenes[scene]||["","","",""]
+ if(scene===3){
+   over='潮汐互联  ·  '+['扫码配对','选原会话','双向同步','补充要求'][part]
+   ;[head,sub,foot]=linkStory[part]
+ }
+ $('#head').style.fontSize=(head.length>=10?94:103)+'px'
+ $('#sub').style.fontSize=(sub.length>=23?38:41)+'px'
  ;[over,head,sub,foot].forEach((v,i)=>{let el=$(['#over','#head','#sub','#foot'][i]),z=step(t,.06+i*.112,.68);el.textContent=v;el.style.opacity=z*(i>1?.78:1);el.style.transform='translateY('+((1-z)*53)+'px)'})
  $('#wipe').style.opacity=scene===4?0:out*.95
  document.querySelectorAll('.sheen').forEach((el,k)=>{el.style.transform='translateY('+(100*Math.sin(t*.55+scene*2)+k*155)+'px) rotate('+(-31+scene*6+Math.cos(t*.47)*7+k*10)+'deg)';el.style.opacity=k?.6:1})
  stage.style.transform='scale('+(1+t*(scene===-1 ? .003 : .012)+out*.14)+')'
  const bars='<span class="bars">'+('<i></i>'.repeat(6))+'</span>'
  if(scene===-1){
+   t*=1.29
    const shift=step(t,3.13,.48),join=step(t,5.65,.8),rise=step(t,6.04,.85)
    const first=step(t,.76,.6),second=step(t,3.34,.54),last=step(t,4.02,.5)
    const statement=step(t,6.46,.72),tag=step(t,7.07,.64),example=step(t,8.33,.73)
@@ -118,11 +174,7 @@ function render(chapter,frame){
    put('所以，我做了','under',0,-167+32*(1-statement),1,statement)
    put('潮汐桌面','product',0,-47+24*(1-statement),1,statement)
    put('把桌面美化和生产力工具装进一个应用。','promise',0,100+36*(1-tag),1,tag)
-   put('卡片收成环，每块屏都记得怎么摆。','under',0,348+24*(1-example),1,example)
-   for(let i=0;i<6;i++){
-     const rad=(i+pop((t-8.34)/1.02))*Math.PI/3
-     put('','seed',68*Math.sin(rad),498-68*Math.cos(rad),example,example,0,28,28)
-   }
+   put('从电脑到手机，接着原来的任务聊。','under',0,304+24*(1-example),1,example)
  }else if(scene===0){
  const circle=pop((t-1.01)/.95),turn=pop((t-2.06)/.78)+pop((t-2.94)/.78),open=pop((t-3.77)/.68)
  put('','dot',0,0,circle,circle)
@@ -153,9 +205,41 @@ function render(chapter,frame){
  put('WorkBuddy　生成周报','glass chip',0,223,m,m)
  put('✓　标题已写好　<small>查看会话</small>','glass chip',0,47,.7+.3*done,done)
  }else if(scene===3){
- let z=pop((t-1.03)/.94),b=step(t,2.1,.42),c=step(t,2.94,.43),reply=step(t,2.31,.42),sync=step(t,3.16,.43)
- put('<b>电脑　/　Codex</b><br><div class="line">潮汐之间，一切就位</div><br><div class="line reply" style="opacity:'+reply+'">再短一点。</div><br><div class="line" style="opacity:'+c+'">潮汐之间</div>','device',-67*z,-120*z,.78+.22*a,a,-4*z,789,538)
- put('<b>手机 · 原会话</b><br><div class="line">潮汐之间，一切就位</div><div class="line reply" style="opacity:'+b+'">再短一点。</div><div class="line" style="opacity:'+sync+'">潮汐之间</div>','device phone',220,110+(1-z)*520,z,z,4,366,653)
+   const row=(text,on=false)=>'<div class="row'+(on?' on':'')+'">'+text+'</div>'
+   const bubble=(text,z=1,ask=false)=>'<div class="linkBubble'+(ask?' ask':'')+'" style="opacity:'+z+';transform:translateY('+26*(1-z)+'px)">'+text+'</div>'
+   const phone=(html,x,y,w,h,z=a,rot=0)=>put(html,'device phone linkScreen',x,y+130*(1-z),.9+.1*z,z,rot,w,h)
+   const note=(str,z)=>put(str,'note',0,455+24*(1-z),1,z)
+   if(part===0){
+     const scan=clamp((t-1.1)/1.36),paired=step(t,2.56,.5),granted=step(t,3.56,.6)
+     const symbol='<div class="scan">'+Array.from({length:121},(_,i)=>{
+       const x=i%11,y=Math.floor(i/11),u=x%8,v=y%8
+       const dark=u<3&&v<3&&(x<3||y<3)?u!==1||v!==1:(x*17+y*3+x*y)%11<5
+       return '<i style="background:'+(dark?'#081529':'white')+'"></i>'
+     }).join('')+'<span style="top:'+Math.round(12+136*scan)+'px;opacity:'+(1-paired)+'"></span></div>'
+     put('<div class="dim">Windows 11　/　潮汐互联</div><h3>扫码配对</h3>'+symbol+'<div class="dim">配对码示意</div>','device linkScreen pcLink',-97,-114,a,a,-3,656,529)
+     const enter=step(t,.58,.75)
+     phone('<div class="dim">Android</div><h3>潮汐互联</h3>'+row(paired>.5?'已配对':'扫描中…',paired>.5)+'<div class="badge" style="opacity:'+paired+'">电脑端授权</div><div style="opacity:'+granted+'">'+row('对话同步',true)+row('调用智能体',true)+'</div>',199,54,398,613,enter,3)
+     note(t<2.62?'手机扫一扫':'已配对，再由电脑确认权限',step(t,.7,.43))
+   }else if(part===1){
+     const agent=step(t,.82,.45),list=step(t,1.5,.55),chosen=step(t,2.47,.52),option=step(t,3.53,.46)
+     phone('<div class="dim">潮汐互联　/　工作电脑</div><h3>选择智能体</h3>'+row('Codex',agent>.5)+'<div style="opacity:'+list+'"><div class="badge">电脑上的会话</div>'+row('海报标题',chosen>.5)+row('整理会议记录')+'</div><div style="opacity:'+option+'"><div class="badge">模型与思考档位</div>'+row('跟随原会话')+'</div>',0,-42,554,735)
+     note(t<3.5?'选中刚才的海报任务':'也能切换电脑端提供的模型和思考档位',step(t,2.6,.48))
+   }else if(part===2){
+     const show=step(t,.48,.63),send=step(t,1.14,.4),receive=step(t,1.96,.41),answer=step(t,2.8,.41),synced=step(t,3.69,.41)
+     const thread=(q,r)=>bubble('潮汐之间，一切就位')+bubble('再短一点。',q,true)+bubble('潮汐之间',r)
+     put('<div class="dim">电脑　/　Codex</div><h3>海报标题</h3>'+thread(receive,answer),'device linkScreen pcLink',-215,-120,a,a,0,453,553)
+     phone('<div class="dim">手机　/　Codex</div><h3>海报标题</h3>'+thread(send,synced),247,56,391,622,show)
+     put('','wire',30,7,1,show,0,82,4)
+     for(const [start,dir] of [[1.28,-1],[3.04,1]]){
+       const u=clamp((t-start)/.66)
+       put('','trace',30+dir*85*(u-.5),7,1,Math.sin(u*Math.PI),0,19,19)
+     }
+     note(t<1.94?'手机发出修改意见':t<2.87?'电脑在原会话中收到消息':t<3.73?'电脑生成新标题':'新标题已同步回手机',show)
+   }else{
+     const ask=step(t,.78,.46),pick=step(t,1.7,.48),guide=step(t,2.54,.51),queue=step(t,3.77,.5)
+     phone('<div class="dim">Codex　/　海报标题</div><h3>正在生成副标题…</h3>'+bubble('保留「潮汐」两个字。',ask,true)+'<div style="opacity:'+pick+'">'+row('本轮引导',guide>.5)+row('排到下一轮')+'</div><div class="badge" style="opacity:'+guide+'">已补充到本轮</div><div style="opacity:'+queue+'">'+bubble('下一轮：再写一版英文。')+'</div>',0,-34,574,741)
+     note(t<3.75?'当前任务继续，不用重发':'下一条等本轮结束后执行',pick)
+   }
  }else{
  put('<img class="logo" alt="" src="'+logo.src+'">','',0,-376,.85*pop(t/.55),a)
  put('潮汐桌面','title',0,-116,1,step(t,.1,.5))
@@ -172,12 +256,13 @@ function render(chapter,frame){
 }
 </script>
 <nav class="chapters" aria-label="跳到初衷或功能演示">
-<button>初衷</button><button>收纳</button><button>换屏记忆</button><button>智能岛</button><button>手机续聊</button><button>应用坞</button>
+<button>初衷</button><button>潮汐互联</button><button>智能岛</button><button>桌面收纳</button><button>换屏记忆</button><button>多屏应用坞</button>
 </nav>
+<nav hidden class="steps" aria-label="潮汐互联操作步骤"><button>配对</button><button>选会话</button><button>双向同步</button><button>补充要求</button></nav>
 <div class="controls">
 <a href="./" aria-label="返回潮汐桌面官网">返回</a>
 <button type="button" id="play">暂停</button>
-<input type="range" id="seek" min="0" max="1919" value="0" aria-label="短片进度">
+<input type="range" id="seek" min="0" max="2751" value="0" aria-label="短片进度">
 <output>0:00</output>
 </div>
 <script>
@@ -186,16 +271,27 @@ if(document.referrer && new URL(document.referrer).origin===location.origin && h
 }
 const play=$('#play'),seek=$('#seek'),end=lengths.reduce((a,b)=>a+b,0)-1;
 const chapters=[...document.querySelectorAll('.chapters button')];
+const steps=$('.steps')
 let active=false,offset=0,clock=0,raf=0;
 function fit(){
-  $('main').style.setProperty('--s',Math.min(innerWidth/1080,(innerHeight-132)/1920));
-  $('main').style.top=innerHeight/2+'px';
+  const top=$('.chapters').getBoundingClientRect().bottom+5
+  const height=Math.max(1,$('.controls').getBoundingClientRect().top-top-51)
+  $('main').style.setProperty('--s',Math.min(innerWidth/1080,height/1920));
+  $('main').style.top=(top+height/2)+'px';
 }
 function paint(frame){
   const f=Math.max(0,Math.min(end,Math.floor(frame)));
   let chapter=starts.length-1;
   while(chapter>0 && starts[chapter]>f)chapter--;
   if(chapter!==id)chapters.forEach((btn,i)=>btn.setAttribute('aria-current',String(i===chapter)));
+  steps.hidden=chapter!==1
+  if(chapter===1){
+    const part=Math.floor((f-starts[1])/320)
+    if(steps.dataset.part!==String(part)){
+      steps.dataset.part=part
+      ;[...steps.children].forEach((btn,i)=>btn.setAttribute('aria-current',String(i===part)))
+    }
+  }
   render(chapter,f-starts[chapter]);seek.value=f;
   $('output').textContent='0:'+String(Math.floor(f/60)).padStart(2,'0');
 }
@@ -212,9 +308,14 @@ function start(){
   offset=+seek.value===end?0:+seek.value;active=true;
   clock=performance.now();play.textContent='暂停';run();
 }
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+;[...steps.children].forEach((btn,i)=>btn.onclick=()=>{
+  pause();paint(starts[1]+320*i+(reduced.matches?271:0))
+  if(!reduced.matches)start()
+})
 chapters.forEach((btn,i)=>btn.onclick=()=>{
   pause();
-  paint(starts[i]+(matchMedia('(prefers-reduced-motion: reduce)').matches?Math.floor(lengths[i]*.82):0));
+  paint(starts[i]+(matchMedia('(prefers-reduced-motion: reduce)').matches?Math.floor((i===1?320:lengths[i])*.85):0));
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches)start();
 });
 play.onclick=()=>active?pause():start();
@@ -223,5 +324,6 @@ addEventListener('resize',fit);
 addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();play.click()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 fit();
-if(matchMedia('(prefers-reduced-motion: reduce)').matches){paint(533);pause()}else start();
+if(location.hash==='#link')chapters[1].click()
+else if(reduced.matches){paint(385);pause()}else start();
 </script></html>
