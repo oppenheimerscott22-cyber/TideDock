@@ -123,6 +123,10 @@ sealed partial class Panel : Window {
         nav.PaneHeader=brand;
         string[] glyphs=["\uE713","\uE962","\uE7F4","\uE790","\uE781","\uE90F","\uE7F4"];
         for(int i=0;i<titles.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph(glyphs[i]),Content=titles[i],Tag=i});
+        nav.MenuItems.Add(accountsPage);
+        Activated+=(_,a)=>AccountActivation(a.WindowActivationState);
+        if(System.IO.File.Exists(WakeExe))
+            nav.MenuItems.Add(new NavigationViewItem{Icon=Glyph("\uE8EA"),Content="潮汐互联",Tag=titles.Length+2});
         nav.FooterMenuItems.Add(new NavigationViewItem{Icon=Glyph("\uE946"),Content="关于",Tag=titles.Length});
         nav.FooterMenuItems.Add(new NavigationViewItem{Icon=Glyph("\uE939"),Content="问题工单",Tag=titles.Length+1});
         var foot=new StackPanel{Spacing=12,Margin=new Thickness(16,12,16,19)};
@@ -145,6 +149,23 @@ sealed partial class Panel : Window {
         nav.SelectionChanged+=(_,e)=>{if(e.SelectedItem is NavigationViewItem it)Build((int)it.Tag);};
         // Let Windows own caption hit-testing; only the title strip is draggable.
         var shell=new Grid();
+        // Keep native WinUI touch, keyboard and high-contrast templates.
+        foreach(var theme in new[]{"Light","Dark"}){
+            var rails=new ResourceDictionary();
+            byte c=theme=="Dark"?(byte)255:(byte)16;
+            void Fill(string key,byte alpha)=>rails[key]=new SolidColorBrush(Windows.UI.Color.FromArgb(alpha,c,c,c));
+            Fill("ScrollBarTrackFill",17);
+            Fill("ScrollBarTrackFillPointerOver",17);
+            Fill("ScrollBarThumbFill",92);
+            Fill("ScrollBarThumbFillPointerOver",140);
+            Fill("ScrollBarThumbFillPressed",191);
+            foreach(var state in new[]{"","PointerOver","Pressed"}){
+                Fill("SliderTrackFill"+state,35);
+                Fill("SliderThumbBackground"+state,state==""?(byte)50:(byte)75);
+                Fill("SliderTrackValueFill"+state,state==""?(byte)140:(byte)191);
+            }
+            shell.Resources.ThemeDictionaries[theme]=rails;
+        }
         shell.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         shell.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
         if(AppWindowTitleBar.IsCustomizationSupported()){
@@ -196,9 +217,16 @@ sealed partial class Panel : Window {
         }
         if(m.GetProperty("acknowledged").GetInt32()<seq)return;
         nav.IsEnabled=true;
+        if(m.TryGetProperty("planStates",out var ps))planStates=ps.GetString()??"";
+        if(m.TryGetProperty("showAccounts",out var ac) && ac.GetBoolean())ShowAccounts();
         if(m.TryGetProperty("update",out var release))update=release;
         layoutReady=m.TryGetProperty("layoutReady",out var canLayout) && canLayout.GetBoolean();
         layoutStatus=m.TryGetProperty("layoutStatus",out var lsText)?lsText.GetString()??"":"";
+        if(m.TryGetProperty("managePhone",out var manage) && manage.GetBoolean()){
+            foreach(var item in nav.MenuItems.OfType<NavigationViewItem>())
+                if(item.Tag is int tag && tag==titles.Length+2){nav.SelectedItem=item;break;}
+            scroll.ChangeView(null,0,null,true);
+        }
         if(m.TryGetProperty("showUpdates",out var open) && open.GetBoolean()){
             nav.SelectedItem=nav.FooterMenuItems[0];
             scroll.ChangeView(null,0,null,true);
@@ -239,6 +267,7 @@ sealed partial class Panel : Window {
             if(toastInfo!=null)toastInfo.Text=ready?toastState:"智能岛未连接";
             if(lyricInfo!=null)lyricInfo.Text=ready?lyricState:"智能岛未连接";
             foreach(var button in islandButtons)button.IsEnabled=ready;
+            accountView?.Invoke();
             if(summary!=null)summary.Text=overview;
             if(strip!=null)strip.IsEnabled=pause.Content as string=="暂停接管";
             foreach(var (key,t) in toggles){
@@ -259,6 +288,640 @@ sealed partial class Panel : Window {
                 s.Value=key=="zoom"?zoom:delay;
             }
         }finally{syncing=false;}
+    }
+    static readonly string WakeHome=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TideWake");
+    static readonly string WakeExe=System.IO.Path.Combine(WakeHome,"app","TideWake.exe");
+    void WakePage(){
+        heading.Text="潮汐互联";
+        sub.Text="首次扫码配对，以后可一键重连。文件和智能体权限单独管理。";
+        string linkDir=System.IO.Path.Combine(WakeHome,"Link");
+        string LinkFile(string leaf)=>System.IO.Path.Combine(linkDir,leaf);
+        string SessionId()=>AI_Island.Services.LinkSession.Device();
+        bool LinkValid(string leaf,string id,int minutes)=>AI_Island.Services.LinkSession.Valid(leaf,id,minutes);
+        var pairFile=System.IO.Path.Combine(WakeHome,"phone.pair");
+        var keepFile=System.IO.Path.Combine(WakeHome,"remember.enabled");
+        var autoFile=System.IO.Path.Combine(WakeHome,"restore.enabled");
+        var pauseFile=System.IO.Path.Combine(WakeHome,"connection.paused");
+        var linkHealth=System.IO.Path.Combine(WakeHome,"connection.state");
+        string? route=ReadConnectionOrigin(); // null means invalid, never silently fall back
+        bool relayBusy=false;
+        var shortFile=System.IO.Path.Combine(WakeHome,"short.enabled");
+        var agentFile=LinkFile("agent-allow");
+        var fullFile=LinkFile("agent-native");
+        var historyDevice=LinkFile("history-device");
+        var pairButton=new Button{Content="一键连接",MinWidth=104};
+        var replacePhone=new Button{Content="更换手机"};
+        var unpair=new Button{Content="解除配对",Visibility=Visibility.Collapsed};
+        var open=ActionButton("文件互传","tideLink");
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        actions.Children.Add(open);actions.Children.Add(replacePhone);actions.Children.Add(unpair);
+        var linkState=Text("尚未配对",13);
+        var qrImage=new Microsoft.UI.Xaml.Controls.Image{Width=256,Height=256,Visibility=Visibility.Collapsed};
+        var qrHint=Text("",13);
+        var progress=new ProgressBar{IsIndeterminate=true,Visibility=Visibility.Collapsed};
+        var remember=new CheckBox{Content="记住这台手机，登录后随潮汐自动重连",IsChecked=System.IO.File.Exists(keepFile)&&System.IO.File.Exists(autoFile)};
+        var qrStack=new StackPanel{Spacing=7};
+        foreach(var item in new UIElement[]{linkState,actions,remember,progress,qrImage,qrHint})qrStack.Children.Add(item);
+        Card("\uE8C8","我的手机","首次用手机潮汐扫码。重新连接不会换绑或重置权限。",pairButton,qrStack);
+        var changeRoute=new Button{Content="更改",MinWidth=78};
+        Name(changeRoute,"更改公网连接方式");
+        var routeEditor=new StackPanel{Visibility=Visibility.Collapsed,Spacing=9};
+        Card("\uE774","连接方式","",changeRoute,routeEditor);
+        var routeSummary=glassCards[^1].Description;
+        var grant=new Button{Content="允许调用",MinWidth=94};
+        var trustHistory=new Button{Content="开启同步",MinWidth=94};
+        var grantState=Text("",13);
+        var syncNote=Text("",13);
+        var accessStack=new StackPanel{Spacing=4};
+        var grantFull=new CheckBox{Content="完全权限 · 跟随电脑原会话",MinHeight=36,HorizontalAlignment=HorizontalAlignment.Left};
+        Name(grantFull,"完全权限 · 跟随电脑原会话");
+        var nativeNote=Text("",12.5);nativeNote.TextWrapping=TextWrapping.Wrap;
+        accessStack.Children.Add(grantState);accessStack.Children.Add(grantFull);accessStack.Children.Add(nativeNote);
+        Card("\uE72E","调用智能体","仅对当前配对的手机生效。",grant,accessStack);
+        var agentCard=page.Children.Last();
+        Card("\uE81C","对话同步","按需读取电脑上的会话，不会打开文件共享。",trustHistory,syncNote);
+        var syncCard=page.Children.Last();
+        long TrustedUntil(string id){
+            try{
+                if(id==""||!System.IO.File.Exists(agentFile)||System.IO.File.GetAttributes(agentFile).HasFlag(System.IO.FileAttributes.ReparsePoint))return 0;
+                var t=System.IO.File.ReadAllText(agentFile).Split(':');
+                if(t.Length==2&&t[0]==id&&long.TryParse(t[1],out long until)&&until>DateTimeOffset.UtcNow.ToUnixTimeSeconds())return until;
+            }catch{}
+            return 0;
+        }
+        bool SyncAllowed(string id){
+            try{return id!=""&&System.IO.File.Exists(historyDevice)&&!System.IO.File.GetAttributes(historyDevice).HasFlag(System.IO.FileAttributes.ReparsePoint)&&System.IO.File.ReadAllText(historyDevice)==id;}catch{return false;}
+        }
+        // Remember an explicit desktop choice for this pairing and both grants.
+        // Existing direct-invocation grants never silently become native-write grants.
+        string FullStamp(string id){
+            try{
+                if(id.Length!=64||TrustedUntil(id)==0||!SyncAllowed(id))return "";
+                long agentAt=System.IO.File.GetLastWriteTimeUtc(agentFile).Ticks;
+                long historyAt=System.IO.File.GetLastWriteTimeUtc(historyDevice).Ticks;
+                return FormattableString.Invariant($"{id}:{agentAt}:{historyAt}");
+            }catch{return "";}
+        }
+        bool IsFull(string stamp){
+            try{
+                var f=new System.IO.FileInfo(fullFile);
+                return stamp!=""&&f.Exists&&f.Length<=128&&!f.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)&&
+                    System.IO.File.ReadAllText(fullFile)==stamp;
+            }catch{return false;}
+        }
+        void Authorize(string path,string id,string data){
+            if(string.IsNullOrEmpty(id)||id!=SessionId())throw new InvalidOperationException();
+            System.IO.Directory.CreateDirectory(linkDir);
+            var tmp=path+"."+Guid.NewGuid().ToString("N")+".new";
+            try{
+                System.IO.File.WriteAllText(tmp,data);
+                if(id!=SessionId())throw new InvalidOperationException();
+                System.IO.File.Move(tmp,path,true);
+            }finally{if(System.IO.File.Exists(tmp))System.IO.File.Delete(tmp);}
+        }
+        long qrEnd=0;
+        string issued="";
+        bool editing=false;
+        string displayed="";
+        void ShowRelay(){
+            var id=SessionId();bool paired=id.Length>0;
+            var onlyPaired=paired?Visibility.Visible:Visibility.Collapsed;
+            actions.Visibility=agentCard.Visibility=syncCard.Visibility=onlyPaired;
+            remember.Visibility=!paired?Visibility.Visible:Visibility.Collapsed;
+            unpair.Visibility=onlyPaired;
+            if(qrEnd==0&&progress.Visibility!=Visibility.Visible)pairButton.Content="一键连接";
+            replacePhone.IsEnabled=!relayBusy&&!editing&&qrEnd==0;
+            qrHint.Visibility=qrEnd>0||qrHint.Text!=""?Visibility.Visible:Visibility.Collapsed;
+            linkState.Text=!paired?"尚未配对":LinkValid("accepted",id,480)?"已配对 · 正在共享文件":LinkValid("request",id,2)?"手机请求传输文件，请打开文件互传确认":LinkValid("invite",id,2)?"已邀请手机 · 等待接受":"已配对"+HealthNote();
+            long until=TrustedUntil(id);
+            bool shared=SyncAllowed(id);
+            string stamp=FullStamp(id);
+            grantFull.IsEnabled=!editing&&!relayBusy&&stamp!="";
+            grantFull.IsChecked=IsFull(stamp);
+            nativeNote.Text=stamp==""?"先允许调用并开启对话同步。":
+                grantFull.IsChecked==true?"已开启 · 重启后保留。手机可免确认续聊电脑已打开的 Codex 会话，沿用原模型、项目及工具权限。取消勾选即可停止。":
+                "开启后，手机也可在电脑已打开的 Codex 会话中发消息，沿用原模型和项目权限，不再逐次确认。";
+            grant.IsEnabled=trustHistory.IsEnabled=paired&&!editing&&!relayBusy;
+            grant.Content=until>0?"停止免确认":"允许调用";
+            trustHistory.Content=shared?"关闭同步":"开启同步";
+            grantState.Text=until==0?"未授权直接调用":until==long.MaxValue?"已允许 · 仅在本次配对有效期间":"已允许至 "+DateTimeOffset.FromUnixTimeSeconds(Math.Min(until,253402214400L)).LocalDateTime.ToString("yyyy-MM-dd HH:mm");
+            syncNote.Text=shared?"同步已开启 · 仅此手机":"同步已关闭";
+            displayed=id;
+        }
+        async System.Threading.Tasks.Task ChangeGrant(bool history){
+            var id=SessionId();
+            if(editing||id==""||displayed!=id){ShowRelay();return;}
+            editing=true;ShowRelay();
+            string file=history?historyDevice:agentFile;
+            try{
+                if(history?SyncAllowed(id):TrustedUntil(id)>0){
+                    if(SessionId()!=id)return;
+                    System.IO.File.Delete(fullFile);
+                    System.IO.File.Delete(file);
+                    if(!history)AI_Island.Services.LinkSession.ForgetWindows();
+                    return;
+                }
+                var dialog=new ContentDialog{XamlRoot=grant.XamlRoot,Title=history?"开启对话同步？":"允许这台手机调用电脑智能体？",
+                    Content=history?"这部手机可以查看已接入的智能体会话列表，并在打开时读取正文。可随时关闭。":
+                        "本次配对有效期间，手机可以直接发起任务并接收回答。智能体可使用它获准的工具。文件传输、项目写入和敏感操作不会因此自动获准。",
+                    PrimaryButtonText=history?"开启同步":"允许调用",CloseButtonText="取消",DefaultButton=ContentDialogButton.Close};
+                if(await dialog.ShowAsync()!=ContentDialogResult.Primary||SessionId()!=id)return;
+                Authorize(file,id,history?id:id+":"+long.MaxValue);
+            }catch{qrHint.Text="权限更新失败，请检查设备连接。";}
+            finally{editing=false;ShowRelay();}
+        }
+        grant.Click+=async (_,_)=>await ChangeGrant(false);
+        grantFull.Click+=(_,_)=>{
+            var id=SessionId();var stamp=FullStamp(id);
+            if(editing||id==""||id!=displayed||stamp==""){ShowRelay();return;}
+            try{
+                if(grantFull.IsChecked==true)Authorize(fullFile,id,stamp);
+                else System.IO.File.Delete(fullFile);
+            }catch{qrHint.Text="完全权限未更新，请检查配对状态。";}
+            finally{ShowRelay();}
+        };
+        trustHistory.Click+=async (_,_)=>await ChangeGrant(true);
+        ShowRelay();
+        var more=new Button{Content="展开"};
+        Card("\uE713","连接维护","服务状态与开机重连",more);
+        int advancedStart=page.Children.Count;
+        var status=Text("正在检查本机服务…",13);
+        var switcher=new Button{Content="检查中",IsEnabled=false};
+        Process? FindWake()=>Process.GetProcessesByName("TideWake").FirstOrDefault(p=>{
+            try{return string.Equals(p.MainModule?.FileName,WakeExe,StringComparison.OrdinalIgnoreCase);}catch{return false;}
+        });
+        string WakeId(Process p)=>p.Id+":"+p.StartTime.ToUniversalTime().Ticks;
+        string HealthNote(){
+            try{
+                if(route==null)return " · 请检查固定地址配置";
+                bool named=route!="";
+                if(!named&&(!System.IO.File.Exists(autoFile)||!System.IO.File.Exists(keepFile)))return "";
+                using var wake=FindWake();
+                if(wake==null)return " · 本机服务未启动";
+                string id=WakeId(wake);
+                if(!named&&System.IO.File.Exists(pauseFile)&&System.IO.File.ReadAllText(pauseFile).Trim()==id)return " · 外网已暂停";
+                var f=new System.IO.FileInfo(linkHealth);
+                if(!f.Exists||f.Length>512||f.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))return " · 正在恢复连接";
+                var fields=System.IO.File.ReadAllText(linkHealth).Trim().Split('|');
+                if(fields.Length!=3||fields[0]!=id||!long.TryParse(fields[2],out long at)||
+                   DateTimeOffset.UtcNow.ToUnixTimeSeconds()-at is < -60 or > 240)return " · 正在恢复连接";
+                if(named)return fields[1] switch{
+                    "fixed-online"=>" · 固定入口已验证",
+                    "fixed-pending"=>" · 入口已验证，正在通知手机",
+                    "fixed-offline"=>" · 等待固定入口恢复",
+                    "fixed-invalid"=>" · 请检查固定地址配置",
+                    "network"=>" · 等待网络",
+                    _=>" · 正在验证固定入口"
+                };
+                return fields[1] switch{
+                    "online"=>" · 外网已验证",
+                    "network"=>" · 等待网络，联网后自动重连",
+                    "checking"=>" · 正在核对连接",
+                    "publishing"=>" · 正在同步新地址",
+                    "component"=>" · 请检查互联组件",
+                    "off"=>"",
+                    _=>" · 正在自动重连"
+                };
+            }catch{return "";}
+        }
+        var tunnelPath=System.IO.Path.Combine(WakeHome,"cloudflared.exe");
+        var tunnelLog=System.IO.Path.Combine(WakeHome,"phone-tunnel.log");
+        var tunnelButton=new Button{Content="开启临时穿透"};
+        var address=new TextBlock{TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true};
+        string currentLink="",qrOrigin="";
+        bool connected=false;
+        Process? Tunnel()=>Process.GetProcessesByName("cloudflared").FirstOrDefault(p=>{
+            try{return string.Equals(p.MainModule?.FileName,tunnelPath,StringComparison.OrdinalIgnoreCase);}catch{return false;}
+        });
+        void UpdateLink(){
+            if(route!=""){
+                currentLink=route??"";connected=false;
+                address.Text=route==null?"配置无效，请在「连接方式」重新设置。":route+HealthNote();
+                return;
+            }
+            using var tunnel=Tunnel();
+            currentLink="";connected=false;
+            tunnelButton.Content=tunnel==null?"开启临时穿透":"关闭穿透";
+            address.Text=tunnel==null?"未开启"+HealthNote():"正在申请地址…";
+            if(tunnel!=null)try{
+                using var stream=new System.IO.FileStream(tunnelLog,System.IO.FileMode.Open,System.IO.FileAccess.Read,System.IO.FileShare.ReadWrite|System.IO.FileShare.Delete);
+                using var reader=new System.IO.StreamReader(stream);
+                var buffer=new char[(int)Math.Min(stream.Length,96*1024)];
+                var log=new string(buffer,0,reader.ReadBlock(buffer,0,buffer.Length));
+                var results=System.Text.RegularExpressions.Regex.Matches(log,@"https://[a-z0-9-]+\.trycloudflare\.com\b");
+                if(results.Count>0){
+                    currentLink=results[^1].Value;
+                    connected=log.Contains("Registered tunnel connection");
+                    address.Text=currentLink+"\n"+(connected?"已建立连接"+HealthNote():"已分配地址，正在连接网络。");
+                }
+            }catch(System.IO.IOException){}
+        }
+        void StopTunnel(){
+            if(route!=""||ReadConnectionOrigin()!="")return;
+            // Stopping the current connection never revokes the pairing. The
+            // automatic recovery switch controls subsequent sign-ins.
+            using var wake=FindWake();
+            if(wake!=null&&System.IO.File.Exists(autoFile)){
+                var tmp=pauseFile+"."+Guid.NewGuid().ToString("N")+".stage";
+                try{System.IO.File.WriteAllText(tmp,WakeId(wake));System.IO.File.Move(tmp,pauseFile,true);}
+                finally{if(System.IO.File.Exists(tmp))System.IO.File.Delete(tmp);}
+            }
+            using var t=Tunnel();
+            if(t!=null){
+                var owner=new System.IO.FileInfo(System.IO.Path.Combine(WakeHome,"connection.owner"));
+                if(!owner.Exists||owner.Length>100||owner.Attributes.HasFlag(FileAttributes.ReparsePoint)||
+                   System.IO.File.ReadAllText(owner.FullName).Trim()!=WakeId(t))throw new InvalidOperationException();
+                t.Kill();if(!t.WaitForExit(1500))throw new TimeoutException();
+            }
+            UpdateLink();
+        }
+        async System.Threading.Tasks.Task StartService(){
+            using var existing=FindWake();
+            if(existing!=null)return;
+            await global::Tide.Desktop.LinkStarter.StartAsync(WakeHome,false);
+        }
+        async System.Threading.Tasks.Task StartTunnel(string? previous="",Action? commit=null,CancellationToken ct=default){
+            ct.ThrowIfCancellationRequested();
+            if(ReadConnectionOrigin()!=previous)throw new InvalidOperationException();
+            if(commit==null)System.IO.File.Delete(pauseFile);
+            using var existing=Tunnel();
+            if(existing!=null){commit?.Invoke();return;}
+            using var bin=System.IO.File.OpenRead(tunnelPath);
+            if(Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(bin,ct))!="6957105ACAF646BD45A85F651057BDE93738A7124DC41D6324F8ABFE530A7264")
+                throw new InvalidOperationException("穿透组件校验不匹配");
+            ct.ThrowIfCancellationRequested();
+            using var guard=new System.IO.FileStream(System.IO.Path.Combine(WakeHome,"connection.starting"),System.IO.FileMode.OpenOrCreate,System.IO.FileAccess.ReadWrite,System.IO.FileShare.None);
+            using var concurrent=Tunnel();
+            if(ReadConnectionOrigin()!=previous)throw new InvalidOperationException();
+            if(concurrent!=null){commit?.Invoke();return;}
+            System.IO.File.WriteAllText(tunnelLog,"");
+            using var child=Process.Start(new ProcessStartInfo(tunnelPath){
+                CreateNoWindow=true,UseShellExecute=false,WorkingDirectory=WakeHome,
+                ArgumentList={"tunnel","--no-autoupdate","--protocol","http2","--logfile",tunnelLog,"--url","http://127.0.0.1:48176"}});
+            if(child==null||child.HasExited)throw new InvalidOperationException("连接组件未能启动");
+            // Only mark the exact verified child we launched under connection.starting.
+            // Recovery must never assume that an arbitrary existing process is ours.
+            var ownerPath=System.IO.Path.Combine(WakeHome,"connection.owner");
+            var stage=ownerPath+"."+Guid.NewGuid().ToString("N")+".stage";
+            try{
+                System.IO.File.WriteAllText(stage,WakeId(child));
+                System.IO.File.Move(stage,ownerPath,true);
+                ct.ThrowIfCancellationRequested();
+                if(child.HasExited)throw new InvalidOperationException();
+                commit?.Invoke();
+            }catch{
+                // This exact provisional process was just created here, not by a user.
+                if(!child.HasExited)child.Kill();
+                throw;
+            }finally{if(System.IO.File.Exists(stage))System.IO.File.Delete(stage);}
+            if(commit==null)UpdateLink();
+        }
+        var restore=new ToggleSwitch{IsOn=System.IO.File.Exists(autoFile)};
+        var fastPath=System.IO.Path.Combine(WakeHome,"fast-reconnect.enabled");
+        var fastState=System.IO.Path.Combine(WakeHome,"standby.state");
+        var fast=new ToggleSwitch{MinWidth=0,OnContent="开",OffContent="关",VerticalAlignment=VerticalAlignment.Center};
+        Name(fast,"免注册公网热备");
+        int refreshId=0;
+        void RelayBusy(bool busy){
+            relayBusy=busy;
+            if(busy)refreshId++;
+            switcher.IsEnabled=tunnelButton.IsEnabled=pairButton.IsEnabled=remember.IsEnabled=
+                unpair.IsEnabled=restore.IsEnabled=changeRoute.IsEnabled=more.IsEnabled=!busy;
+            fast.IsEnabled=!busy;
+            ShowRelay();
+        }
+        tunnelButton.Click+=async (_,_)=>{
+            if(relayBusy||route!=""||ReadConnectionOrigin()!="")return;
+            RelayBusy(true);
+            try{
+                using var t=Tunnel();
+                if(t!=null){StopTunnel();return;}
+                await StartService();
+                await StartTunnel();
+                await RefreshWake();
+            }catch{address.Text="启动或关闭穿透失败，请检查组件和权限。";}
+            finally{RelayBusy(false);}
+        };
+        async System.Threading.Tasks.Task RefreshWake(){
+            var request=++refreshId;
+            UpdateLink();
+            using var p=FindWake();
+            switcher.Content=p==null?"启动":"停止";
+            switcher.IsEnabled=!relayBusy;
+            if(p==null){status.Text="本机服务已停止";return;}
+            try{
+                using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(3)};
+                http.DefaultRequestHeaders.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",System.IO.File.ReadAllText(System.IO.Path.Combine(WakeHome,"phone.key")).Trim());
+                using var doc=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:48176/status"));
+                if(request==refreshId)status.Text="本机在线\n"+string.Join("\n",doc.RootElement.EnumerateObject().Select(x=>x.Value.GetProperty("label").GetString()+"   "+x.Value.GetProperty("status").GetString()));
+            }catch{if(request==refreshId)status.Text="服务未就绪，请稍后刷新";}
+        }
+        switcher.Click+=async (_,_)=>{
+            if(relayBusy)return;
+            RelayBusy(true);
+            try{
+                using var p=FindWake();
+                if(p!=null){
+                    StopTunnel();p.Kill();await p.WaitForExitAsync();
+                    if(ManagedOrigin(route))NamedLink.Stop(WakeHome);
+                    HideQr("本机服务已停止。");
+                }
+                else await StartService();
+                await RefreshWake();
+            }catch{status.Text="操作失败，请检查本机服务权限";}
+            finally{RelayBusy(false);}
+        };
+        Card("\uE8EA","手机唤起服务","独立运行，关闭设置不会中断服务。停止后手机将无法访问。",switcher,status);
+        Card("\uE774","外网连接","关闭后本次暂停。下次登录是否恢复，由下方开关决定。",tunnelButton,address);
+        var tunnelHelp=glassCards[^1].Description;
+        Card("\uE72C","随潮汐恢复服务","登录后自动连接已记住的手机，网络恢复后自动重试。",restore);
+        var restoreHelp=glassCards[^1].Description;
+        var fastMessage=Text("",13);
+        Card("\uE774","免注册公网热备","仅在临时公网、记住手机并开启自动恢复时生效。多运行一个连接进程，备用入口就绪后可快速切换。冷启动时两个入口都要等待域名生效。使用备用时关闭此项，手机可能暂时断开。",fast,fastMessage);
+        bool changingFast=false;
+        bool FastMarker(){
+            var dir=new System.IO.DirectoryInfo(WakeHome);
+            var f=new System.IO.FileInfo(fastPath);
+            if(dir.LinkTarget!=null||dir.Exists&&dir.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)||
+               f.LinkTarget!=null||System.IO.Directory.Exists(fastPath)||
+               f.Exists&&f.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))
+                throw new System.IO.IOException();
+            if(!f.Exists)return false;
+            if(f.Length!=1||System.IO.File.ReadAllBytes(fastPath) is not [49])throw new System.IO.InvalidDataException();
+            return true;
+        }
+        string FastStatus(){
+            if(route==null)return "固定地址配置无效，请先检查连接方式。";
+            if(route!="")return "正在使用固定公网，热备暂不运行。";
+            if(SessionId()==""||!System.IO.File.Exists(keepFile))return "等待配对并记住手机。";
+            if(!System.IO.File.Exists(autoFile))return "请开启「随潮汐恢复服务」。";
+            using var wake=FindWake();
+            if(wake==null)return "手机唤起服务未运行。";
+            string stamp=WakeId(wake);
+            var pause=new System.IO.FileInfo(pauseFile);
+            if(pause.Exists&&pause.Length<=100&&!pause.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)&&
+               System.IO.File.ReadAllText(pauseFile).Trim()==stamp)return "外网已暂停。";
+            const string pending="等待备用入口状态…";
+            var stateFile=new System.IO.FileInfo(fastState);
+            if(!stateFile.Exists||stateFile.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)||
+               stateFile.Length is <1 or >256)return pending;
+            var parts=System.IO.File.ReadAllText(fastState).Trim().Split('|');
+            if(parts.Length!=3||parts[0]!=stamp||!long.TryParse(parts[2],out var at)||
+               DateTimeOffset.UtcNow.ToUnixTimeSeconds()-at is < -60 or > 240||
+               stateFile.LastWriteTimeUtc<System.IO.File.GetLastWriteTimeUtc(fastPath))return pending;
+            return parts[1] switch {
+                "ready"=>"备用入口已就绪。",
+                "checking"=>"正在验证备用入口，等待域名生效。",
+                "starting"=>"正在启动备用入口…",
+                "retry"=>"备用入口暂不可用，正在重试。",
+                "network"=>"等待网络恢复。",
+                "off"=>"备用入口未运行。",
+                _=>pending
+            };
+        }
+        void ShowFast(){
+            changingFast=true;
+            try{
+                fast.IsOn=FastMarker();
+                fast.IsEnabled=!relayBusy;
+                fastMessage.Text=fast.IsOn?FastStatus():"已关闭，仅使用当前入口。";
+            }catch{
+                fast.IsEnabled=false;
+                fastMessage.Text="热备状态暂不可读，请检查服务和本机配置。";
+            }finally{changingFast=false;}
+        }
+        fast.Toggled+=(_,_)=>{
+            if(changingFast)return;
+            if(relayBusy){ShowFast();return;}
+            bool on=fast.IsOn;
+            try{
+                if(on!=FastMarker()){
+                    if(on){
+                        System.IO.Directory.CreateDirectory(WakeHome);
+                        if(!FastMarker()){
+                            using var marker=System.IO.File.Open(fastPath,System.IO.FileMode.CreateNew,System.IO.FileAccess.Write,System.IO.FileShare.None);
+                            marker.WriteByte((byte)'1');
+                        }
+                    }else System.IO.File.Delete(fastPath);
+                }
+                ShowFast();
+            }catch{ShowFast();fastMessage.Text="热备设置未保存，请检查本机配置和目录权限。";}
+        };
+        void RenderRoute(string? value){
+            route=value;
+            bool managed=ManagedOrigin(route);
+            routeSummary.Text=route switch{
+                null=>"固定地址配置无效 · 请重新选择",
+                ""=>"自动 · 免账号公网（推荐）。每台电脑独立连接，地址变化后自动查找。",
+                _=>"优先使用已配置的固定地址 · "+(managed?"内置连接 · ":"外部连接 · ")+route
+            };
+            tunnelButton.Visibility=route==""?Visibility.Visible:Visibility.Collapsed;
+            tunnelHelp.Text=route==""?"关闭后本次暂停。下次登录是否恢复，由下方开关决定。":
+                managed?"潮汐管理这条固定连接。要更换隧道令牌或切回临时地址，请打开「连接方式」。":
+                "固定隧道由 Cloudflare 管理。要停用外部入口，请在控制台移除对应路由。";
+            restoreHelp.Text=route==""?"登录后自动连接已记住的手机，网络恢复后自动重试。":managed?
+                "登录后随潮汐自动启动内置隧道。网络恢复后自动重连，无需另装服务。":
+                "登录时恢复潮汐服务。固定隧道由独立的 Windows 服务启动，不受这个开关控制。";
+        }
+        RenderRoute(route);
+        void HideQr(string note){
+            qrEnd=0;qrImage.Source=null;qrImage.Visibility=Visibility.Collapsed;qrHint.Text=note;
+            try{if(issued!=""&&System.IO.File.Exists(pairFile)&&System.IO.File.ReadAllText(pairFile)==issued)System.IO.File.Delete(pairFile);}catch{}
+            issued="";
+        }
+        void Flag(string path,bool enabled){
+            if(enabled)System.IO.File.WriteAllText(path,"1");else System.IO.File.Delete(path);
+        }
+        remember.Click+=(_,_)=>{
+            try{
+                bool enabled=remember.IsChecked==true;
+                Flag(keepFile,enabled);Flag(shortFile,false);
+                if(enabled){Flag(autoFile,true);restore.IsOn=true;}
+                HideQr(enabled?"扫码后将保持配对。":"本次配对仅保留到电脑重启。");
+            }
+            catch{remember.IsChecked=System.IO.File.Exists(keepFile);qrHint.Text="设置未保存";}
+        };
+        restore.Toggled+=(_,_)=>{
+            try{if(restore.IsOn&&route=="")System.IO.File.Delete(pauseFile);Flag(autoFile,restore.IsOn);ShowRelay();}catch{qrHint.Text="自动恢复设置保存失败";}
+        };
+        unpair.Click+=(_,_)=>{
+            if(displayed==""||displayed!=SessionId()){ShowRelay();return;}
+            try{
+                HideQr("已解除配对");
+                System.IO.File.Delete(System.IO.Path.Combine(WakeHome,"phone.session"));
+                foreach(var leaf in new[]{"agent-native","agent-allow","history-device","history-allow","accepted","request","invite"})System.IO.File.Delete(LinkFile(leaf));
+                AI_Island.Services.LinkSession.ForgetWindows();
+                if(route=="")StopTunnel();
+            }catch{qrHint.Text="解除配对未完成，请重试。";}
+            finally{ShowRelay();}
+        };
+        bool expanded=false;
+        var lifetime=new CancellationTokenSource();
+        async Task EnsureReady(CancellationToken ct){
+            await StartService();
+            using var probe=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{
+                UseProxy=false,AllowAutoRedirect=false,UseCookies=false
+            }){Timeout=TimeSpan.FromSeconds(2),MaxResponseContentBufferSize=131072};
+            for(int i=0;;i++){
+                ct.ThrowIfCancellationRequested();
+                try{
+                    using var response=await probe.GetAsync("http://127.0.0.1:48176/",ct);
+                    if(response.IsSuccessStatusCode&&(await response.Content.ReadAsStringAsync(ct)).Contains("/pair"))return;
+                }catch(System.Net.Http.HttpRequestException){}
+                if(i>=15)throw new TimeoutException();
+                await Task.Delay(400,ct);
+            }
+        }
+        async Task<string> ApplyConnection(string? before,string next,NamedLink? preview,CancellationToken ct){
+            if(editing||relayBusy)return "正在更新连接，请稍后重试。";
+            if(before!=ReadConnectionOrigin())return "连接方式已变更，请收起后重新打开。";
+            var device=SessionId();
+            RelayBusy(true);
+            try{
+                await EnsureReady(ct);
+                if(next!=""){
+                    var issue=await FixedLink.VerifyAsync(next,ct);
+                    // Brief cold-start window for a new binding, never a background timer.
+                    if(preview!=null&&WorkerSetup.IsWorker(next)){
+                        for(int retry=1;issue!=""&&retry<=2;retry++){
+                            if(!preview.Running||issue.StartsWith("该地址没有")||issue.StartsWith("入口返回 403"))break;
+                            await Task.Delay(retry*1500,ct);
+                            issue=await FixedLink.VerifyAsync(next,ct);
+                        }
+                    }
+                    if(issue!="")return issue;
+                }
+                ct.ThrowIfCancellationRequested();
+                if(changeRoute.XamlRoot==null||before!=ReadConnectionOrigin()||SessionId()!=device)
+                    return "配对或入口已变更，请重新打开连接方式。";
+                if(preview!=null){
+                    if(next==""||!preview.Running)return "试连已结束，请重新连接隧道。";
+                    preview.Commit(next);
+                }else if(next==""&&device!=""){
+                    // Launch before replacing a working named route and its protected token.
+                    try{
+                        await StartTunnel(before,()=>{
+                            if(SessionId()!=device)throw new InvalidOperationException();
+                            System.IO.File.Delete(pauseFile);
+                            FixedLink.Save(WakeHome,"");
+                        },ct);
+                    }catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
+                    catch{return "临时连接未能启动，未切换连接方式。";}
+                }else FixedLink.Save(WakeHome,next);
+                string note=device==""?"已更新连接方式，请用手机扫码配对。":
+                    "已保留配对和权限。若短期配对已离线，可能需重新扫码。";
+                if(next!=""&&!restore.IsOn)note+=" 未开启自动恢复，下次登录需在连接维护中手动启动服务。";
+                HideQr(note);
+                return "";
+            }finally{
+                RenderRoute(ReadConnectionOrigin());
+                RelayBusy(false);
+                if(expanded&&pairButton.XamlRoot!=null)_=RefreshWake();
+            }
+        }
+        ConfigureConnectionEditor(changeRoute,routeEditor,ApplyConnection,lifetime.Token);
+        async Task Connect(bool replace){
+            if(relayBusy||editing||lifetime.IsCancellationRequested)return;
+            var device=SessionId();
+            if(replace&&device=="")return;
+            if(device!=displayed){HideQr("配对已变更，请再点一次。");ShowRelay();return;}
+            if(routeEditor.Visibility==Visibility.Visible){
+                HideQr("请先应用或收起下方的连接方式。");ShowRelay();return;
+            }
+            RenderRoute(ReadConnectionOrigin());
+            var selected=route;
+            if(selected==null){HideQr("请先在「连接方式」修复固定地址。");ShowRelay();return;}
+            RelayBusy(true);
+            progress.Visibility=Visibility.Visible;
+            pairButton.Content="连接中…";
+            HideQr("正在启动电脑端服务…");
+            string failure="电脑端服务未响应，请检查互联组件。";
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            var ct=timeout.Token;
+            try{
+                if(!File.Exists(WakeExe)||((selected==""||ManagedOrigin(selected))&&!File.Exists(tunnelPath))){
+                    HideQr("未找到互联组件，请用完整版安装包修复。");return;
+                }
+                await EnsureReady(ct);
+                failure=selected==""?"公网连接尚未就绪，请稍后重试。现有配对不受影响。":
+                    "固定地址尚未连到本机。原配置已保留，可在「连接方式」切回免账号公网。";
+                (string Origin,bool Live) Inspect(){UpdateLink();return(currentLink,connected);}
+                bool Alive(){using var t=Tunnel();return t!=null;}
+                var origin=await SmartConnect.ReadyAsync(selected,()=>StartTunnel(ct:ct),Inspect,Alive,
+                    msg=>qrHint.Text=msg,ct);
+                if(origin==""){HideQr(failure);return;}
+                var choice=SmartConnect.AfterProof(selected,ReadConnectionOrigin(),device,SessionId(),replace,origin,currentLink);
+                if(choice==SmartConnect.Decision.Retry){HideQr("配对或入口已变化，请重新连接。");return;}
+                if(choice==SmartConnect.Decision.Reconnected){
+                    HideQr("公网已验证，原手机可直接连接。无需重新扫码。");return;
+                }
+                qrOrigin=origin;
+                qrHint.Text="正在生成配对码…";
+                failure="生成二维码失败，请重试。";
+                string code=Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                using var data=QRCoder.QRCodeGenerator.GenerateQrCode(origin+"#pair="+code,QRCoder.QRCodeGenerator.ECCLevel.M);
+                using var png=new QRCoder.PngByteQRCode(data);
+                using var buffer=new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                using var writer=new Windows.Storage.Streams.DataWriter(buffer);
+                writer.WriteBytes(png.GetGraphic(8));
+                await writer.StoreAsync();writer.DetachStream();buffer.Seek(0);
+                var bmp=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                await bmp.SetSourceAsync(buffer);
+                if(pairButton.XamlRoot==null||lifetime.IsCancellationRequested)return;
+                UpdateLink();
+                if(SmartConnect.AfterProof(selected,ReadConnectionOrigin(),device,SessionId(),replace,origin,currentLink)!=SmartConnect.Decision.Pair){
+                    HideQr("配对或入口已变化，请重新连接。");return;
+                }
+                qrEnd=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+120;
+                issued=qrEnd+":"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.ASCII.GetBytes(code)));
+                bool keep=device!=""?File.Exists(keepFile):remember.IsChecked==true;
+                if(!keep&&!System.IO.File.Exists(shortFile))issued+=":boot";
+                if(keep)issued+=":keep";
+                System.IO.File.WriteAllText(pairFile,issued);
+                qrImage.Source=bmp;qrImage.Visibility=Visibility.Visible;
+                qrHint.Text=replace?"扫码后会替换原手机 · 120 秒有效":"用手机潮汐扫码 · 120 秒有效";
+                qrImage.StartBringIntoView(new BringIntoViewOptions{VerticalAlignmentRatio=.5,AnimationDesired=true});
+            }catch(OperationCanceledException)when(lifetime.IsCancellationRequested){}
+            catch{HideQr(failure);}
+            finally{
+                progress.Visibility=Visibility.Collapsed;
+                pairButton.Content=qrEnd>0?"换一个码":"一键连接";
+                RelayBusy(false);
+                if(expanded&&pairButton.XamlRoot!=null)_=RefreshWake();
+            }
+        }
+        pairButton.Click+=async (_,_)=>await Connect(qrEnd>0&&SessionId()!="");
+        replacePhone.Click+=async (_,_)=>await Connect(true);
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
+        timer.Tick+=(_,_)=>{
+            if(pairButton.XamlRoot==null){timer.Stop();return;}
+            if(!relayBusy){
+                var latest=ReadConnectionOrigin();
+                if(latest!=route)RenderRoute(latest);
+            }
+            ShowRelay();
+            if(expanded)ShowFast();
+            if(qrEnd>0||expanded)UpdateLink();
+            if(qrEnd>0){
+                long left=qrEnd-DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                if(!System.IO.File.Exists(pairFile)){HideQr("二维码已使用，请在手机查看连接结果。");ShowRelay();}
+                else if(currentLink!=qrOrigin||left<=0){HideQr("二维码已失效，请重新连接。");ShowRelay();}
+                else qrHint.Text=(displayed==""?"打开手机潮汐扫码":"扫码后会替换原手机")+" · 剩余 "+left+" 秒";
+            }
+        };
+        pairButton.Loaded+=(_,_)=>timer.Start();
+        void CancelConnection(object sender,WindowEventArgs args)=>lifetime.Cancel();
+        Closed+=CancelConnection;
+        pairButton.Unloaded+=(_,_)=>{Closed-=CancelConnection;timer.Stop();lifetime.Cancel();HideQr("");};
+        var extras=page.Children.Skip(advancedStart).ToArray();
+        foreach(var entry in extras)entry.Visibility=Visibility.Collapsed;
+        more.Click+=(_,_)=>{
+            expanded=!expanded;
+            if(expanded){ShowFast();_=RefreshWake();}
+            foreach(var entry in extras)entry.Visibility=expanded?Visibility.Visible:Visibility.Collapsed;
+            more.Content=expanded?"收起":"展开";
+        };
     }
     Button ActionButton(string title,string op){
         var b=new Button{Content=title,MinWidth=103,VerticalAlignment=VerticalAlignment.Center};
@@ -431,13 +1094,17 @@ sealed partial class Panel : Window {
         DrawExclusions();
     }
     void Build(int i){
+        accountView=null;
+        pendingLogin=null;
         updateView=null;
         layoutView=null;
         glassCards.Clear();paintedClassic=null;
         rows=null;manager=null;
         islandInfo=null;toastInfo=null;lyricInfo=null;fontPicker=null;islandButtons.Clear();
         page.Children.Clear();origins.Clear();toggles.Clear();sliders.Clear();summary=null;strip=null;
+        if(i==titles.Length+3){Accounts();Sync();scroll.ChangeView(null,0,null,true);return;}
         if(i==titles.Length+1){TicketPage();Sync();scroll.ChangeView(null,0,null,true);return;}
+        if(i==titles.Length+2){WakePage();scroll.ChangeView(null,0,null,true);return;}
         if(i==titles.Length){
             heading.Text="关于潮汐桌面";
             sub.Text="Tide Desktop   ·   Windows 11 x64   ·   WinUI 3";
@@ -522,16 +1189,21 @@ sealed partial class Panel : Window {
             Option("\uE8D2","桌面歌词","接管网易云或 QQ 音乐的桌面歌词，仅在本机识别。关掉此处开关即恢复原歌词。");
             Option("\uE93C","顶边黑胶唱片","沿顶边露出下半圆。播放时合拢旋转，暂停时碎裂，结束会话后消散。单击播放或暂停，右键展开歌词控制。");
             Option("\uE715","Windows 通知气泡","本机临时显示新通知，点击可打开通知中心。默认保留右下角横幅。");
+            Option("\uE72E","消息隐私模式","悬停再显示正文。点顶部未读数或底栏时钟回看本次运行的提醒；中键固定，滚轮翻阅同一联系人，右键或横甩确认。记录仅留在内存。");
             Option("\uE7E7","仅在智能岛弹出","临时关闭 ChatGPT、聊天、办公、浏览器等已适配应用的系统横幅，保留通知中心和声音。退出或断连时恢复。系统重要提醒和软件自绘弹窗除外。");
             Option("\uE7F4","应用闪烁提醒","任务栏闪烁时显示应用名。点击返回对应窗口，重复闪烁自动合并。");
             Option("\uE896","任务进度气泡","提醒坞检测到的复制、下载进度及 Codex 任务完成。不会把进度消失视为完成。");
             Option("\uE945","本地智能体状态读取","读取本机会话日志，在岛上分裂显示模型、速率和完成摘要，并点亮坞中图标。");
             Option("\uE8BD","微信与 QQ 消息预览","读取本机通知和窗口画面，默认仅在本机识别。预览可能显示消息正文。");
             Option("\uE753","云端截图识别","开启后将微信、QQ 窗口截图发送给 DeepSeek 识别，可能包含聊天内容并产生费用。需自行配置密钥。");
-            Option("\uE9CA","云账户余额","使用本机配置向 DeepSeek 和阿里云查询余额，账本只存本机。");
+            Option("\uE9CA","云账户余额","仅在开启时自动查询已启用的账户。消费账本保存在本机。");
+            var accountLink=new Button{Content="打开账户中心"};
+            accountLink.Click+=(_,_)=>ShowAccounts();
+            Card("\uE77B","账户管理中心","连接智能体套餐和云账户，设置首页余额栏及提醒。",accountLink);
             Option("\uE706","天气服务","联网获取天气。自动模式会通过公网 IP 估计地区，也可在岛内选择城市。");
             break;
         case 5:
+            DiskManager();
             strip=ActionButton("切换 8 秒","strip");
             Card("\uE7C4","临时使用系统任务栏","8 秒后自动返回潮汐桌面。",strip);
             Card("\uECA5","桌面图标","切换 Windows 桌面图标的显示与隐藏，不删除文件。",ActionButton("切换显隐","icons"));

@@ -24,10 +24,6 @@ public partial class CourseWindow : Window
 {
 	private static CourseWindow? _instance;
 
-	private DateTime _lastClick = DateTime.MinValue;
-
-	private int _clickSeq;
-
 	private bool _closing;
 
 	private static readonly Color[] Accents = new Color[10]
@@ -55,7 +51,7 @@ public partial class CourseWindow : Window
 	private CourseWindow()
 	{
 		InitializeComponent();
-		GlassDrag.Attach(this);
+		GlassDrag.Attach(this); GlassDrag.ClickAway(this,Retract);
 		base.Closed += delegate
 		{
 			_instance = null;
@@ -65,27 +61,7 @@ public partial class CourseWindow : Window
 		{
 			TryDrop(e);
 		};
-		AddHandler(Mouse.PreviewMouseDownEvent, (MouseButtonEventHandler)delegate(object _, MouseButtonEventArgs e)
-		{
-			if (e.ChangedButton == MouseButton.Left)
-			{
-				DateTime now = DateTime.Now;
-				if ((now - _lastClick).TotalMilliseconds < 450.0)
-				{
-					_clickSeq++;
-				}
-				else
-				{
-					_clickSeq = 1;
-				}
-				_lastClick = now;
-				if (_clickSeq >= 3 || e.ClickCount >= 3)
-				{
-					_clickSeq = 0;
-					Retract();
-				}
-			}
-		}, handledEventsToo: true);
+		GlassDrag.TitleTripleClick(DragArea,Retract);
 		for (int num = 0; num <= 20; num++)
 		{
 			WeekBox.Items.Add((num == 0) ? "全部" : $"第{num}周");

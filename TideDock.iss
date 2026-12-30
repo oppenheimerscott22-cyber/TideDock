@@ -150,3 +150,6 @@ procedure CurUninstallStepChanged(step: TUninstallStep);
 begin
   if step=usUninstall then RemoveOwnRun();
 end;
+#ifdef TideLinkPackaging
+#include AddBackslash(TideLinkPackaging) + "TideLink.iss"
+#endif

@@ -155,6 +155,12 @@ internal static class PlayerWords {
     static Pair active;
     static byte[]? scratch;
     static long retryText;
+    static nint lastTextWindow;
+    // Only released by the conductor after the outstanding capture has returned.
+    internal static void ReleaseFrames(){
+        scratch=null;active=default;lastTextWindow=0;retryText=0;
+        LyricInk.ReleaseFrames();
+    }
     internal static Task<Pair> Read(string player,CancellationToken token)=>Scan(player,token,false);
     internal static Task<Pair> Scan(string player,CancellationToken token,bool allowStripOnly)
         =>Task.FromResult(Sample(player,token,allowStripOnly));
@@ -191,7 +197,8 @@ internal static class PlayerWords {
             active=strip=new("","",exe,found,owner);
             if(allowStripOnly && player!="")return active;
             token.ThrowIfCancellationRequested();
-            if(!same || Environment.TickCount64>=retryText)try{
+            if(lastTextWindow!=found || Environment.TickCount64>=retryText)try{
+                lastTextWindow=found;
                 var root=AutomationElement.FromHandle(found);
                 var lines=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text));
                 var pair=Clean(lines.Cast<AutomationElement>().Take(10).Where(t=>same || iconic || !t.Current.IsOffscreen)
@@ -209,7 +216,7 @@ internal static class PlayerWords {
             try{
                 token.ThrowIfCancellationRequested();
                 if(!Match(found,owner))continue;
-                if(LyricInk.Extract(cap.data,cap.w,cap.h) is {} ink)return strip with{Ink=ink};
+                if(LyricInk.Extract(cap.data,cap.w,cap.h,found) is {} ink)return strip with{Ink=ink};
             }finally{Array.Clear(cap.data);}
         }
         return strip;

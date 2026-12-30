@@ -23,6 +23,7 @@ internal sealed partial class App : Application {
     System.Diagnostics.Process? panel;
     readonly Dictionary<string,(Forms.ToolStripMenuItem Item, Action<bool> Set)> switches=new();
     internal sealed class Settings {
+        public string ReleaseChannel {get;set;}="auto";
         public bool CheckAtStartup {get;set;}=true;
         public string IgnoredRelease {get;set;}="";
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -61,6 +62,7 @@ internal sealed partial class App : Application {
         public bool IslandEnabled {get;set;}=true;
         public bool DockEnabled {get;set;}=true;
         public bool IslandMessages {get;set;}
+        public bool PrivateCards {get;set;}=true;
         public bool IslandMedia {get;set;}=true;
         public bool IslandLyrics {get;set;}
         public bool EdgeRecord {get;set;}=true;
@@ -91,6 +93,7 @@ internal sealed partial class App : Application {
         if(island?.Ready!=true)return;
         island.Send("font:"+prefs.CapsuleFont);
         island.Send("options:"+string.Join(",",prefs.IslandMessages?"messages":"",
+                prefs.PrivateCards?"private-cards":"",
                 prefs.IslandCloud&&prefs.IslandMessages?"cloud":"",
                 prefs.IslandWeather?"weather":"",prefs.IslandBalances?"balances":"",
                 prefs.IslandMedia?"media":"",prefs.IslandTasks?"tasks":"",
@@ -125,6 +128,11 @@ internal sealed partial class App : Application {
     public static void Main(string[] args){
         string cmd=args.FirstOrDefault()??"";
         using var singleton=new Mutex(true,Single,out bool first);
+        if(cmd=="--login"){
+            // A manual launch may have beaten the login trigger. Never open settings twice.
+            if(!first)return;
+            WaitForShell();
+        }
         if(!first || cmd is "--quit" or "--pause" or "--resume" or "--tray" or "--replay-intro"){
             if(EventWaitHandle.TryOpenExisting(Single+(Array.IndexOf(PageArgs,cmd)>=0?cmd:(cmd switch{"--quit"=>".exit","--pause"=>".pause","--resume"=>".resume","--tray"=>".tray","--strip"=>".strip","--replay-intro"=>".intro",_=>".menu"})),out var ev)){
                 using(ev)ev.Set();
@@ -247,10 +255,16 @@ internal sealed partial class App : Application {
     }
 #else
     static bool Automatic(){
+#if TIDE_DEVELOPMENT
+        if(LoginTask(null,Environment.ProcessPath!) is bool state)return state;
+#endif
         using var k=Registry.CurrentUser.OpenSubKey(StartupKey);
         return k?.GetValue("TideDock") is string s && s.Contains(Environment.ProcessPath!,StringComparison.OrdinalIgnoreCase);
     }
     static void SetStartup(bool opt){
+#if TIDE_DEVELOPMENT
+        if(LoginTask(opt,Environment.ProcessPath!)!=null)return;
+#endif
         using var k=Registry.CurrentUser.CreateSubKey(StartupKey);
         if(opt)k.SetValue("TideDock","\""+Environment.ProcessPath+"\"");
         else if(Automatic())k.DeleteValue("TideDock",false);
@@ -269,7 +283,12 @@ internal sealed partial class App : Application {
             if(!prefs.AgentFeed)return;
             codex=active;others=rows;Changed(done);
         });
+        island.ManagePhone=()=>OpenSettingsPanel(false,true);
         island.OpenUpdates=()=>OpenSettingsPanel(true);
+        island.OpenAccounts=()=>OpenSettingsPanel(false,showAccounts:true);
+        island.AccountsChanged=()=>SyncPanel();
+        island.Notices=UpdateNotices;
+        island.OpenNotices=()=>{if(!Present(2))DockSystemZone.NativeNotification();};
         island.DragHint=kinds=>dock?.DragHint(kinds);
         icon=Logo();
         menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
@@ -308,6 +327,7 @@ internal sealed partial class App : Application {
         Toggle("任务进度气泡",()=>prefs.IslandTasks,v=>{prefs.IslandTasks=v;SendOptions();});
         Toggle("应用闪烁提醒",()=>prefs.IslandFlashes,v=>{prefs.IslandFlashes=v;SendOptions();});
         Toggle("Windows 通知气泡",()=>prefs.IslandNotifications,v=>{prefs.IslandNotifications=v;SendOptions();});
+        Toggle("消息隐私模式",()=>prefs.PrivateCards,v=>{prefs.PrivateCards=v;SendOptions();});
         Toggle("仅在智能岛弹出",()=>prefs.IslandOnlyBanners,v=>{prefs.IslandOnlyBanners=v;SendOptions();});
         Toggle("微信与 QQ 消息预览",()=>prefs.IslandMessages,v=>{
             prefs.IslandMessages=v;
@@ -349,7 +369,16 @@ internal sealed partial class App : Application {
         menu.Items.Add(icons);
         menu.Items.Add("切换到 Windows 任务栏 8 秒",null,(_,_)=>dock?.ShowStrip());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        Toggle("登录时启动",Automatic,SetStartup);menu.Items.Add(pause);
+#if TIDE_DEVELOPMENT
+        // A launch from our own login task is already proof it was enabled.
+        // Do not synchronously activate the scheduler COM server at sign-in.
+        bool loginLaunch=e.Args.Contains("--login");
+        Toggle("登录时启动",()=>loginLaunch || Automatic(),SetStartup);
+        loginLaunch=false;
+#else
+        Toggle("登录时启动",Automatic,SetStartup);
+#endif
+        menu.Items.Add(pause);
 #if !TIDE_STORE
 #if !TIDE_DEVELOPMENT
         Toggle("启动时检查更新",()=>prefs.CheckAtStartup,SetAutomaticCheck);
@@ -370,8 +399,35 @@ internal sealed partial class App : Application {
         island.Configure(prefs.IslandEnabled,prefs.AgentFeed,CanWelcome,prefs.DockEnabled);
         if(prefs.DockEnabled)StartDock(true);else Report();
         Log("started");
+        LogStartup("host ready");
         StartUpdateCheck();
         if(e.Args.Contains("--settings"))ShowSettings();
+        // TideWake owns the tunnel. A single login launch must not race a manual
+        // connection, reopen a revoked device, or depend on the network being ready.
+        _=System.Threading.Tasks.Task.Run(async ()=>{
+            var home=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TideWake");
+            string Local(string name)=>System.IO.Path.Combine(home,name);
+            var expected=Local(@"app\TideWake.exe");
+            bool Running(){
+                foreach(var p in System.Diagnostics.Process.GetProcessesByName("TideWake")){
+                    using(p)try{
+                        if(!p.HasExited&&string.Equals(p.MainModule?.FileName,expected,StringComparison.OrdinalIgnoreCase))return true;
+                    }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
+                }
+                return false;
+            }
+            foreach(int delay in new[]{0,2,6,15,30}){
+                if(!System.IO.File.Exists(Local("restore.enabled"))||!System.IO.File.Exists(expected))return;
+                if(delay>0)await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(delay));
+                try{
+                    if(!System.IO.File.Exists(Local("restore.enabled"))||Running())return;
+                    await global::Tide.Desktop.LinkStarter.StartAsync(home,true);
+                    await System.Threading.Tasks.Task.Delay(700);
+                    if(Running())return;
+                }catch(Exception e){System.Diagnostics.Trace.WriteLine(e.GetType().Name);}
+            }
+            Log("Link service unavailable at sign-in. Check Tide Link settings.");
+        });
         int page=Array.IndexOf(PageArgs,e.Args.FirstOrDefault());
         if(page>=0)Present(page);
     }
@@ -391,6 +447,9 @@ internal sealed partial class App : Application {
         if(Current is App a){a.prefs.NativeExplorer=!a.prefs.NativeExplorer;a.Save();}
     }
     static long lastSettingsRequest;
+    internal static void SuperSearch(){
+        if(Current is App a && Present(0))a.surfaces[0]?.OpenOmni();
+    }
     static bool OpenSettingsUri(){
         try{
             var app=Current as App;
@@ -410,7 +469,7 @@ internal sealed partial class App : Application {
         if(passive && TideQuick.Showing)return true;
         TideQuick.Close();
         if(index==3)return OpenSettingsUri();
-        if(Current is not App a || a.dock==null || (uint)index>=a.surfaces.Length)return false;
+        if(Current is not App a || (a.dock==null && index!=2) || (uint)index>=a.surfaces.Length)return false;
         try{
             GlassMenu.Dismiss();
             Desk d;
@@ -424,15 +483,18 @@ internal sealed partial class App : Application {
             if(panel==null){
                 panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification(),destination=>Present(destination)){LiquidGlass=a.prefs.LiquidGlass};
                 if(index==0){
+                    panel.FileDragChanged=active=>a.island?.Send(active?"files:drag":"files:end");
                     panel.MediaSources=a.prefs.MediaSources??[];
                     panel.SourcesChanged=paths=>{a.prefs.MediaSources=paths;a.Save();};
                     panel.InboxSources=a.prefs.InboxSources??[];
                     panel.InboxChanged=paths=>{a.prefs.InboxSources=paths;a.Save();};
+                    panel.ConfigureWorkspace(Home);
                 }
                 panel.Closed+=(_,_)=>{if(a.surfaces[index]==panel)a.surfaces[index]=null;};
                 a.surfaces[index]=panel;
             }
             DismissPanels(index);
+            if(index==2)panel.SetNotices(a.messages,a.ActOnNotice);
             a.surfaceMonitors[index]=d.Monitor;
             panel.MotionEnabled=a.prefs.Motion;
             panel.Present(d.X,d.Top,d.Width,d.Bottom-d.Top,d.Scale,anchor?.X,anchor?.BarY,startButton,passive);
@@ -448,10 +510,10 @@ internal sealed partial class App : Application {
         try{await prior.ConfigureAwait(false);await proc.StandardInput.WriteLineAsync(frame).ConfigureAwait(false);}
         catch(Exception ex){Log("settings send "+ex.GetType().Name);}
     }
-    void SyncPanel(bool activate=false,bool showUpdates=false){
+    void SyncPanel(bool activate=false,bool showUpdates=false,bool managePhone=false,bool showAccounts=false){
         if(panel is not {HasExited:false} proc)return;
         string frame=JsonSerializer.Serialize(new {
-            showUpdates,update=UpdateFrame(),
+            showUpdates,managePhone,showAccounts,planStates=island?.Ready==true?island.PlanStates:"",update=UpdateFrame(),
             layoutStatus=dock?.Layouts.Status??"启用底部任务栏后可管理布局",layoutReady=dock?.Layouts.Ready==true,
             activate,notice,noticeError,acknowledged,islandReady=island?.Ready==true,islandState=island?.State,paused=dock==null,excluded=prefs.FrostExcluded??[],
             toastState=island?.ToastState??"",
@@ -472,6 +534,11 @@ internal sealed partial class App : Application {
             acknowledged=m.GetProperty("id").GetInt32();
             switch(m.GetProperty("op").GetString()){
 #if !TIDE_STORE
+            case "releaseChannel":
+                if(!checking && !installing && m.GetProperty("name").GetString() is string channel && channel is "auto" or "cn" or "github"){
+                    prefs.ReleaseChannel=channel;Save();offer=null;island?.Send("release:");SyncPanel();_=CheckRelease(true);
+                }
+                break;
             case "checkRelease":_=CheckRelease(true);break;
             case "ignoreRelease":IgnoreRelease(m.GetProperty("name").GetString());break;
             case "installRelease":_=InstallRelease(m.GetProperty("name").GetString());break;
@@ -504,6 +571,7 @@ internal sealed partial class App : Application {
             case "exclude":case "include":
                 EditExclusion(m.GetProperty("name").GetString()??"",m.GetProperty("op").GetString()=="exclude");break;
             case "island":IslandCommand("popup");break;
+            case "tideLink":IslandCommand("tideLink");break;
             case "previewBubble":IslandCommand("previewBubble");break;
             case "previewLyrics":IslandCommand("previewLyrics");break;
             case "chooseLyrics":IslandCommand("chooseLyrics");break;
@@ -511,6 +579,12 @@ internal sealed partial class App : Application {
             case "toastAccess":IslandCommand("toastAccess");break;
             case "performance":IslandCommand("perf");break;
             case "usage":IslandCommand("usage");break;
+            case "plans":IslandCommand("plans");break;
+            case "planView":case "planCheck":case "accountSaved":
+                var provider=m.GetProperty("name").GetString();
+                if(island?.Ready==true && provider is {Length:>0 and <=24} && provider.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-'))
+                    IslandCommand(m.GetProperty("op").GetString()+":"+provider);
+                break;
             case "course":IslandCommand("course");break;
             case "files":Present(0);break;
             case "start":Present(1);break;
@@ -524,12 +598,12 @@ internal sealed partial class App : Application {
         }catch(Exception ex){Log("settings command "+ex.GetType().Name);}
     }
     void ShowSettings()=>OpenSettingsPanel(false);
-    void OpenSettingsPanel(bool showUpdates){
+    void OpenSettingsPanel(bool showUpdates,bool managePhone=false,bool showAccounts=false){
         try{
             GlassMenu.Dismiss();
             RefreshThemes();
             switches["登录时启动"].Item.Checked=Automatic();
-            if(panel is {HasExited:false}){SyncPanel(true,showUpdates);return;}
+            if(panel is {HasExited:false}){SyncPanel(true,showUpdates,managePhone,showAccounts);return;}
             var dir=Path.Combine(AppContext.BaseDirectory,"Settings");
             var utf8=new System.Text.UTF8Encoding(false);
             var proc=new System.Diagnostics.Process{
@@ -554,7 +628,7 @@ internal sealed partial class App : Application {
             };
             proc.Start();panel=proc;acknowledged=0;panelWrite=Task.CompletedTask;
             proc.BeginOutputReadLine();
-            SyncPanel(true,showUpdates);
+            SyncPanel(true,showUpdates,managePhone,showAccounts);
         }catch(Exception ex){Log("settings "+ex);OpenMenu();}
     }
     void OpenMenu(){
@@ -591,6 +665,7 @@ internal sealed partial class App : Application {
     }
     bool CanWelcome=>DockArrival.Allowed(prefs.Motion,SystemParameters.ClientAreaAnimation,SystemParameters.HighContrast);
     void CueIsland(long stamp,bool startup){
+        if(startup && stamp!=0)LogStartup("first frame");
         // The redirected input is available as soon as the child starts, even
         // when its WPF tree is still loading. The dock never waits for the island.
         if(prefs.IslandEnabled)island?.Send($"arrival:{(startup?"boot":"preview")}:{stamp}");

@@ -16,16 +16,19 @@ public partial class IslandWindow {
     internal double MainClaspOffset=>LyricFilament.ClaspOffset(Math.Min(360,Card.Width+2*_mainOffset));
 
     // Anchor to the music glass, not the centre of the desktop or the whole host HWND.
-    internal (double Center,double Pin) LyricAnchor(){
+    internal (double Center,double Pin) LyricAnchor()=>MediaSlot(false);
+    internal (double Center,double Pin) MediaSlot(bool video){
+        string alternate=video?"":LyricConductor.AlternatePlayer;
         foreach(var cell in _cells)
-            if(cell.IsHitTestVisible && cell.Visibility==Visibility.Visible && cell.Content is Caption {Song:not null}){
+            if(!IsDot(cell) && cell.IsHitTestVisible && cell.Visibility==Visibility.Visible && cell.Content is Caption {Media:not null} label && (label.Video!=null)==video &&
+                (alternate=="" ? label.App!="其他播放器" : PlayerWords.Player(label.Media.Source)==alternate)){
                 double left=Canvas.GetLeft(cell);
                 if(double.IsFinite(left) && double.IsFinite(cell.Width)){
                     double middle=left+cell.Width/2;
                     return (middle-Card.Width/2,Math.Clamp(cell.Width/2-57,0,126));
                 }
             }
-        return (_mainOffset,Math.Min(108,Card.Width/2-73));
+        return (_mainOffset,MainClaspOffset);
     }
 }
 
@@ -61,7 +64,10 @@ internal partial class LyricPendant : Window {
         IslandGlass.Link(host,this,Backdrop,Sheen,ReadVeil,Rim);
         ContentClip.Clip=GlassClip;
         SetupTools();
-        IsVisibleChanged+=(_,_)=>MsgPopupWindow.LyricMoved();
+        IsVisibleChanged+=(_,_)=>{
+            host.SetLyricWrap(IsVisible?host.LyricAnchor().Center:null);
+            MsgPopupWindow.LyricMoved();
+        };
         SourceInitialized+=(_,_)=>{
             ((HwndSource)PresentationSource.FromVisual(this)).AddHook(Input);
             Locate();
@@ -103,6 +109,7 @@ internal partial class LyricPendant : Window {
         Width=Math.Min(726,area.Width);
         Height=Math.Min(350,area.Height);
         var anchor=host.LyricAnchor();
+        if(IsVisible)host.SetLyricWrap(anchor.Center);
         int cx=rect.Left+(rect.Right-rect.Left)/2+area.Pixels(anchor.Center);
         var p=Fit(cx,rect.Top,rect.Bottom,area.Left,area.Right,area.Top,area.Bottom,sc,Width,Height);
         if(lastScreen==area && double.IsFinite(screenX) && Math.Abs(screenX-cx)>1 && animate){
@@ -142,13 +149,20 @@ internal partial class LyricPendant : Window {
         base.OnPropertyChanged(e);
         if(e.Property==ForegroundProperty && currentInk!=null)RefreshInk();
     }
-    void RefreshInk(){
+    void RefreshInk(bool refreshTranslation=true){
         if(currentInk==null || done)return;
         var color=(Foreground as SolidColorBrush)?.Color??Colors.White;
-        Glyphs.Source=currentInk.Render(VisualTreeHelper.GetDpi(this).DpiScaleX,color);
+        var dpi=VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Glyphs.Margin=currentInk.Translation==null?default:new Thickness(0,0,0,32);
+        Glyphs.Source=currentInk.Render(dpi,color);
+        if(refreshTranslation){
+            TranslatedInk.Source=currentInk.Translation?.Render(dpi,color);
+            TranslatedInk.Visibility=currentInk.Translation==null?Visibility.Collapsed:Visibility.Visible;
+        }
     }
     internal void ShowInk(LyricInk ink){
-        if(currentInk is {} old && (ReferenceEquals(old.Mask,ink.Mask) ||
+        bool changed=!ReferenceEquals(currentInk?.Translation,ink.Translation);
+        if(!changed && currentInk is {} old && (ReferenceEquals(old.Mask,ink.Mask) ||
            (ink.Revision!=0 && ink.Revision==old.Revision && ink.Height==old.Height)))return;
         if(Glyphs.Visibility!=Visibility.Visible){
             Lines.BeginAnimation(OpacityProperty,null);
@@ -157,7 +171,7 @@ internal partial class LyricPendant : Window {
             Glyphs.Visibility=Visibility.Visible;
             System.Windows.Automation.AutomationProperties.SetName(Plate,"播放器同步歌词");
         }
-        currentInk=ink;RefreshInk();
+        currentInk=ink;RefreshInk(changed);
     }
     static void FitLine(TextBlock line,string text,int size,int min){
         line.Text=text;line.FontSize=size;
@@ -168,19 +182,19 @@ internal partial class LyricPendant : Window {
     }
     internal void Caption(string text,string lower){
         if(Glyphs.Visibility==Visibility.Visible){
+            TranslatedInk.Source=null;TranslatedInk.Visibility=Visibility.Collapsed;
             currentInk=null;Glyphs.Source=null;Glyphs.Visibility=Visibility.Collapsed;
             Words.Visibility=Visibility.Visible;
             System.Windows.Automation.AutomationProperties.SetName(Plate,text);
         }
         if(MainText.Text==text && NextText.Text==lower)return;
         bool roll=IsVisible && motion.Age>1 && MainText.Text!=text && animate;
-        NextText.Visibility=lower==""?Visibility.Collapsed:Visibility.Visible;
+        NextText.Visibility=lower==""?Visibility.Hidden:Visibility.Visible;
+        MainText.Height=28;NextText.Height=22;
         FitLine(MainText,text,19,14);FitLine(NextText,lower,14,12);
         System.Windows.Automation.AutomationProperties.SetName(Plate,text);
         if(!roll)return;
-        Roll.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(4,0,TimeSpan.FromMilliseconds(122)){
-            EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
-        Lines.BeginAnimation(OpacityProperty,new DoubleAnimation(.76,1,TimeSpan.FromMilliseconds(78)));
+        MainText.BeginAnimation(OpacityProperty,new DoubleAnimation(.85,1,TimeSpan.FromMilliseconds(95)));
     }
     internal void Present(bool replay){
         if(done)return;

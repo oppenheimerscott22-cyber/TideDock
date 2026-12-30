@@ -14,9 +14,15 @@ internal static class LyricLease {
     const string Owner="TideDesktop.Lyrics.Island.v1",Home="TideDesktop.Lyrics.Origin.v2";
     const uint Place=1|4|16|512|1024; // no size, z, activate, owner z or pre-move
     const int VirtualTop=77;
-    static nint current,backoff;
-    static uint currentPid;
-    static long retryAt,started;
+    // Each native strip has its own home (HWND properties) and retry budget.
+    // Only the island dispatcher mutates these; readers just inspect Ours().
+    sealed class Slot(uint pid){
+        internal readonly uint Pid=pid;
+        internal long Retry,RepairAfter;
+        internal int Failures;
+    }
+    static readonly System.Collections.Generic.Dictionary<nint,Slot> slots=new();
+    static nint current;
     [StructLayout(LayoutKind.Sequential)] struct Box{public int Left,Top,Right,Bottom;}
     [StructLayout(LayoutKind.Sequential)] struct MonitorInfo{public int Size;public Box Bounds,Work;public uint Flags;}
     [DllImport("user32")]static extern bool GetWindowRect(nint h,out Box result);
@@ -48,7 +54,8 @@ internal static class LyricLease {
     }
     internal static bool Ours(nint h)=>h!=0 && GetPropW(h,Owner)==Environment.ProcessId && GetPropW(h,Home)!=0;
     static bool Parked(nint h)=>GetWindowRect(h,out var r) && r.Bottom<=GetSystemMetrics(VirtualTop);
-    internal static bool InUse=>Ours(current) && Parked(current);
+    internal static bool Held(nint h)=>Ours(h) && Parked(h);
+    internal static bool InUse=>Held(current);
     internal static string Mode=>InUse?"parked":"idle";
     static void Restore(nint h,int islandPid){
         if(h==0 || GetPropW(h,Owner)!=islandPid || GetWindowThreadProcessId(h,out uint id)==0 || !Player(h,id))return;
@@ -74,30 +81,50 @@ internal static class LyricLease {
         if(islandPid<=0)return;
         EnumWindows((h,_)=>{if(GetPropW(h,Owner)==islandPid)Restore(h,islandPid);return true;},0);
     }
-    static void Delay(nint h){backoff=h;retryAt=Environment.TickCount64+15000;}
-    internal static void Release(bool lost=false){
-        if(current==0)return;
-        // Avoid an endless show/hide cycle if the player stops drawing off-screen.
-        // A normal break in lyrics after successful handover can resume immediately.
-        if(lost && (!InUse || Environment.TickCount64-started<3800))Delay(current);
-        Restore(current,Environment.ProcessId);
-        current=0;currentPid=0;
+    internal static void Detach()=>current=0;
+    internal static void Forget(nint h){
+        if(current==h)current=0;
+        if(slots.Remove(h,out var slot) && GetWindowThreadProcessId(h,out var id)!=0 && id==slot.Pid)
+            Restore(h,Environment.ProcessId);
     }
-    internal static void Restart(){Release();backoff=0;retryAt=0;}
-    internal static bool TryAgain(nint h)=>h!=backoff || Environment.TickCount64>=retryAt;
+    internal static void Release(bool lost=false){
+        foreach(var h in new System.Collections.Generic.List<nint>(slots.Keys))Forget(h);
+        current=0;
+    }
+    internal static void Restart()=>Release();
+    internal static bool TryAgain(nint h)=>!slots.TryGetValue(h,out var s) || Environment.TickCount64>=s.Retry;
     internal static bool Take(nint h,uint id){
-        if(current==h && h!=0 && currentPid==id && InUse)return true;
-        Release(current==h && h!=0 && currentPid==id);
-        if(h==0 || !TryAgain(h) || !Player(h,id) || IsHungAppWindow(h) || GetPropW(h,Owner)!=0 ||
+        if(!Hold(h,id))return false;
+        current=h;
+        return true;
+    }
+    internal static bool Hold(nint h,uint id){
+        long now=Environment.TickCount64;
+        if(slots.TryGetValue(h,out var slot) && slot.Pid==id){
+            if(Held(h))return true;
+            if(now<slot.Retry || now<slot.RepairAfter)return false;
+        }else slot=null;
+        if(h==0 ||
+           !Player(h,id) || IsHungAppWindow(h) ||
            !AI_Island.Services.LyricStrip.Match(h,id) || !GetWindowRect(h,out var w) ||
-           DwmGetWindowAttribute(h,14,out int state,4)<0 || state!=0 || MonitorFromRect(ref w,0)==0)return false;
-        var saved=SavePoint(w.Left,w.Top);
-        if(saved==0 || !SetPropW(h,Owner,Environment.ProcessId))return false;
-        if(!SetPropW(h,Home,saved)){RemovePropW(h,Owner);return false;}
-        current=h;currentPid=id;started=Environment.TickCount64;
+           DwmGetWindowAttribute(h,14,out int state,4)<0 || state!=0)return false;
+        if(Ours(h)){
+            // Rate-limit a renderer that continually fights the move.
+            if(slot==null)slots[h]=slot=new Slot(id);
+            slot.RepairAfter=now+150;
+        }else{
+            if(GetPropW(h,Owner)!=0 || MonitorFromRect(ref w,0)==0)return false;
+            var saved=SavePoint(w.Left,w.Top);
+            if(saved==0 || !SetPropW(h,Owner,Environment.ProcessId))return false;
+            if(!SetPropW(h,Home,saved)){RemovePropW(h,Owner);return false;}
+            if(slot==null)slots[h]=slot=new Slot(id);
+        }
         int y=ParkTop(GetSystemMetrics(VirtualTop),w.Bottom-w.Top);
-        if(SetWindowPos(h,0,w.Left,y,0,0,Place) && InUse)return true;
-        Delay(h);Release();return false;
+        if(SetWindowPos(h,0,w.Left,y,0,0,Place) && Held(h)){
+            slot.Retry=0;slot.Failures=0;return true;
+        }
+        slot.Retry=now+Math.Min(3000,250<<Math.Min(4,slot.Failures++));
+        return false;
     }
 }
 

@@ -2,6 +2,8 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using AI_Island.Views;
+using AI_Island.Services;
+using TideAccounts;
 
 namespace AI_Island;
 
@@ -13,7 +15,9 @@ internal static class SuiteLink {
     internal static void Options(string options){
         var flags=options.Split(',');
         Messages=flags.Contains("messages");
+        MsgPopupWindow.SetPrivacy(flags.Contains("private-cards"));
         Cloud=Messages && flags.Contains("cloud");
+        bool hadBalances=Balances;
         Balances=flags.Contains("balances");
         Media=flags.Contains("media");
         Tasks=flags.Contains("tasks");
@@ -42,7 +46,14 @@ internal static class SuiteLink {
             if(weather)Services.WeatherService.Start();else Services.WeatherService.Stop();
         }
         if(Messages||Toasts)Services.ImMonitorService.Start();
-        if(Balances){Services.BalanceLedgerService.Start();Services.QwenBalanceService.Start();}
+        if(Balances){
+            if(!hadBalances)BalanceFeed.Wake(null);
+            Services.BalanceLedgerService.Start();Services.QwenBalanceService.Start();Services.BalanceFeed.Start();
+        }
+        if(!Parked && Managed){
+            ReportConnections();
+            MsgPopupWindow.OfferAccounts();
+        }
         PopupPageWindow.SyncOptions();
     }
     internal static System.Windows.Media.FontFamily CapsuleFace(int index){
@@ -101,8 +112,29 @@ internal static class SuiteLink {
     internal static void NotificationCenter(){
         try{pipe?.WriteLine("center");}catch(IOException){}
     }
+    internal static void ManagePhone(){
+        try{pipe?.WriteLine("managePhone");}catch(IOException){}
+    }
     internal static void OpenUpdates(){
         try{pipe?.WriteLine("openUpdates");}catch(IOException){}
+    }
+    internal static void OpenAccounts(){
+        try{pipe?.WriteLine("openAccounts");}catch(IOException){}
+    }
+    static string? lastConnections;
+    internal static char ConnectionState(AccountResetService s){
+        if(s.IsRefreshing)return '1';
+        var a=s.Accounts.FirstOrDefault(x=>x.AccountKey==s.CurrentKey && !x.Manual);
+        if(a==null)return s.Accounts.Any(x=>!x.Manual)?'4':'0';
+        if(string.IsNullOrWhiteSpace(a.Credits) && !a.Windows.Any(w=>w.ResetsAt>DateTimeOffset.UtcNow))return '2';
+        return s.Status.Contains("上次记录")?'5':'3';
+    }
+    static void ReportConnections(){
+        if(pipe==null || Parked || App.ShuttingDown)return;
+        string states=new(AccountGuide.Clients.Select(c=>ConnectionState(AccountResetService.Providers.First(s=>s.Id==c.Id))).ToArray());
+        if(lastConnections==states)return;
+        lastConnections=states;
+        try{pipe.WriteLine("planStates:"+states);}catch(IOException){}
     }
     internal static void ArrivalDone(long cue,int first,int frames,int elapsed){
         try{pipe?.WriteLine($"arrived:{cue}:{first}:{frames}:{elapsed}");}catch(IOException){}
@@ -121,6 +153,26 @@ internal static class SuiteLink {
             Parked=false;island.ApplyFullscreen(Services.SystemUiTracker.IsFullscreen);return;
         }
         if(Parked)return;
+        if(command.StartsWith("planCheck:",StringComparison.Ordinal) || command.StartsWith("planView:",StringComparison.Ordinal)){
+            var id=command[(command.IndexOf(':')+1)..];
+            var account=AccountResetService.Providers.FirstOrDefault(s=>s.Id==id && s!=AccountResetService.Custom);
+            if(account!=null){
+                if(command.StartsWith("planView:",StringComparison.Ordinal))PlanWindow.Open(account);
+                else _=account.Detect();
+            }
+            return;
+        }
+        if(command.StartsWith("accountSaved:",StringComparison.Ordinal)){
+            var key=command["accountSaved:".Length..];
+            if(Balances && Vault.Catalog.ContainsKey(key)){
+                BalanceFeed.Wake(key);
+                PopupPageWindow.UpdateBalances();
+            }
+            return;
+        }
+        if(command is "files:drag" or "files:end"){
+            island.PanelFileDrag(command=="files:drag");return;
+        }
 
         if(command.StartsWith("arrival:",StringComparison.Ordinal)){
             var tokens=command.Split(':');
@@ -146,8 +198,10 @@ internal static class SuiteLink {
         case "toastAccess":Services.ImMonitorService.RequestAccess();break;
         case "perf": PerfPanelWindow.Open();break;
         case "usage": TokenWindow.Open();break;
+        case "plans": PlanWindow.Open();break;
         case "course": CourseWindow.Open();break;
         case "popup": PopupPageWindow.OpenBelow(island);break;
+        case "tideLink": island.OpenLink();break;
         case "feed:on": case "feed:off":
             Agents=command=="feed:on";island.SetAgentFeed(Agents);
             if(!Agents)MsgPopupWindow.Forget("agent");break;
@@ -156,6 +210,9 @@ internal static class SuiteLink {
     }
     internal static void Attach(IslandWindow island){
         if(!Managed)return;
+        AccountResetService.Changed-=ReportConnections;
+        AccountResetService.Changed+=ReportConnections;
+        lastConnections=null;
         if(Local!=null){pipe=new LocalWriter();pipe.WriteLine("ready");return;}
         pipe=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         pipe.WriteLine("ready");

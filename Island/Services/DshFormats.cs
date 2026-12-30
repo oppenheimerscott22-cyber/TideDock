@@ -73,7 +73,8 @@ internal static partial class DshJournal
         return value.ValueKind==JsonValueKind.String && value.TryGetDateTimeOffset(out var dto)?dto.ToUnixTimeMilliseconds():0;
     }
 
-    static void Parse(ReadOnlyMemory<byte> line,Action<Entry> consume,Action? problem){
+    static void Parse(ReadOnlyMemory<byte> line,Action<Entry> consume,Action? problem,
+        Action<JsonElement,JsonElement,DateTime>? assistant){
         if(line.Span.StartsWith("\uFEFF"u8))line=line[3..];
         if(line.Span.Trim((byte)' ').IsEmpty)return;
         // Ignore bulky fragments and tools. A message/usage can precede the type, so never require a short prefix.
@@ -135,6 +136,7 @@ internal static partial class DshJournal
                     (total>0 || First(u,"inputTokens","input_tokens","prompt_tokens","promptTokens","outputTokens","output_tokens","completion_tokens","completionTokens").ValueKind==JsonValueKind.Undefined))problem?.Invoke();
             }
             consume(new(type,time,AgentSample.Label(model),id,input,read,output));
+            if(assistant!=null && type=="assistant/message")assistant(msg,data,time);
         }catch(JsonException){problem?.Invoke();}
     }
 }

@@ -28,6 +28,7 @@ internal static class AntigravityResetService
     public static void Start()
     {
         if (_timer != null) return;
+        _lastAttempt = default;
         Snapshot = LoadCache(CachePath, item => TryTeamPost(item.SourceUrl, out var id, out _) && id == item.PostId);
         _lifetime = new CancellationTokenSource();
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
@@ -116,6 +117,9 @@ internal static class AntigravityResetService
         var entries = data.EnumerateArray()
             .Select(item => ReadNextResetNotice(item, activeId))
             .OfType<ResetAnnouncement>().ToList();
+        if (ReadNextResetNotice(Property(root, "latest_reset"), activeId) is { } latest &&
+            entries.All(item => item.PostId != latest.PostId))
+            entries.Add(latest);
         if (ReadNextResetNotice(active, activeId) is { } preview &&
             preview.Stage == ResetStage.Preview && entries.All(item => item.PostId != preview.PostId))
             entries.Add(preview);

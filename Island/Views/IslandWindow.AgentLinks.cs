@@ -51,12 +51,18 @@ public partial class IslandWindow
         caption.Equals("DSH",StringComparison.OrdinalIgnoreCase) ||
         caption.StartsWith("DSH ",StringComparison.OrdinalIgnoreCase) ||
         caption.StartsWith("DSH ·",StringComparison.OrdinalIgnoreCase);
-    static async Task OpenDsh(ContentControl cell,Caption item){
+    static void OpenAgentNotice(string app){
+        if(app==DshJournal.App){_=OpenDsh(null,null);return;}
+        var route=AgentRoute(app);
+        if(route.Processes.Length>0 && Targets(route.Processes).Any(x=>x.Activate()))return;
+        SuiteLink.NotificationCenter();
+    }
+    static async Task OpenDsh(ContentControl? cell,Caption? item){
         try{
             var targets=Targets("msedge","chrome","firefox","brave","dsh","WindowsTerminal","wezterm-gui",
                 "ConEmu64","alacritty","pwsh","powershell","cmd").Where(t=>DshTitle(t.Caption)).ToArray();
-            if(targets.Length==1 && targets[0].Activate())return;
-            if(targets.Length>0){AgentDetails(cell,item,targets,"选择 DSH 窗口");return;}
+            if((targets.Length==1 || cell==null) && targets.Any(t=>t.Activate()))return;
+            if(targets.Length>0 && cell!=null && item!=null){AgentDetails(cell,item,targets,"选择 DSH 窗口");return;}
             // Only reconnect to a running loopback instance, never start a second server.
             const string address="http://127.0.0.1:3080/";
             using var timeout=new CancellationTokenSource(1400);
@@ -71,7 +77,8 @@ public partial class IslandWindow
                 }
             }
         }catch(Exception ex) when(ex is HttpRequestException or System.IO.IOException or OperationCanceledException or System.ComponentModel.Win32Exception){}
-        if(cell.IsVisible && cell.Content is Caption {App:DshJournal.App})
+        if(cell==null){SuiteLink.NotificationCenter();return;}
+        if(cell.IsVisible && item!=null && cell.Content is Caption {App:DshJournal.App})
             AgentDetails(cell,item,null,"未找到运行中的 DSH 网页或终端，未新建会话");
     }
     static void AgentDetails(ContentControl cell,Caption label,Destination[]? choices=null,string? note=null){

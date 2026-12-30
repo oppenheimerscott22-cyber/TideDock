@@ -3,7 +3,7 @@ namespace TideDock.Panels;
 
 public sealed partial class DesktopPanel {
     const string Computer="此电脑",Pictures="图片",Videos="视频",Sources="媒体来源";
-    static bool Virtual(string path)=>path is Computer or Pictures or Videos or Sources or Inbox or InboxRoots or Global;
+    static bool Virtual(string path)=>IsChannel(path)||path is Computer or Pictures or Videos or Sources or Inbox or InboxRoots or Global;
     public string[] MediaSources {get;set;}=[];
     public Action<string[]>? SourcesChanged {get;set;}
     static readonly StringComparer PathOrder=StringComparer.OrdinalIgnoreCase;

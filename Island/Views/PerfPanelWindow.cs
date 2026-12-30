@@ -36,12 +36,6 @@ public partial class PerfPanelWindow : Window
 	private bool _refreshing;
 	private bool _closing;
 
-	private bool _pressing;
-
-	private int _taps;
-
-	private DateTime _lastTap;
-
 	private readonly List<double> _trendCpu;
 
 	private readonly List<double> _trendGpu;
@@ -51,35 +45,6 @@ public partial class PerfPanelWindow : Window
 	public static PerfSnapshot LastSnapshot = new PerfSnapshot();
 	internal static long LastSampleTick { get; private set; } = -10000;
 
-	private DateTime _lastClick;
-
-	private int _clickSeq;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 	private PerfPanelWindow()
 	{
 		//IL_007b: Unknown result type (might be due to invalid IL or missing references)
@@ -88,31 +53,10 @@ public partial class PerfPanelWindow : Window
 		_trendCpu = new List<double>();
 		_trendGpu = new List<double>();
 		_trendMem = new List<double>();
-		_lastClick = DateTime.MinValue;
 		InitializeComponent();
-		GlassDrag.Attach(this);
+		GlassDrag.Attach(this); GlassDrag.ClickAway(this,Retract);
 		_normalSize = new Size(Width, Height);
-		AddHandler(Mouse.PreviewMouseDownEvent, (MouseButtonEventHandler)delegate(object s2, MouseButtonEventArgs e)
-		{
-			if (e.ChangedButton == MouseButton.Left)
-			{
-				DateTime now = DateTime.Now;
-				if ((now - _lastClick).TotalMilliseconds < 450.0)
-				{
-					_clickSeq++;
-				}
-				else
-				{
-					_clickSeq = 1;
-				}
-				_lastClick = now;
-				if (_clickSeq >= 3 || e.ClickCount >= 3)
-				{
-					_clickSeq = 0;
-					Retract();
-				}
-			}
-		}, handledEventsToo: true);
+		GlassDrag.TitleTripleClick(DragArea,Retract);
 		_timer = new DispatcherTimer
 		{
 			Interval = TimeSpan.FromSeconds(2L)
@@ -364,12 +308,10 @@ public partial class PerfPanelWindow : Window
 			};
 			ProgressBar element2 = new ProgressBar
 			{
-				Height = 5.0,
 				Minimum = 0.0,
 				Maximum = 100.0,
 				Value = item2,
 				Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString((item2 >= 90.0) ? "#FF6B6B" : ((item2 >= 75.0) ? "#FFB84D" : "#2FD06F"))),
-				Background = InkTheme.Res(this, "PaneFill", Colors.Transparent)
 			};
 			TextBlock element3 = new TextBlock
 			{
@@ -570,51 +512,6 @@ public partial class PerfPanelWindow : Window
 	/// <summary>硬盘温度配色：凉(&lt;45℃)绿 / 温(&lt;60℃)橙 / 热(≥60℃)红。</summary>
 	private SolidColorBrush TempBrush(double temperature) =>
 		Res(temperature < 45 ? "InkPositive" : temperature < 60 ? "DataOrange" : "InkWarn", Colors.Gray);
-
-	private void Drag_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-	{
-		try
-		{
-			nint handle = new WindowInteropHelper(this).Handle;
-			if (handle != 0)
-			{
-				Win32.ReleaseCapture();
-				Win32.SendMessageW(handle, 161u, 2, 0);
-			}
-		}
-		catch
-		{
-		}
-	}
-
-	private void Drag_MouseMove(object sender, MouseEventArgs e)
-	{
-	}
-
-	private void Drag_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-	{
-		_pressing = false;
-	}
-
-	private void Wnd_MouseMove(object sender, MouseEventArgs e)
-	{
-	}
-
-	private void Wnd_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-	{
-		if (e.ClickCount >= 3)
-		{
-			Retract();
-		}
-	}
-
-	private void Wnd_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-	{
-		if (e.ClickCount >= 3)
-		{
-			Retract();
-		}
-	}
 
 	private void PushTrend(double cpu, double gpu, double mem)
 	{

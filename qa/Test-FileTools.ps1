@@ -34,6 +34,7 @@ function WaitFor([scriptblock]$condition){
 }
 function Control([type]$kind,$name){
     $v=Visual $p $kind|Where-Object {$_.IsVisible -and [Windows.Automation.AutomationProperties]::GetName($_) -eq $name}|select -First 1
+    if(!$v -and !$p.IsVisible){throw "offscreen panel dismissed before lookup: $name"}
     if(!$v){throw "missing $name"}
     return $v
 }
@@ -47,6 +48,32 @@ function KeyPress($target,$key){
     $event.RoutedEvent=[Windows.Input.Keyboard]::PreviewKeyDownEvent
     $target.RaiseEvent($event)
     Pump
+}
+function CenterOf($element) {
+    $element.TranslatePoint([Windows.Point]::new($element.ActualWidth/2,$element.ActualHeight/2),$p)
+}
+function CheckFileAlignment($list,[switch]$Compact){
+    $blocks=@(Visual $p ([Windows.Controls.TextBlock])|Where-Object IsVisible)
+    $origin=[Windows.Point]::new(0,0)
+    $left=$null
+    foreach($name in '超级搜索','空间分析','文件索引','全局搜索','智能回收站','此电脑','主页','桌面收纳'){
+        $item=$blocks|Where-Object Text -eq $name|Select-Object -First 1
+        Assert ($null -ne $item) "sidebar caption: $name"
+        $x=$item.TranslatePoint($origin,$p).X
+        if($null -eq $left){$left=$x}
+        Assert ([math]::Abs($x-$left) -le 1) "sidebar alignment: $name at $x vs $left"
+    }
+    $row=$list.ItemContainerGenerator.ContainerFromIndex(0)
+    $cells=@(Visual $row ([Windows.Controls.TextBlock]))
+    Assert ($cells.Count -eq 5) 'file row realized'
+    foreach($n in 0..3){
+        $label=@('名称','修改日期','类型','大小')[$n]
+        $head=$blocks|Where-Object Text -eq $label|Select-Object -First 1
+        if($Compact -and $n -in 1,3){continue}
+        Assert ($null -ne $head -and $head.ActualWidth -gt 0) "column header: $label"
+        $delta=$head.TranslatePoint($origin,$p).X-$cells[$n+1].TranslatePoint($origin,$p).X
+        Assert ([math]::Abs($delta) -le 1) "header/row alignment: $label delta=$delta"
+    }
 }
 function Render($name){
     if(!$RenderTo){return}
@@ -112,6 +139,12 @@ try{
     $a=Control ([Windows.Controls.ListBox]) '当前文件夹内容'
     Assert ($a.Items.Count -ge 4) 'first folder'
     Render 'file-single'
+    CheckFileAlignment $a
+    $a.Height=96;Pump
+    CheckFileAlignment $a
+    $a.ClearValue([Windows.FrameworkElement]::HeightProperty);Pump
+    CheckFileAlignment $a
+    'PASS left rail and column alignment with and without vertical scrollbar'
     $a.SelectedItem=($a.Items|? Path -eq $file)
     KeyPress $a ([Windows.Input.Key]::Space)
     Assert ($null -ne (Field closePreview)) 'text preview'
@@ -159,9 +192,54 @@ try{
     $dest.RaiseEvent($drop);Pump 330
     Assert ($drop.Effects -eq 'Copy' -and (Test-Path "$right\潮汐文件 (2).txt") -and (Test-Path $file)) 'drop copy + suffix'
     Render 'file-dual'
+    CheckFileAlignment $a -Compact
     (Field fileKey).Invoke([Windows.Input.Key]::F6);Pump
     Assert (!$dest.IsVisible) 'split toggle'
     'PASS F6, independent paths, WPF drop + no overwrite and layout'
+    $ws=$temp.CreateSubdirectory('layout')
+    $p.ConfigureWorkspace($ws.FullName)
+    1..6 | ForEach-Object { (Field fileKey).Invoke([Windows.Input.Key]::T) }
+    Pump
+    Assert ((Field tabs).Count -eq 7) 'seven tabs'
+    Render 'file-tabs'
+    $tabCenter=CenterOf (Control ([Windows.Controls.Button]) '新标签页')
+    foreach($id in 1..4){
+        $btn=Control ([Windows.Controls.Button]) (@('','单布局','左右布局','上下布局','四格布局')[$id])
+        Assert ([Windows.Automation.AutomationProperties]::GetAutomationId($btn) -eq "FileLayout$id") "layout id $id"
+        $pt=CenterOf $btn
+        $title=Visual $btn ([Windows.Controls.TextBlock])|Select-Object -First 1
+        $caption=CenterOf $title
+        Assert ($title.TextAlignment -eq 'Center' -and [math]::Abs($pt.X-$caption.X) -le 1 -and
+            [math]::Abs($pt.Y-$caption.Y) -le 1 -and [math]::Abs($pt.Y-$tabCenter.Y) -le 1) "layout caption $id"
+        $hit=$p.InputHitTest($pt)
+        Assert ($hit -eq $btn -or ($hit -and $btn.IsAncestorOf($hit))) "layout hit $id"
+    }
+    Click '上下布局'
+    Assert ($dest.IsVisible -and $a.ActualWidth -gt 550) 'horizontal split'
+    1..6 | ForEach-Object { (Field fileKey).Invoke([Windows.Input.Key]::W) }
+    Pump
+    'PASS all four layout hit targets and top/bottom switch with seven tabs'
+    Click '四格布局'
+    $four=Control ([Windows.Controls.ListBox]) '第4栏内容'
+    Assert ($four.IsVisible -and $a.ActualWidth -lt 550) 'quad split'
+    (Field stopFiles).Invoke()
+    $state=gc "$ws\file-workspace.json" -Raw|ConvertFrom-Json
+    Assert ($state.Mode -eq 4 -and $state.Paths[0] -eq $left.FullName -and $state.Extra[0] -eq $right.FullName) 'workspace persistence'
+    Click '单布局'
+    $p.ConfigureWorkspace($ws.FullName);Pump 180
+    Assert ($four.IsVisible) 'workspace restore'
+    Click '单布局'
+    Click '管理本地索引'
+    Click '返回文件'
+    Click '分析选中目录或当前路径';Pump 250
+    Assert (@(Visual $p ([Windows.Controls.TextBlock])|? Text -match '/\s+\d+ 项').Count -gt 0) 'treemap'
+    Click '返回文件'
+    $p.OpenOmni();Pump 160
+    $query=Control ([Windows.Controls.TextBox]) '输入名称或拼音，例如「微信」「蓝牙」「空间分析」'
+    $query.Text='蓝牙'
+    WaitFor {@(Visual $p ([Windows.Controls.TextBlock])|? Text -eq '蓝牙').Count -gt 0}
+    Click '返回文件'
+    'PASS vertical, quad, saved paths, restore, index view, treemap and super search'
     if($CheckLocal){
         (Field fileKey).Invoke([Windows.Input.Key]::K);Pump
         $search=Control ([Windows.Controls.TextBox]) '筛选当前列表 · Ctrl+K 全局搜索'
@@ -188,6 +266,7 @@ try{
     }
 }finally{
     if($p){$p.Close();Pump 130}
+    if($ws){[IO.File]::Delete("$ws\file-workspace.json");$ws.Delete()}
     foreach($item in $pdf,$pic,$file,"$child\笔记.md","$left\unfinished.crdownload","$right\资料\笔记.md","$right\潮汐文件.txt","$right\潮汐文件 (2).txt"){[IO.File]::Delete($item)}
     if(Test-Path "$right\资料"){[IO.Directory]::Delete("$right\资料")}
     $child.Delete();$left.Delete();$right.Delete();$temp.Delete()

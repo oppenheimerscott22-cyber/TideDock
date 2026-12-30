@@ -1,3 +1,4 @@
+using TideAccounts;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -50,7 +51,7 @@ public static class QwenBalanceService
 	private static string FilePath => Path.Combine(
 		Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
 		"AI-Island",
-		"qwen_balance_ledger.json");
+		"qwen_balance_ledger"+(book==""?"":"_"+book)+".json");
 
 	private static List<BalanceEntry> Load()
 	{
@@ -97,20 +98,19 @@ public static class QwenBalanceService
 		try
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-			File.WriteAllText(FilePath, JsonSerializer.Serialize(new LedgerFile
+			File.WriteAllText(FilePath+".new", JsonSerializer.Serialize(new LedgerFile
 			{
 				Entries = Load()
 			}, new JsonSerializerOptions
 			{
 				WriteIndented = true
 			}));
+            File.Move(FilePath+".new",FilePath,true);
 		}
-		catch
-		{
-		}
-	}
+		catch { Status+=" · 账本保存失败"; }
+    }
 
-	public static void Start()
+    public static void Start()
 	{
 		if (_started)
 		{
@@ -125,45 +125,61 @@ public static class QwenBalanceService
 		thread.Start();
 	}
 
-	private static void Loop()
-	{
-		while (!App.ShuttingDown)
-		{
-			try
-			{
-				PollOnce();
-			}
-			catch
-			{
-			}
-			for (int i = 0; i < PollSeconds; i++)
-			{
-				if (App.ShuttingDown)
-				{
-					break;
-				}
-				Thread.Sleep(1000);
-			}
-		}
-	}
-
-	private static void PollOnce()
-	{
+	private static string book="";
+    private static Entry Current(){
+        if(Vault.Safe(true) is {} stored)return stored;
+        var pair=ResolveCredentials(); return new Entry{Enabled=true,Id=pair?.ak??"",Secret=pair?.sk??""};
+    }
+    private static void SelectBook(string id){
+        if(book==id)return;
+        book=id;
+        _entries=null;
+    }
+    internal static volatile string Status="等待查询";
+    private static void Loop(){
+        using var changed=new EventWaitHandle(false,EventResetMode.AutoReset,Vault.Signal(true));
+        while(!App.ShuttingDown){
+            try{PollOnce();}catch{Status="查询失败 · 请检查权限或网络";}
+            if(SuiteLink.Balances)System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(()=>AI_Island.Views.PopupPageWindow.SyncOptions()));
+            if(changed.WaitOne(120000)){
+                UIBridge.QwenBalanceChanged?.Invoke(double.NaN);
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(()=>AI_Island.Views.PopupPageWindow.SyncOptions()));
+            }
+        }
+    }
+    private static void PollOnce(){
         if(!SuiteLink.Balances)return;
-		double? value = QueryBalance();
-		if (!value.HasValue)
-		{
-
-			return;
-		}
-
-		List<BalanceEntry> list = Load();
-		lock (Lock)
-		{
+        var entry=Current();
+        if(!entry.Ready){Status="未配置或已停用";return;}
+        double? value=Vault.Verify(true,entry);
+        if(!value.HasValue||!SuiteLink.Balances){Status="查询失败 · 显示上次记录";return;}
+        
+        lock(Lock){
+            var latest=Current();
+            if(!latest.Ready||latest.Book!=entry.Book)return;
+            BalanceFeed.Alert("Aliyun",entry.Book,value.Value);
+            SelectBook(entry.Book);
+            List<BalanceEntry> list=Load();
+            double change=list.Count>0?Math.Max(0,list[^1].Balance-value.Value):0;
+            BalanceFeed.Budget("Aliyun",entry.Book,value.Value,SpendSince(list,new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds())+change);
+            var now=DateTimeOffset.Now;
+            Status="已查询 "+now.ToString("MM-dd HH:mm:ss");
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                File.WriteAllText(Path.ChangeExtension(FilePath,".last-ok"),now.ToString("O"));
+            } catch { Status+=" · 无法写入查询时间"; }
+            
 			double previous = list.Count > 0 ? list[list.Count - 1].Balance : double.MinValue;
-			if (Math.Abs(previous - value.Value) < 0.005)
+			if (Math.Abs(previous - value.Value) < 0.0000001)
 			{
-				return;
+                // Keep one fresh baseline per day, not one duplicate ledger entry per poll.
+                if(list.Count>0 && now.ToUnixTimeSeconds()-list[^1].Ts >= 86400){
+                    list.Add(new BalanceEntry{Ts=now.ToUnixTimeSeconds(),Balance=value.Value});
+                    SortAndPrune();
+                    Save();
+                }
+                UIBridge.QwenBalanceChanged?.Invoke(value.Value);
+                return;
 			}
 			list.Add(new BalanceEntry
 			{
@@ -177,86 +193,6 @@ public static class QwenBalanceService
 	}
 
 	/// <summary>账户可用余额（人民币）。读不到凭据或请求失败时返回 null。</summary>
-	private static double? QueryBalance()
-	{
-		try
-		{
-			(string ak, string sk)? creds = ResolveCredentials();
-			if (creds == null)
-			{
-
-				return null;
-			}
-
-			var parameters = new SortedDictionary<string, string>(StringComparer.Ordinal)
-			{
-				["AccessKeyId"] = creds.Value.ak,
-				["Action"] = "QueryAccountBalance",
-				["Format"] = "JSON",
-				["SignatureMethod"] = "HMAC-SHA1",
-				["SignatureNonce"] = Guid.NewGuid().ToString("N"),
-				["SignatureVersion"] = "1.0",
-				["Timestamp"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-				["Version"] = ApiVersion
-			};
-			string canonical = string.Join("&", parameters.Select(
-				kv => Pct(kv.Key) + "=" + Pct(kv.Value)));
-			string stringToSign = "GET&%2F&" + Pct(canonical);
-			string signature;
-			using (HMACSHA1 hmac = new HMACSHA1(Encoding.UTF8.GetBytes(creds.Value.sk + "&")))
-			{
-				signature = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(stringToSign)));
-			}
-			string url = Endpoint + "?" + canonical + "&Signature=" + Pct(signature);
-
-			using HttpClient http = new HttpClient(new HttpClientHandler
-			{
-				UseProxy = false,
-				Proxy = null
-			})
-			{
-				Timeout = TimeSpan.FromSeconds(20L)
-			};
-			http.DefaultRequestHeaders.Add("User-Agent", "AI-Island/1.0");
-			string body = http.GetStringAsync(url).Result;
-			using JsonDocument doc = JsonDocument.Parse(body);
-			if (!doc.RootElement.TryGetProperty("Data", out JsonElement data))
-			{
-
-				return null;
-			}
-			foreach (string field in new[] { "AvailableAmount", "AvailableCashAmount", "AvailableAmountInCNY" })
-			{
-				if (data.TryGetProperty(field, out JsonElement amount))
-				{
-					string text = amount.ValueKind == JsonValueKind.String ? amount.GetString() ?? "" : amount.GetRawText();
-					if (double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out double parsed))
-					{
-						return parsed;
-					}
-				}
-			}
-
-			return null;
-		}
-		catch (Exception ex)
-		{
-
-			return null;
-		}
-	}
-
-	/// <summary>RFC3986 百分号编码，等价于 Python urllib.parse.quote(s, safe="")。</summary>
-	private static string Pct(string value)
-	{
-		return Uri.EscapeDataString(value);
-	}
-
-	private static string Head(string text)
-	{
-		return text.Length <= 160 ? text : text.Substring(0, 160);
-	}
-
 	private static (string ak, string sk)? ResolveCredentials()
 	{
 		string? ak = ConfigService.Get("qwenAccessKeyId");
@@ -287,9 +223,11 @@ public static class QwenBalanceService
 	public static (double? balance, double today, double d7, double d30) Summary()
 	{
 		if(!SuiteLink.Balances)return (null,0,0,0);
-        List<BalanceEntry> list = Load();
-		lock (Lock)
-		{
+        lock(Lock){
+            var entry=Current();
+            if(!entry.Ready)return (null,0,0,0);
+            SelectBook(entry.Book);
+            var list=Load();
 			double? current = list.Count > 0 ? list[list.Count - 1].Balance : null;
 			if (list.Count == 0)
 			{
@@ -305,7 +243,7 @@ public static class QwenBalanceService
 	private static double SpendSince(List<BalanceEntry> list, long sinceSec)
 	{
 		double total = 0.0;
-		int start = 1;
+		int start = list.Count;
 		for (int i = 0; i < list.Count; i++)
 		{
 			if (list[i].Ts >= sinceSec)
@@ -322,6 +260,6 @@ public static class QwenBalanceService
 				total += drop;
 			}
 		}
-		return Math.Round(total, 2);
+		return Math.Round(total, 4);
 	}
 }

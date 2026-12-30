@@ -1,0 +1,59 @@
+<Window x:Class="AI_Island.Views.PlanWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="套餐额度" Width="474" Height="620" WindowStyle="None" AllowsTransparency="True" Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
+ Background="Transparent" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button" BasedOn="{StaticResource MacButtonStyle}">
+   <Setter Property="Padding" Value="10,5"/>
+  </Style>
+  <Style TargetType="TextBox" BasedOn="{StaticResource LinkField}">
+   <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+   <Setter Property="Margin" Value="0,4,0,6"/>
+  </Style>
+ </Window.Resources>
+ <Border CornerRadius="22" BorderThickness="1" Padding="18,16">
+  <Grid>
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+   </Grid.RowDefinitions>
+   <DockPanel>
+    <Button DockPanel.Dock="Right" Click="Dismiss" Content="×" AutomationProperties.Name="关闭套餐额度"/>
+    <Button DockPanel.Dock="Right" x:Name="Add" Content="＋ 新增账号" Margin="0,0,8,0" Click="AddAccount"/>
+    <TextBlock Text="套餐额度" Foreground="{DynamicResource InkText}" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   </DockPanel>
+   <DockPanel Grid.Row="1" Margin="0,16,0,0">
+    <Button x:Name="Source" DockPanel.Dock="Left" Click="PickSource" AutomationProperties.Name="切换套餐智能体"/>
+    <Button x:Name="Sync" DockPanel.Dock="Right" Content="识别当前" Click="Detect"/>
+    <TextBlock x:Name="Count" Foreground="{DynamicResource InkDim}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+   </DockPanel>
+   <TextBlock Grid.Row="2" x:Name="Tip" Foreground="{DynamicResource InkDim}" Margin="1,8,1,9" FontSize="12" TextWrapping="Wrap"/>
+   <ScrollViewer Grid.Row="3" x:Name="Scroll" Template="{StaticResource IslandGlassScroll}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Margin="0,0,-14,0" Padding="0,0,16,0">
+    <StackPanel>
+     <StackPanel x:Name="Editor" Visibility="Collapsed">
+      <TextBlock x:Name="EditTitle" Foreground="{DynamicResource InkText}" FontWeight="SemiBold" FontSize="15" Margin="0,5,0,6"/>
+      <TextBlock Text="账号别名 · 仅本机显示，不填密码或密钥" Foreground="{DynamicResource InkDim}"/>
+      <TextBox x:Name="Alias" MaxLength="30" AutomationProperties.Name="账号别名"/>
+      <StackPanel x:Name="Fallback">
+       <TextBlock Text="手填剩余量 · 留空表示未知，自动读取优先" Foreground="{DynamicResource InkDim}"/>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="Unit" Margin="8,4,0,6" MinWidth="82" Content="%  ▾" Click="PickUnit"/>
+        <TextBox x:Name="Amount" MaxLength="15" AutomationProperties.Name="手填剩余量"/>
+       </DockPanel>
+       <TextBlock Text="下次重置（北京时间） · 例如 2027-01-05 08:00，可留空" Foreground="{DynamicResource InkDim}" TextWrapping="Wrap"/>
+       <TextBox x:Name="Reset" MaxLength="16" AutomationProperties.Name="下次重置时间"/>
+      </StackPanel>
+      <Button x:Name="Display" Margin="0,2,0,10" Click="Flip" HorizontalAlignment="Left"/>
+      <DockPanel Margin="0,2,0,5">
+       <Button x:Name="Remove" Click="Delete" Content="移除" DockPanel.Dock="Left"/>
+       <Button x:Name="Save" Content="保存" Click="Commit" DockPanel.Dock="Right"/>
+       <Button Content="取消" Click="Cancel" Margin="0,0,8,0" HorizontalAlignment="Right"/>
+      </DockPanel>
+      <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource InkText}"/>
+     </StackPanel>
+     <StackPanel x:Name="Rows"/>
+    </StackPanel>
+   </ScrollViewer>
+   <TextBlock x:Name="Footer" Grid.Row="4" Margin="0,10,0,0" Foreground="{DynamicResource InkDim}" FontSize="12" TextWrapping="Wrap"/>
+  </Grid>
+ </Border>
+</Window>

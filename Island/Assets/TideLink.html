@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>潮汐互联</title>
+<style>body{background:#11161f;color:#eef5ff;font:16px/1.6 system-ui;margin:8vh auto;padding:0 5%;max-width:520px}article{padding:18px;background:#ffffff0c;border:1px solid #ffffff21;border-radius:22px;margin:16px 0;overflow-wrap:anywhere}button,label,textarea{display:inline-block;border:none;background:#c5e8ff;color:#142d42;padding:12px;border-radius:16px;margin:4px;font:inherit}textarea{width:95%;box-sizing:border-box;background:#222c39;color:white}pre{white-space:pre-wrap}small{color:#9cc7dd;letter-spacing:3px}</style>
+<small>TIDE / LINK</small><h2 id="statusLine">正在连接电脑</h2>
+<main hidden id="panel">
+<div id="stats"></div><article id="music" hidden><button data-dir="-1">上一首</button><button data-dir="0">播放 / 暂停</button><button data-dir="1">下一首</button></article>
+<article>文件与照片 · 单个 64 MiB 以内<br><label>发到电脑<input type=file hidden id="pick"></label><button id="download" hidden></button><div id="tip"></div></article>
+<article>电脑发来的文字<pre id="received"></pre><textarea id="draft" placeholder="发给电脑…" rows=4></textarea><button id="send">发送文字</button><span id="msg"></span></article></main>
+<script>
+const $=id=>document.getElementById(id),invite=location.hash.slice(1),device=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
+history.replaceState(null,'','/');
+async function post(path,body,headers={}){
+ const r=await fetch('/'+path,{method:'POST',headers:{'X-Device':device,...headers},body});
+ if(!r.ok)throw r.status;return r
+}
+let linked=false,file,until=Date.now()+120000;
+async function poll(){
+ try{
+ const s=await (await post('state')).json();linked=true;$('panel').hidden=false;$('statusLine').textContent='已连接 · 潮汐桌面';
+ $('received').textContent=s.text||'—';$('stats').textContent=s.stats||'';$('music').hidden=!s.media;
+ file=s.file;$('download').hidden=!file;$('download').textContent='下载 '+file;
+ }catch(e){if(linked||Date.now()>until){$('panel').hidden=true;$('statusLine').textContent='连接中断，请重新扫码';return}}
+ setTimeout(poll,linked?3000:1000)
+}
+post('pair',null,{'X-Invite':invite}).then(r=>r.text()).then(pin=>{$('statusLine').textContent='请在电脑确认 '+pin;poll()}).catch(()=>$('statusLine').textContent='请重新打开接力并扫码');
+$('pick').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ if(!f.size||f.size>67108864){$('tip').textContent='文件为空或过大';return}
+ const x=new XMLHttpRequest();x.open('POST','/upload');x.setRequestHeader('X-Device',device);x.setRequestHeader('X-Name',encodeURIComponent(f.name));
+ x.upload.onprogress=v=>$('tip').textContent=Math.round(v.loaded/f.size*100)+'%';
+ x.onloadend=()=>$('tip').textContent=x.status===200?'请在电脑另存':x.status===409?'请先处理上一个文件':'上传失败';x.send(f)
+};
+$('send').onclick=()=>post('text',$('draft').value).then(()=>$('msg').textContent='已发送').catch(()=>$('msg').textContent='发送失败，最多 32 KiB');
+$('download').onclick=async()=>{try{const name=file,a=document.createElement('a');a.href=URL.createObjectURL(await (await post('download',null,{'X-Name':encodeURIComponent(name)})).blob());a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch{$('tip').textContent='文件已变更或撤回'}};
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>post('music',null,{'X-Action':b.dataset.dir}).catch(()=>alert('暂无可控播放器')));
+</script></html>

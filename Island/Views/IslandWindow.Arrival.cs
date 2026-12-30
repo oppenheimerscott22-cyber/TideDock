@@ -122,7 +122,9 @@ public partial class IslandWindow {
             SuiteLink.ArrivalDone(cue,_arrivalFirst,_arrivalFrames,(int)Stopwatch.GetElapsedTime(cue).TotalMilliseconds);
         if(restoreMedia && !_glassClosed && !_fsHidden && IsLoaded && IsVisible){
             SyncRecord();
-            MsgPopupWindow.Pump(); // Resume queued notices, then the pendant.
+            LyricConductor.Surfaces();
+            LyricConductor.ClaimDuringNotice();
+            MsgPopupWindow.Pump();
         }
     }
 }

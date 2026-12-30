@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using AI_Island.Services;
 using Microsoft.Win32;
 using TideLyrics;
+using AI_Island.Native;
 
 namespace AI_Island.Views;
 
@@ -22,7 +23,7 @@ internal static class LyricConductor {
     static long preview,probeAt,expires;
     static long Now=>Environment.TickCount64;
     // Deadline is measured from the start of a sample, not the end of OCR.
-    internal const int LiveInterval=84;
+    internal const int LiveInterval=30;
     static bool Asleep=>ended || App.ShuttingDown || MsgPopupWindow.Locked ||
         SystemUiTracker.IsFullscreen || host is not {IsVisible:true,IsLoaded:true};
     static bool Same(MediaCard? a,MediaCard? b)=>a?.Title==b?.Title && a?.Artist==b?.Artist && a?.Source==b?.Source;
@@ -88,16 +89,24 @@ internal static class LyricConductor {
         overMusic=null;CloseLater(650);
     }
     internal static void OverLyrics(bool over){
+        if(over && !ControlsOpen && source.Ready && source.Player!="" &&
+           (IslandMedia.LyricTrack is not {} primary || PlayerWords.Player(primary.Source)!=source.Player)){
+            closeTools?.Stop();
+            stripControls=true;
+            view?.SetTools(StripCard());
+            return;
+        }
         if(over)OpenControls(false);
         else CloseLater(480);
     }
     static void CloseLater(int delay){
-        if(!ControlsOpen || closeTools==null)return;
+        if((!ControlsOpen && !stripControls) || closeTools==null)return;
         closeTools.Stop();closeTools.Interval=TimeSpan.FromMilliseconds(delay);closeTools.Start();
     }
     static void CloseControls(){
         closeTools?.Stop();
-        overMusic=null;ControlsOpen=false;view?.SetTools(null);
+        overMusic=null;ControlsOpen=stripControls=false;view?.SetTools(null);
+        if(AlternatePlayer!="")Reanchor();
     }
     internal static void OpenControls(bool deliberate){
         if(ended || picking || Returning || preview!=0 || IslandMedia.LyricTrack is not {} track)return;
@@ -107,8 +116,9 @@ internal static class LyricConductor {
         if(MsgPopupWindow.HasMedia)MsgPopupWindow.YieldAutomaticSong();
         if(MsgPopupWindow.HasMedia)MsgPopupWindow.Forget("media");
         closeTools?.Stop();
+        stripControls=false;
         ControlsOpen=true;
-        if(view?.IsVisible!=true)PresentTrack(track);
+        if(view?.IsVisible!=true || NativeFallback(track)){PresentTrack(track);Reanchor();}
         else view.SetTools(track);
         if(deliberate)CloseLater(4200);
     }
@@ -132,7 +142,7 @@ internal static class LyricConductor {
         host.IsVisibleChanged+=(_,_)=>Surfaces();
         host.Loaded+=(_,_)=>Surfaces();
         host.Closed+=(_,_)=>{
-            ended=true;enabled=false;afterReturn=null;CloseControls();
+            StopWatching();ended=true;enabled=false;afterReturn=null;CloseControls();
             LyricLease.Release();
             clock.Stop();stop.Cancel();view=null;host=null;
         };
@@ -143,17 +153,103 @@ internal static class LyricConductor {
         if(ms<=0)return;
         clock.Interval=TimeSpan.FromMilliseconds(ms);clock.Start();
     }
+    static bool dropFrames;
     static void Reset(bool keepStrip=false){
-        if(!keepStrip){LyricLease.Release();source=default;main=lower="";}
+        if(!keepStrip){
+            LyricLease.Detach();source=default;main=lower="";
+            if(reading)dropFrames=true;
+            else PlayerWords.ReleaseFrames();
+        }
         lost=checkedPlayer=false;
         stop.Cancel();stop.Dispose();stop=new();
-        probeAt=0;expires=keepStrip?Now+1800:0;
+        probeAt=0;expires=keepStrip?Now+5000:0;
         manual=false;sheet=null;song=null;
+    }
+    static nint showHook;
+    // One presenter, independent native windows. Selection never releases a
+    // different player's desktop strip. A single hook covers each player PID.
+    static readonly Dictionary<uint,nint> positionHooks=new();
+    static readonly Dictionary<nint,uint> strips=new();
+    internal static bool HasStrips=>enabled && strips.Count!=0;
+    // A video can be Windows' only transport while a local music player
+    // supplies desktop lyrics. Never put the video's buttons on that text.
+    static bool NativeFallback(MediaCard? track)=>HasStrips && !manual && track!=null &&
+        PlayerWords.Player(track.Source)=="";
+    internal static string AlternatePlayer=>!ControlsOpen && NativeFallback(IslandMedia.LyricTrack)
+        ?source.Player??"":"";
+    static readonly Win32.WinEventProc stripMoved=(hook,_,h,obj,child,_,_)=>{
+        if(enabled && !ended && obj==0 && child==0 && strips.TryGetValue(h,out uint pid) &&
+            positionHooks.TryGetValue(pid,out var token) && token==hook && !LyricLease.Held(h)){
+            try{LyricLease.Hold(h,pid);}catch{}
+        }
+    };
+    static void Watch(nint h,uint pid){
+        if(strips.Count==0)IslandMedia.LyricRosterChanged();
+        strips[h]=pid;
+        if(!positionHooks.ContainsKey(pid))
+            positionHooks[pid]=Win32.SetWinEventHook(0x800B,0x800B,0,stripMoved,pid,0,2);
+    }
+    static bool TakeStrip(nint h,uint pid){
+        if(!LyricLease.Take(h,pid))return false;
+        Watch(h,pid);return true;
+    }
+    // Fast path for missed location events, including pause and fullscreen.
+    internal static void CheckLease(){
+        if(!enabled || ended || App.ShuttingDown || strips.Count==0)return;
+        try{
+            List<nint>? removed=null;
+            foreach(var (h,pid) in strips){
+                if(Win32.GetWindowThreadProcessId(h,out var owner)==0 || owner!=pid || !LyricLease.Ours(h)){
+                    (removed??=[]).Add(h);continue;
+                }
+                if(!LyricLease.Held(h))LyricLease.Hold(h,pid);
+            }
+            if(removed==null)return;
+            foreach(var h in removed){
+                strips.Remove(h,out var pid);
+                LyricLease.Forget(h);
+                if(!strips.ContainsValue(pid) && positionHooks.Remove(pid,out var hook) && hook!=0)
+                    Win32.UnhookWinEvent(hook);
+                if(h!=source.Handle)continue;
+                source=default;main=lower="";probeAt=0;
+                if(!Asleep && !Returning)Arm(1);
+            }
+            if(strips.Count==0)IslandMedia.LyricRosterChanged();
+        }catch(Exception ex){App.Log("lyric lease "+ex.GetType().Name);}
+    }
+    static readonly Win32.WinEventProc stripShown=(_,_,h,obj,child,_,_)=>{
+        if(obj==0 && child==0 && h!=0 && enabled && !ended)TryParkNow(h);
+    };
+    static void StopWatching(){
+        foreach(var hook in positionHooks.Values)if(hook!=0)Win32.UnhookWinEvent(hook);
+        positionHooks.Clear();strips.Clear();
+        if(showHook!=0)Win32.UnhookWinEvent(showHook);
+        showHook=0;
+    }
+    internal static bool TryParkNow(nint h){
+        try{
+            if(!enabled || ended || App.ShuttingDown || MsgPopupWindow.Locked)return false;
+            if(strips.ContainsKey(h) && LyricLease.Held(h))return true;
+            if(Win32.GetWindowThreadProcessId(h,out uint pid)==0 || pid==Environment.ProcessId ||
+                !LyricStrip.Match(h,pid))return false;
+            using var process=System.Diagnostics.Process.GetProcessById((int)pid);
+            string player=PlayerWords.Player(process.ProcessName);
+            if(player=="" || !LyricLease.Hold(h,pid))return false;
+            Watch(h,pid);
+            // An extra window must never replace the active caption or its timer.
+            if(picking || preview!=0 || Asleep || Returning || source.Handle!=0)return true;
+            var track=IslandMedia.LyricTrack;
+            if(track!=null && PlayerWords.Player(track.Source) is {Length:>0} selected && selected!=player)return true;
+            if(!LyricLease.Take(h,pid))return true;
+            source=new("","",player,h,pid);
+            main=lower="";expires=Now+3000;returned=false;
+            PlayerOpened();return true;
+        }catch{return false;}
     }
     internal static void Configure(bool active){
         if(ended || enabled==active)return;
         Arrived();returned=false;
-        enabled=active;
+        StopWatching();enabled=active;
         if(active)Attach();
         CloseControls();Reset();preview=0;first=true;
         LyricLease.Restart();
@@ -163,9 +259,36 @@ internal static class LyricConductor {
             if(host!=null)host.Resources["LyricGap"]=new Thickness();
             return;
         }
-        Arm(20);
+        // EVENT_OBJECT_SHOW runs on the island dispatcher, before metadata polling.
+        showHook=Win32.SetWinEventHook(0x8002,0x8002,0,stripShown,0,0,2);
+        Win32.EnumWindows((h,_)=>{TryParkNow(h);return true;},0);
+        Arm(1);
+    }
+    static long fastUntil;
+    internal static void PlayerOpened(){
+        MsgPopupWindow.PlayerOpened();
+        if(!enabled || Asleep || preview!=0)return;
+        fastUntil=Now+4000;probeAt=0;Arm(1);
+    }
+    internal static void ClaimDuringNotice(){
+        if(!enabled || Asleep || preview!=0 || picking || Returning || PopupPageWindow.IsOpen ||
+           host?.WaitingForEntrance==true || view?.IsVisible==true)return;
+        var track=IslandMedia.LyricTrack;
+        if(!LyricLease.InUse && !(track is {Playing:true} && PlayerWords.Player(track.Source)!=""))return;
+        MsgPopupWindow.PlayerOpened();
+        returned=false;probeAt=0;fastUntil=Now+4000;
+        if(track!=null){
+            if(source.Ready && source.Player==PlayerWords.Player(track.Source))Present(main,lower,source.Ink);
+            else PresentTrack(track);
+        }
+        Arm(1);
     }
     internal static void TrackChanged(){
+        var latest=IslandMedia.LyricTrack;
+        if(latest is {Playing:true} && (!Same(song,latest)||song?.Playing!=true)){
+            fastUntil=Now+4000;probeAt=0;
+            if(MsgPopupWindow.Showing)ClaimDuringNotice();
+        }
         if(Returning)return;
         if(ControlsOpen){
             if(IslandMedia.LyricTrack is {} current){
@@ -173,7 +296,7 @@ internal static class LyricConductor {
                 if(!enabled || !Same(song,current))PresentTrack(current);
             }else {CloseControls();Park();}
         }
-        if(enabled && preview==0)Arm(50);
+        if(enabled && preview==0)Arm(Now<fastUntil?1:50);
     }
     internal static void Reanchor(){
         if(view?.IsVisible==true)view.Dispatcher.InvokeAsync(()=>{if(view?.IsVisible==true)view.Locate();},DispatcherPriority.Loaded);
@@ -201,9 +324,11 @@ internal static class LyricConductor {
         if(!view.IsVisible)host.Resources["LyricGap"]=new Thickness(0,0,25,0);
         if(ink!=null)view.ShowInk(ink);else view.Caption(text,below);
         view.Present(first && !ControlsOpen);
-        view.SetTools(ControlsOpen?IslandMedia.LyricTrack:null);
+        view.SetTools(ControlsOpen?IslandMedia.LyricTrack:stripControls?StripCard():null);
         first=false;
     }
+    static bool stripControls;
+    static MediaCard? StripCard()=>source.Ready?IslandMedia.ForStrip(source.Player,source.Pid):null;
     static void LyricAnnounce()=>MsgPopupWindow.YieldAutomaticSong();
     static void Replace(string text,string next,bool file){
         bool park=source.Handle!=0 && !PlayerWords.IconicStrip(source.Handle,source.Pid);
@@ -211,15 +336,18 @@ internal static class LyricConductor {
             if(ControlsOpen && song!=null)PresentTrack(song);else Park();
             SuiteLink.LyricStatus("keep");return;
         }
+        if(view?.IsVisible!=true && !picking && !PopupPageWindow.IsOpen)
+            MsgPopupWindow.PlayerOpened();
         Present(text,next,file?null:source.Ink);
         if(view?.IsVisible!=true)return;
-        if(park && !LyricLease.Take(source.Handle,source.Pid)){
+        if(park && !TakeStrip(source.Handle,source.Pid)){
             if(ControlsOpen && song!=null)PresentTrack(song);else Park();
             SuiteLink.LyricStatus("keep");return;
         }
-        string sourceState=file?"lrc":source.Player is "cloudmusic" or "QQMusic"?source.Player:"native";
-        SuiteLink.LyricStatus(sourceState+":"+LyricLease.Mode);
+        ReportSource(file?"lrc":source.Player);
     }
+    static void ReportSource(string player)=>SuiteLink.LyricStatus(
+        (player is "lrc" or "cloudmusic" or "QQMusic"?player:"native")+":"+LyricLease.Mode);
     internal static void Preview(){
         Attach();if(Asleep)return;
         Arrived();
@@ -291,42 +419,60 @@ internal static class LyricConductor {
                 }
                 if(!line.Ready || !LyricLease.TryAgain(line.Handle)){Arm(IdleInterval);return;}
                 if(current!=null){
-                    if(!PlayerWords.IconicStrip(line.Handle,line.Pid) && LyricLease.Take(line.Handle,line.Pid))
+                    if(!PlayerWords.IconicStrip(line.Handle,line.Pid) && TakeStrip(line.Handle,line.Pid))
                         source=line;
                     SuiteLink.LyricStatus("paused");Arm(IdleInterval);return;
                 }
                 returned=false;
             }
-            checkedPlayer=true;
+            // Hold a verified native strip through instrumental gaps.
+            if(!line.Ready && !linked && app!="" && line.Handle!=0 &&
+               IslandMedia.LyricTrack is {Playing:true} live &&
+               PlayerWords.Player(live.Source)==app && !picking && !PopupPageWindow.IsOpen &&
+               LyricLease.TryAgain(line.Handle) && TakeStrip(line.Handle,line.Pid)){
+                if(source.Handle!=line.Handle || expires-Now<160){
+                    if(source.Handle!=line.Handle)MsgPopupWindow.PlayerOpened();
+                    source=line;main=lower="";expires=Now+2100;
+                    PresentTrack(live);
+                }
+                probeAt=Now+85;Arm(85);return;
+            }
+            checkedPlayer = true;
             if(line.Ready || (timed && app!="" && line.Handle!=0)){
+                bool moved=source.Handle!=line.Handle;
                 source=line;lost=false;
+                if(moved && AlternatePlayer!="")Reanchor();
                 main=line.Main;lower=line.Next;expires=Now+2100;
-                int step=linked?850:!LyricLease.TryAgain(line.Handle)?1200:
+                int step=linked?850:!LyricLease.TryAgain(line.Handle)?450:
                     (PopupPageWindow.IsOpen)?250:LiveInterval;
-                probeAt=Math.Max(Now+24,began+step);
+                if(NativeFallback(IslandMedia.LyricTrack) && IslandMedia.LyricTrack is {Playing:false})step=Math.Max(step,400);
+                probeAt=Math.Max(Now+12,began+step);
                 if(preview==0)Arm(1);
             }else{
-                int retry=source.Handle!=0?120:line.Handle!=0?220:1250;
+                int retry=source.Handle!=0?120:line.Handle!=0?150:Now<fastUntil?100:700;
                 probeAt=Now+retry;
                 if(preview==0)Arm(timed?35:retry);
             }
         }catch(OperationCanceledException){}catch(Exception){
             if(!token.IsCancellationRequested){probeAt=Now+3300;if(standby && enabled && preview==0)Arm(3300);}
         }
-        finally{reading=false;}
+        finally{
+            reading=false;
+            if(dropFrames){dropFrames=false;PlayerWords.ReleaseFrames();}
+        }
     }
     static void Pulse(){
         try{Update();}
         catch(Exception ex){
             App.Log("lyric presentation "+ex.GetType().Name);
-            LyricLease.Release();Park();Arm(enabled?3100:0);
+            Park();Arm(enabled?3100:0);
         }
     }
     static void Update(){
         Arm(0);
-        if(host?.WaitingForEntrance==true)return;
+        if(host?.WaitingForEntrance==true){Arm(50);return;}
         if(Returning)return;
-        if(Asleep){LyricLease.Release();Park();return;}
+        if(Asleep){Park();return;}
         long now=Now;
         if(preview>0){
             if(now-preview<12500 || view?.Held==true){
@@ -344,19 +490,25 @@ internal static class LyricConductor {
         }
         if(!enabled)return;
         var track=IslandMedia.LyricTrack;
-        if(Standby(track)){WatchMinimized(track);return;}
+        bool alternate=NativeFallback(track) && !ControlsOpen;
+        if(Standby(track) && Now>=fastUntil && !alternate && !(track==null && HasStrips)){WatchMinimized(track);return;}
         if(!Same(song,track)){
-            bool keep=track!=null && track.Playing && source.Ready && LyricLease.InUse &&
+            bool keep=track!=null && source.Handle!=0 && LyricLease.InUse &&
                 source.Player==PlayerWords.Player(track.Source);
             Reset(keep);song=track;
+            if(keep && track!=null){
+                source=source with {Main="",Next="",Ink=null};
+                main=lower="";
+                PresentTrack(track);
+            }
             if(track!=null)Load(track,stop.Token);
             if(!keep){
-                if(ControlsOpen && track!=null)PresentTrack(track);
+                if(track!=null && (ControlsOpen || (track.Playing && PlayerWords.Player(track.Source)!="" && Now<fastUntil)))PresentTrack(track);
                 else {Park();first=true;}
             }
         }
         song=track;
-        if(track is {Playing:false}){
+        if(track is {Playing:false} && Now>=fastUntil && !alternate){
             // A single timer in IslandWindow owns the pause grace period. The
             // lyric view never disappears independently of its music capsule.
             if(ControlsOpen && view?.IsVisible!=true)PresentTrack(track);
@@ -366,23 +518,27 @@ internal static class LyricConductor {
         string exe=track==null?"":PlayerWords.Player(track.Source);
         int time=sheet==null?-1:IslandMedia.LyricTime();
         bool timed=sheet!=null && time>=0;
-        bool canRead=track==null || exe!="";
+        bool canRead=track==null || exe!="" || alternate;
         if(canRead && now>=probeAt && !reading)Query(exe,timed,stop.Token);
         if(now>=expires && source.Handle!=0){
             lost=true;
-            LyricLease.Release(true);main=lower="";source=default;
+            // Blank frames are not an instruction to restore the native UI.
+            LyricLease.Detach();main=lower="";source=default;
         }
         if(canRead && source.Ready && !(manual && timed)){
             Replace(main,lower,false);
+        }else if(track!=null && !alternate && LyricLease.InUse && !timed && now<expires){
+            PresentTrack(track);
         }else if(timed && track!=null && (!canRead || checkedPlayer)){
             var lyric=sheet!.At(time);
             Replace(lyric.Main==""?track.Title:lyric.Main,lyric.Next,true);
         }else if(view?.Held!=true){
             if(ControlsOpen && track!=null)PresentTrack(track);
             else {Park();first=true;}
-            SuiteLink.LyricStatus(lost?"restored":sheet!=null?"clock":"waiting");
+            SuiteLink.LyricStatus(lost && HasStrips?"held:parked":sheet!=null?"clock":"waiting");
         }
-        if(timed)Arm(55);
+        if(alternate && track is {Playing:false})Arm(400);
+        else if(timed)Arm(32);
         else if(canRead)Arm(reading?420:(int)Math.Clamp(probeAt-Now,10,2400));
         else if(sheet!=null)Arm(800);
     }

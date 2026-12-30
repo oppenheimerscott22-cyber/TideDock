@@ -46,7 +46,14 @@ internal partial class LyricPendant {
             el.BeginAnimation(property,a);
         }
         Tween(Tools,OpacityProperty,expand?1:0);
-        Tween(Plate,HeightProperty,end,()=>{if(!expand)Tools.Visibility=Visibility.Collapsed;});
+        Tween(Plate,HeightProperty,end,()=>{
+            if(!expand)Tools.Visibility=Visibility.Collapsed;
+            // A final layout pass can reposition the plate after SizeChanged,
+            // particularly when the stack is attached above the capsule.
+            if(IsVisible)Dispatcher.InvokeAsync(()=>{
+                if(IsVisible && transition==number)MsgPopupWindow.LyricMoved();
+            },System.Windows.Threading.DispatcherPriority.Loaded);
+        });
     }
     internal void SetTools(MediaCard? track){
         if(track==active)return;

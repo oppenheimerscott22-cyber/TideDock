@@ -119,7 +119,7 @@ internal sealed class RecordFace : Grid {
     internal void RefreshRate(){
         int next=ReadRate();
         if(Rate==next)return;
-        Rate=next;moving=false;Spin();
+        Rate=next; // Display telemetry only; do not restart a running rotation.
     }
     void Spin(){
         bool play=IsVisible && phase==State.Playing && SystemParameters.ClientAreaAnimation;
@@ -130,7 +130,9 @@ internal sealed class RecordFace : Grid {
         turn.Angle=start;
         if(!play)return;
         var spin=new DoubleAnimation(start,start+360,TimeSpan.FromSeconds(13.6)){RepeatBehavior=RepeatBehavior.Forever};
-        Timeline.SetDesiredFrameRate(spin,Rate);
+        // Follow the compositor directly. A second clock quantised to the
+        // nominal refresh rate repeats angles when presentation jitter crosses
+        // the boundary, even on a display running at that same rate.
         turn.BeginAnimation(RotateTransform.AngleProperty,spin);
     }
     void Ease(DependencyObject target,DependencyProperty key,double value,int ms,Action? end=null,int delay=0){
@@ -148,7 +150,6 @@ internal sealed class RecordFace : Grid {
             animation.BeginTime=TimeSpan.FromMilliseconds(delay);
             animation.FillBehavior=FillBehavior.HoldEnd;
         }
-        Timeline.SetDesiredFrameRate(animation,Rate);
         int stamp=generation;
         if(end!=null)animation.Completed+=(_,_)=>{if(stamp==generation)end();};
         surface.BeginAnimation(key,animation);

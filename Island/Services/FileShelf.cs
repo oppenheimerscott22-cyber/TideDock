@@ -32,7 +32,21 @@ internal sealed class FileShelf {
         if(Recent.Count>8)Recent.RemoveAt(8);
     }
     internal bool Expire(long now)=>Recent.RemoveAll(r=>r.Until<=now)>0;
+    readonly HashSet<string> pinned=new(StringComparer.OrdinalIgnoreCase);
+    internal void ClearStaged(){Staged.Clear();pinned.Clear();}
+    internal bool Pinned(string path)=>pinned.Contains(path);
+    internal bool TogglePin(string path){
+        if(pinned.Remove(path))return true;
+        return Add([path]) && pinned.Add(path);
+    }
+    internal bool CompleteDrag(string[] paths,bool copied,bool staged){
+        if(!copied)return false;
+        var sent=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
+        return staged ? Staged.RemoveAll(p=>sent.Contains(p) && !Pinned(p))>0
+                      : Recent.RemoveAll(r=>sent.Contains(r.Path))>0;
+    }
     internal void Remove(string path){
+        pinned.Remove(path);
         Staged.RemoveAll(x=>Same(x,path));
         Recent.RemoveAll(x=>Same(x.Path,path));
     }

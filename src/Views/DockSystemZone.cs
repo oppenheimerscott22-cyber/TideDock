@@ -21,6 +21,31 @@ internal sealed partial class DockSystemZone : IDisposable
     double layoutWidth=-1;
     bool compact,percent;
     long currentLayout;
+    [StructLayout(LayoutKind.Sequential)]
+    struct FocusInfo {
+        public int size,flags;
+        public nint active,focus,capture,menu,move,caret;
+        public int left,top,right,bottom;
+    }
+    [DllImport("user32.dll")]static extern bool GetGUIThreadInfo(uint thread,ref FocusInfo info);
+    [DllImport("imm32.dll")]static extern nint ImmGetDefaultIMEWnd(nint window);
+    [DllImport("user32.dll")]static extern nint SendMessageTimeoutW(nint window,uint msg,nint command,nint value,uint flags,uint timeout,out nint result);
+    static nint ImeWindow(uint thread,nint window){
+        FocusInfo info=new(){size=Marshal.SizeOf<FocusInfo>()};
+        return ImmGetDefaultIMEWnd(GetGUIThreadInfo(thread,ref info)&&info.focus!=0?info.focus:window);
+    }
+    static bool ControlIme(nint ime,int command,nint value,out nint result){
+        result=0;
+        return ime!=0 && SendMessageTimeoutW(ime,0x283,command,value,3,35,out result)!=0;
+    }
+    static string ReadMode(nint ime){
+        if(!ControlIme(ime,5,0,out var open))return "拼";
+        if(open==0)return "英";
+        if(!ControlIme(ime,1,0,out var mode))return "拼";
+        return (mode&1)!=0?"中":"英";
+    }
+    long nextMode;
+    Task<(nint Window,string Mode)>? modeTask;
     string language="",languageName="",date="",time="",day="";
     int battery=-1;
     bool plugged,charging;
@@ -74,10 +99,22 @@ internal sealed partial class DockSystemZone : IDisposable
                     var info=CultureInfo.GetCultureInfo((int)(hkl&0xffff));
                     languageName=info.NativeName;
                     language=info.TwoLetterISOLanguageName switch {
-                        "zh"=>info.LCID is 0x404 or 0xc04 or 0x1404 ? "繁":"简",
+                        "zh"=>info.LCID is 0x404 or 0xc04 or 0x1404 ? "繁":"拼",
                         "en"=>"EN","ja"=>"日","ko"=>"韩",_=>info.TwoLetterISOLanguageName.ToUpperInvariant()
                     };
                 }catch(CultureNotFoundException){language=languageName="";}
+            }
+            if((hkl&65535)==0x804){
+                if(modeTask is {IsCompleted:true} done){
+                    modeTask=null;
+                    if(done.IsCompletedSuccessfully && done.Result.Window==hwnd && language!=done.Result.Mode){
+                        language=done.Result.Mode;changed=true;
+                    }
+                }
+                if(modeTask==null && Environment.TickCount64>=nextMode){
+                    nextMode=Environment.TickCount64+180;
+                    modeTask=Task.Run(()=>(hwnd,ReadMode(ImeWindow(tid,hwnd))));
+                }
             }
         }
         if(GetSystemPowerStatus(out var power)) {
@@ -233,6 +270,23 @@ internal sealed partial class DockSystemZone : IDisposable
         languages?.Dispose();
         var menu=languages=new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("输入法 · 选择后切换"){Enabled=false});
+        if(((long)active&65535)==0x804){
+            foreach(bool chinese in new[]{true,false}){
+                var item=new System.Windows.Forms.ToolStripMenuItem(chinese?"拼音 · 中文输入":"拼音 · 英文输入"){Tag=true};
+                item.Click+=(_,_)=>{
+                    if(GetWindowThreadProcessId(target,out uint pid)!=tid || pid!=owner || !IsWindowVisible(target))return;
+                    SetForegroundWindow(target);
+                    if(GetForegroundWindow()!=target || GetKeyboardLayout(tid)!=active)return;
+                    var ime=ImeWindow(tid,target);
+                    if(!ControlIme(ime,5,0,out var open))return;
+                    if(open==0 && (!chinese || !ControlIme(ime,6,1,out _)))return;
+                    if(ControlIme(ime,1,0,out var mode))
+                        ControlIme(ime,2,chinese?mode|1:mode&~(nint)1,out _);
+                    nextMode=0;
+                };
+                menu.Items.Add(item);
+            }
+        }
         foreach(nint h in layouts.Take(n).Distinct()){
             string caption;
             try{caption=CultureInfo.GetCultureInfo((int)((long)h&65535)).DisplayName;}
@@ -337,6 +391,7 @@ internal sealed partial class DockSystemZone : IDisposable
     interface IDevices {
         void EnumAudioEndpoints();
         void GetDefaultAudioEndpoint(int flow,int role,out IDevice device);
+        void GetDevice([MarshalAs(UnmanagedType.LPWStr)]string id,out IDevice device);
     }
     [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IDevice {

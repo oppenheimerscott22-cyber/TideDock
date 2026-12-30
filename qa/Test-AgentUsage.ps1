@@ -167,6 +167,26 @@ INSERT INTO message VALUES('s','{"role":"user","tokens":{"input":88888}}',170000
     $t.GetField('range',$inst).SetValue($window,0)
     [void]$render.Invoke($window,@())
     Check ($hero.Text -eq '—') 'No invented totals outside time window'
+    # Real WPF ownership, without showing windows, moving the cursor or starting Loaded collectors.
+    $outside=$lib.GetType('AI_Island.Views.PopupPageWindow').GetMethod('TargetOutsideBranch',$static)
+    $panel=[Windows.Interop.WindowInteropHelper]::new($window).EnsureHandle()
+    $picker=[Windows.Window]::new()
+    $other=[Windows.Window]::new()
+    try{
+        $picker.Owner=$window
+        $picker.ShowInTaskbar=$false
+        $menu=[Windows.Interop.WindowInteropHelper]::new($picker).EnsureHandle()
+        $otherHandle=[Windows.Interop.WindowInteropHelper]::new($other).EnsureHandle()
+        Check (!$outside.Invoke($null,@($panel,$panel))) 'Usage row stays inside'
+        Check (!$outside.Invoke($null,@($panel,$menu))) 'Agent picker belongs to usage panel'
+        Check ($outside.Invoke($null,@($menu,$panel))) 'Returning to usage closes just the picker'
+        Check ($outside.Invoke($null,@($panel,$otherHandle))) 'Click outside still dismisses usage'
+        Check (!$outside.Invoke($null,@($panel,[IntPtr]::Zero))) 'Unknown target is not a click-away'
+        'PASS: Token panel, owned agent picker and outside click routing'
+    } finally {
+        $picker.Close()
+        $other.Close()
+    }
     $window.Close()
     'PASS: WPF token page, all 16 clients + dual-edition filter, click and reset, model table, timeline, empty period'
 } finally {

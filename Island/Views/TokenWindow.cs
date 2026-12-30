@@ -16,6 +16,16 @@ namespace AI_Island.Views;
 public partial class TokenWindow : Window
 {
     static TokenWindow? active;
+    readonly DispatcherTimer outside=new(){Interval=TimeSpan.FromMilliseconds(20)};
+    bool pressed,modal;
+    nint panelHandle;
+    void CheckClickAway(object? sender,EventArgs args){
+        bool prior=pressed;
+        pressed=PopupPageWindow.PointerDown();
+        if(prior || !pressed || modal || !IsVisible || IsMouseCaptureWithin ||
+           WindowState==WindowState.Minimized)return;
+        if(PopupPageWindow.OutsideBranch(panelHandle))Close();
+    }
     readonly DispatcherTimer timer=new(){ Interval=TimeSpan.FromMinutes(1) };
     readonly string[] periods=["过去 24 小时","近 7 天","近 30 天","近 90 天","全部时间"];
     readonly string[] palette=["#101725","#075B9A","#006D67","#3C4EB1","#6942A6","#5137AE","#843A16","#006055",
@@ -68,7 +78,14 @@ public partial class TokenWindow : Window
             .Where(p=>p.Value is {Length:3} && p.Value.All(x=>x>=0&&double.IsFinite(x))).ToDictionary();}catch{}
         timer.Tick+=Refresh;
         Loaded+=(_,_)=>{timer.Start();Refresh(null,null);};
-        Closed+=(_,_)=>{timer.Stop();active=null;};
+        outside.Tick+=CheckClickAway;
+        IsVisibleChanged+=(_,_)=>{
+            if(!IsVisible){outside.Stop();return;}
+            panelHandle=new WindowInteropHelper(this).Handle;
+            pressed=PopupPageWindow.PointerDown();
+            outside.Start();
+        };
+        Closed+=(_,_)=>{outside.Stop();outside.Tick-=CheckClickAway;timer.Stop();active=null;};
         PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape) Close();};
     }
     async void Refresh(object? sender,EventArgs? args){
@@ -270,14 +287,15 @@ public partial class TokenWindow : Window
             ToolTipService.SetInitialShowDelay(hit,50);Put(hit,54+(i-.5)*step,8);
         }
     }
-    void ClosePanel(object sender,RoutedEventArgs e)=>Close();
     void DshDirectory(object sender,RoutedEventArgs e){
         var menu=new ContextMenu{PlacementTarget=DshPath};
         var choose=new MenuItem{Header="选择会话目录…"};
         var reset=new MenuItem{Header="恢复默认 .dsh\\sessions"};
         choose.Click+=(_,_)=>{
             var dialog=new Microsoft.Win32.OpenFolderDialog{Title="选择 DSH 会话目录（sessions）"};
-            if(dialog.ShowDialog(this)==true)ChangeDshRoot(dialog.FolderName);
+            modal=true;
+            try{if(dialog.ShowDialog(this)==true)ChangeDshRoot(dialog.FolderName);}
+            finally{pressed=PopupPageWindow.PointerDown();modal=false;}
         };
         reset.Click+=(_,_)=>ChangeDshRoot(null);
         menu.Items.Add(choose);menu.Items.Add(reset);
@@ -304,8 +322,7 @@ public partial class TokenWindow : Window
                 Child=GlassDrag.GlassScroll(panel,true)}};
         GlassDrag.Attach(box);
         var title=new DockPanel{Background=Brushes.Transparent,Cursor=System.Windows.Input.Cursors.SizeAll,Margin=new Thickness(0,0,0,14)};
-        var close=new Button{Content="×",Style=(Style)FindResource("MacButtonStyle")};
-        DockPanel.SetDock(close,Dock.Right);close.Click+=(_,_)=>box.Close();title.Children.Add(close);
+        GlassDrag.ClickAway(box,box.Close);
         title.Children.Add(T("API 单价 · 美元 / 百万 Token",17,white,true));panel.Children.Add(title);
         box.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape)box.Close();};
         panel.Children.Add(T("按实际合同或 API 价格填写，整行留空则不计价。",14));
@@ -338,6 +355,8 @@ public partial class TokenWindow : Window
             try{File.WriteAllText(config,JsonSerializer.Serialize(next));rates=next;money=true;box.Close();Render();}
             catch(IOException){MessageBox.Show(box,"未能保存价格，请检查本机存储空间。");}
         };
-        box.ShowDialog();
+        modal=true;
+        try{box.ShowDialog();}
+        finally{pressed=PopupPageWindow.PointerDown();modal=false;}
     }
 }

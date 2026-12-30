@@ -48,6 +48,12 @@ try{
     Call 'Flip' @($true)
     Page @('投放','投影','移动热点','VPN','就近共享','节能模式')
     Call 'Flip' @($false)
+    foreach($method in 'Wireless','Bluetooth'){
+        Call $method;$window.UpdateLayout()
+        if(!(Field 'detail')){throw "Missing $method page"}
+        Call 'BackHome';Page $first
+    }
+    'PASS Wi-Fi and Bluetooth detail pages and return'
     Call 'Accessibility';$window.UpdateLayout()
     if(!(Field 'detail') -or (Field 'home').IsVisible){throw 'Detail page'}
     Call 'BackHome';Page $first

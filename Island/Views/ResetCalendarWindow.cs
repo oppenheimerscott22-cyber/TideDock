@@ -4,6 +4,8 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using AI_Island.Services;
 
 namespace AI_Island.Views;
@@ -11,43 +13,38 @@ namespace AI_Island.Views;
 public partial class ResetCalendarWindow : Window
 {
     private static ResetCalendarWindow? _instance;
+    private bool _retracting;
     private static readonly Brush ActivePageBrush = new SolidColorBrush(Color.FromArgb(90, 110, 174, 238));
     private DateTime _month;
     private DateTime _selected;
-    private DateTime? _codexDate;
-    private DateTime? _antigravityDate;
-    private bool _showAntigravity;
+    readonly Dictionary<string,DateTime> dates=new();
+    private bool _showAntigravity=>AccountSource==AccountResetService.Antigravity;
+    static readonly ResetCalendarSnapshot EmptyNews=new([],null);
     private ResetAnnouncement[]? _renderedNotices;
     private AccountResetSnapshot[]? _renderedAccounts;
-    private static readonly Comparison CodexPair = new();
-    private static readonly Comparison AntigravityPair = new();
-    private Comparison Pair => _showAntigravity ? AntigravityPair : CodexPair;
-    private AccountResetService AccountSource =>
-        _showAntigravity ? AccountResetService.Antigravity : AccountResetService.Codex;
+    static readonly Dictionary<string,Comparison> pairs=new();
+    AccountResetService AccountSource=AccountResetService.Codex;
+    Comparison Pair=>pairs.TryGetValue(AccountSource.Id,out var p)?p:pairs[AccountSource.Id]=new();
 
-    // Cache order is stable and append-only. A manual pair stays put on routine refreshes.
-    private sealed class Comparison
-    {
-        private readonly int[] _indices = [0, 1];
-        private int _lastCurrent = -1;
-        public void Choose(int side, int index)
-        {
-            if (_indices[1 - side] == index) _indices[1 - side] = _indices[side];
-            _indices[side] = index;
+    // Keep selection by account identity, not by changing row positions.
+    sealed class Comparison {
+        string? left,right,lastCurrent;
+        public void Choose(int side,string key){
+            if(side==0){if(right==key)right=left;left=key;}
+            else{if(left==key)left=right;right=key;}
         }
-
-        public AccountResetSnapshot[] Get(AccountResetService source)
-        {
-            var all = source.Accounts;
-            if (_indices.Any(i => i >= all.Length)) { _indices[0] = 0; _indices[1] = 1; }
-            int current = Array.FindIndex(all, a => a.AccountKey == source.CurrentKey);
-            if (current >= 0 && current != _lastCurrent)
-            {
-                if (!_indices.Contains(current))
-                    Choose(all[_indices[0]].CheckedAt <= all[_indices[1]].CheckedAt ? 0 : 1, current);
-                _lastCurrent = current;
+        public AccountResetSnapshot[] Get(AccountResetService source){
+            var all=PlanBook.List(source);
+            if(!all.Any(a=>a.AccountKey==left))left=null;
+            if(!all.Any(a=>a.AccountKey==right))right=null;
+            if(source.CurrentKey is {} current && current!=lastCurrent){
+                if(left!=current && right!=current)Choose(0,current);
+                lastCurrent=current;
             }
-            return _indices.Where(i => i < all.Length).Select(i => all[i]).ToArray();
+            left??=all.FirstOrDefault(a=>a.AccountKey!=right)?.AccountKey;
+            right??=all.FirstOrDefault(a=>a.AccountKey!=left)?.AccountKey;
+            if(left==null){left=right;right=null;}
+            return new[]{left,right}.Select(k=>all.FirstOrDefault(a=>a.AccountKey==k)).OfType<AccountResetSnapshot>().ToArray();
         }
     }
 
@@ -59,23 +56,31 @@ public partial class ResetCalendarWindow : Window
 
     private static DateTime Today => ResetCalendarService.Beijing(DateTimeOffset.UtcNow).Date;
     private ResetCalendarSnapshot ActiveSnapshot =>
-        _showAntigravity ? AntigravityResetService.Snapshot : ResetCalendarService.Snapshot;
+        !AccountSource.HasNews ? EmptyNews : _showAntigravity ? AntigravityResetService.Snapshot : ResetCalendarService.Snapshot;
     private AccountResetSnapshot[] ActiveAccounts => _renderedAccounts ?? [];
 
     private ResetCalendarWindow()
     {
         InitializeComponent();
         GlassDrag.Attach(this);
+        GlassDrag.ClickAway(this,Retract);
+        GlassDrag.FoldOnDeactivate(this,Retract);
+        var clock=new DispatcherTimer{Interval=TimeSpan.FromSeconds(30)};
+        clock.Tick+=(_,_)=>{_ = AccountSource.RefreshAsync();Render();};
+        Loaded+=(_,_)=>clock.Start();
         _selected = Today;
         _month = FirstOfMonth(_selected);
         ResetCalendarService.Changed += Render;
         AntigravityResetService.Changed += Render;
         AccountResetService.Changed += Render;
+        PlanBook.Changed+=Render;
         Closed += (_, _) =>
         {
+            clock.Stop();
             ResetCalendarService.Changed -= Render;
             AntigravityResetService.Changed -= Render;
             AccountResetService.Changed -= Render;
+            PlanBook.Changed-=Render;
             _instance = null;
         };
         ShowPage(antigravity: false);
@@ -98,6 +103,25 @@ public partial class ResetCalendarWindow : Window
         if (window.Height < 670) window.Days.Height = Math.Max(132, window.Height - 486);
         window.Show();
         GlassDrag.FitPage(window,504,724,anchor);
+    }
+
+    internal static void OpenNotice(bool antigravity, DateTime date)
+    {
+        Open(IslandWindow.Ensure());
+        if (_instance is not { _retracting:false } win) return;
+        if (!win.AccountSource.HasNews || win._showAntigravity != antigravity) win.ShowPage(antigravity);
+        win.SelectDate(date);
+    }
+
+    internal static void OpenAccount(Window anchor,AccountResetService source,string key,DateTime? date=null){
+        Open(anchor);
+        if(_instance is not {_retracting:false} win)return;
+        win.SwitchSource(source);
+        win.Pair.Choose(0,key);
+        win.Render();
+        var next=win.ActiveAccounts.FirstOrDefault(a=>a.AccountKey==key)?.Windows
+            .Where(w=>w.ResetsAt>DateTimeOffset.UtcNow).OrderBy(w=>w.ResetsAt).FirstOrDefault();
+        win.SelectDate(date??(next!=null?ResetCalendarService.Beijing(next.ResetsAt).Date:Today));
     }
 
     private void Render()
@@ -125,15 +149,28 @@ public partial class ResetCalendarWindow : Window
             : string.Join("\n", upcoming.Select(item => $"{ExpectedText(item)}  {item.Text}"));
 
         var accounts = Pair.Get(AccountSource);
+        if(!AccountSource.HasNews){
+            SyncButton.IsEnabled=!AccountSource.IsRefreshing && AccountSource!=AccountResetService.Custom;
+            SyncStatus.Text=AccountSource==AccountResetService.Custom?"手动记录 · 北京时间":AccountSource.Title+" · 本机记录";
+            SyncStatus.ToolTip=SyncStatus.Text;
+            var first=accounts.SelectMany(a=>a.Windows).Where(w=>w.ResetsAt>now).OrderBy(w=>w.ResetsAt).FirstOrDefault();
+            Upcoming.Text=first==null?"未提供下一次重置时间":$"下一次重置 · {PlanBook.Kind(first)} · {BeijingText(first.ResetsAt)}";
+        }
         RenderAccountSummary(accounts, now);
         if (ReferenceEquals(_renderedNotices, snapshot.Notices) &&
             _renderedAccounts != null && accounts.SequenceEqual(_renderedAccounts)) return;
 
         bool firstPublicRender = _renderedNotices is null || _renderedNotices.Length == 0;
+        bool todayHasUpdate = snapshot.Notices.Any(n => AppliesOn(n, Today));
         _renderedNotices = snapshot.Notices;
         _renderedAccounts = accounts;
-        var savedDate = _showAntigravity ? _antigravityDate : _codexDate;
-        if (savedDate == null && firstPublicRender)
+        DateTime? savedDate = dates.TryGetValue(AccountSource.Id,out var d)?d:null;
+        if (savedDate == null && todayHasUpdate)
+        {
+            _selected = Today;
+            _month = FirstOfMonth(Today);
+        }
+        else if (savedDate == null && firstPublicRender)
         {
             var suggested = upcoming.FirstOrDefault() is { } nextNotice
                 ? nextNotice.ExpectedDay ?? nextNotice.PublishedDay : default;
@@ -154,9 +191,9 @@ public partial class ResetCalendarWindow : Window
     private void RenderAccountSummary(AccountResetSnapshot[] accounts, DateTimeOffset now)
     {
         var service = AccountSource;
-        AccountHeading.Text = $"账号对比 · 已记住 {service.Accounts.Length} 个";
-        AccountStatus.Text = service.IsRefreshing ? "正在读取当前账号…" : service.Status;
-        AccountStatus.ToolTip = "当前账号每 3 分钟同步。点击卡片上的账号名可换一个缓存对比。";
+        AccountHeading.Text = $"账号对比 · 已记住 {PlanBook.List(service).Length} 个";
+        AccountStatus.Text = service==AccountResetService.Custom?"手动记录":service.IsRefreshing ? "正在读取当前账号…" : service.Status;
+        AccountStatus.ToolTip = service.Help+" 点击账号名可换一个账号对比。";
         AccountSlots.ItemsSource = Enumerable.Range(0, 2)
             .Select(i => Tile(i, accounts.ElementAtOrDefault(i), now)).ToArray();
     }
@@ -165,74 +202,44 @@ public partial class ResetCalendarWindow : Window
     {
         if (sender is not Button { DataContext: AccountTile tile } button) return;
         var service = AccountSource;
+        if(tile.Empty){ManagePlans(sender,e);return;}
         var pair = Pair;
+        var list=PlanBook.List(service);
         var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        for (int i = 0; i < service.Accounts.Length; i++)
+        for (int i = 0; i < list.Length; i++)
         {
-            int pick = i;
-            var a = service.Accounts[i];
-            string status = a.AccountKey == service.CurrentKey ? "当前" : "缓存";
-            var metric = _showAntigravity ? RemainingQuota(a.Windows.FirstOrDefault())
-                : a.AvailableResets is { } count ? $"重置卡 {count} 张" : "重置卡未知";
+            var a=list[i];
+            var status=PlanBook.State(service,a);
+            var metric=PlanBook.Metric(a,DateTimeOffset.UtcNow);
             var option = new MenuItem
             {
-                Header = $"{i + 1}. {a.MaskedName ?? "旧版缓存"}   {status} · {metric} · {BeijingText(a.CheckedAt)}",
+                Header = $"{i + 1}. {PlanBook.Label(service,a)}   {status} · {metric} · {BeijingText(a.CheckedAt)}",
                 IsChecked = ActiveAccounts.ElementAtOrDefault(tile.Side)?.AccountKey == a.AccountKey
             };
-            option.Click += (_, _) => { pair.Choose(tile.Side, pick); Render(); };
+            option.Click += (_, _) => { pair.Choose(tile.Side, a.AccountKey); Render(); };
             menu.Items.Add(option);
         }
         GlassDrag.ShowChoices(button,menu,"选择账号",410);
     }
 
-    private static string RemainingQuota(AccountQuotaWindow? w) => w?.UsedPercent is { } used
-        ? $"剩余 {100 - used:0.#}%" : w?.Remaining ?? "余量未知";
-
-    private AccountTile Tile(int index, AccountResetSnapshot? account, DateTimeOffset now)
+    private AccountTile Tile(int index, AccountResetSnapshot? a, DateTimeOffset now)
     {
-        var sourceName = _showAntigravity ? "反重力 CLI" : "Codex";
-        if (account == null)
-            return new(index, $"{Slot(index)} · 待添加", "", Hint: index == 0
-                ? $"登录 {sourceName} 后点「刷新」，保存第一个账号。"
-                : $"在 {sourceName} 切到另一个账号，再点下方「刷新」即可并排查看。");
-
-        bool current = account.AccountKey == AccountSource.CurrentKey;
-        bool choose = AccountSource.Accounts.Length > 1;
-        var label = account.MaskedName ?? "旧版缓存";
-        if (AccountSource.Accounts.Count(a => a.MaskedName == account.MaskedName) > 1)
-            label += $" #{Array.IndexOf(AccountSource.Accounts, account) + 1}";
-        string name = $"{Slot(index)} · {label}" + (choose ? "  ▾" : "");
-        var stamp = $"同步于 {BeijingText(account.CheckedAt)}";
-        var badge = current ? "当前" : "缓存";
-        if (_showAntigravity)
-        {
-            var first = account.Windows.FirstOrDefault();
-            var quotas = account.Windows.Select(w =>
-                $"{w.Group} · {w.Name}" + (account.Windows.Length > 1 ? $" · {RemainingQuota(w)}" : "") + "\n" +
-                (w.ResetsAt > now ? $"{BeijingText(w.ResetsAt)} 重置" : "周期已过，待刷新"));
-            return new(index, name, badge, choose, current, RemainingQuota(first),
-                account.Windows.Length > 1 ? $"共 {account.Windows.Length} 项 · 悬停查看" : "反重力 CLI",
-                string.Join("\n", quotas), stamp);
-        }
-        var balance = account.AvailableResets is { } count ? $"重置卡 {count} 张" : "重置卡 未知";
-        string expiry = "";
-        if (account.NextCardExpiry is { } due)
-        {
-            if (due > now) expiry = $"{BeijingText(due)} 到期";
-            else
-            {
-                balance = $"上次 {account.AvailableResets} 张";
-                expiry = "有卡已到期 · 待刷新";
-            }
-        }
-        var lines = account.Windows.Select(window =>
-        {
-            var used = window.UsedPercent is { } percent ? $"已用 {percent:0.#}%" : "额度";
-            var when = window.ResetsAt <= now ? "周期已过，待刷新" : $"{BeijingText(window.ResetsAt)} 重置";
-            return $"{window.Name} {used} · {when}";
-        });
-        return new(index, name, badge, choose, current, balance, expiry,
-            string.Join("\n", lines.DefaultIfEmpty("未返回额度周期")), stamp);
+        if(a==null)return new(index,$"{Slot(index)} · ＋ 新增账号","",true,
+            Hint:"切换登录后点识别，或手动添加账号和重置时间。");
+        bool choose=PlanBook.List(AccountSource).Length>1;
+        bool current=a.AccountKey==AccountSource.CurrentKey;
+        var name=$"{Slot(index)} · {PlanBook.Label(AccountSource,a)}"+(choose?"  ▾":"");
+        var stamp=$"{(a.Manual?"记录":"同步")}于 {BeijingText(a.CheckedAt)}";
+        var badge=PlanBook.State(AccountSource,a);
+        var details=PlanBook.Details(a,now);
+        if(AccountSource!=AccountResetService.Codex || a.Manual)
+            return new(index,name,badge,choose,current,PlanBook.Metric(a,now),
+                a.Windows.Length>1?$"共 {a.Windows.Length} 项":a.Plan??"",
+                details.Length>0?details:("未提供周期 · "+AccountSource.Title),stamp);
+        var balance=a.AvailableResets is {} n?$"重置卡 {n} 张":"重置卡 未知";
+        var expiry=a.NextCardExpiry is {} due ? (due>now?$"{BeijingText(due)} 到期":"已过期 · 待刷新") : a.Plan??"";
+        if(a.NextCardExpiry<=now)balance="上次 "+balance;
+        return new(index,name,badge,choose,current,balance,expiry,details.Length>0?details:"未返回额度周期",stamp);
     }
 
     private void RenderMonth()
@@ -277,7 +284,7 @@ public partial class ResetCalendarWindow : Window
                 Style = buttonStyle, Content = content, Margin = new Thickness(2),
                 Padding = new Thickness(0),
                 ToolTip = notices.Length == 0 && letters.Length == 0 ? null
-                    : $"{notices.Length} 条公开公告" + (letters.Length > 0 ? $"，账号 {letters} 有记录" : "")
+                    : $"{notices.Length} 条公开记录" + (letters.Length > 0 ? $"，账号 {letters} 有记录" : "")
             };
             AutomationProperties.SetName(button, $"{date:M月d日}，{button.ToolTip ?? "无记录"}");
             if (date == _selected)
@@ -300,23 +307,6 @@ public partial class ResetCalendarWindow : Window
         DayComparison.Text = compare ? string.Join("　　 ", accounts.Select((account, i) =>
             $"{Slot(i)} · {DailyEvidence(account, _selected, notices)}")) : "";
         DayNotices.Children.Clear();
-        for (int i = 0; i < accounts.Length; i++)
-        {
-            var account = accounts[i];
-            var prefix = $"◇ 账号 {Slot(i)} · ";
-            foreach (var item in account.Events.Where(e => OnDay(e.At, _selected)))
-            {
-                var details = $"{BeijingText(item.At)} · {item.Detail}";
-                if (item.ExpiresAt is { } expires) details += $" 兑换截止 {BeijingText(expires)}。";
-                AddAccountCard(prefix + item.Title, details);
-            }
-            foreach (var window in account.Windows.Where(w => OnDay(w.ResetsAt, _selected)))
-                AddAccountCard(prefix + $"{window.Group} {window.Name}额度".TrimStart(),
-                    $"{BeijingText(account.CheckedAt)} 同步时预计 {BeijingText(window.ResetsAt)} 常规刷新。");
-            if (account.NextCardExpiry is { } due && OnDay(due, _selected))
-                AddAccountCard(prefix + "重置卡到期",
-                    $"{BeijingText(account.CheckedAt)} 同步时，最近一张重置卡的截止时间为 {BeijingText(due)}。");
-        }
         foreach (var notice in notices)
         {
             var row = new StackPanel();
@@ -325,13 +315,14 @@ public partial class ResetCalendarWindow : Window
             heading.FontWeight = FontWeights.SemiBold;
             row.Children.Add(heading);
 
-            string timing = $"发布 {BeijingText(notice.PublishedAt)}";
+            bool tracker = notice.Stage == ResetStage.Tracker;
+            string timing = (tracker ? "记录的完成时间 " : "发布 ") + BeijingText(notice.PublishedAt);
             if (notice.Stage == ResetStage.Preview) timing += $" · {ExpectedText(notice)}";
             row.Children.Add(Text(timing, 11, InkTheme.KeyDim, top: 3));
             row.Children.Add(Text(notice.Text, 12, InkTheme.KeyText, top: 4));
 
             var source = Text("", 11, InkTheme.KeyText, top: 4);
-            var link = new Hyperlink(new Run("查看发布原文 ›"));
+            var link = new Hyperlink(new Run(tracker ? "查看第三方记录 ›" : "查看发布原文 ›"));
             link.SetResourceReference(TextElement.ForegroundProperty, InkTheme.KeyText);
             link.Click += (_, _) => App.OpenEdge(notice.SourceUrl);
             source.Inlines.Add(link);
@@ -342,6 +333,23 @@ public partial class ResetCalendarWindow : Window
                 CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 0, 6),
                 Padding = new Thickness(10, 7, 10, 7), Child = row
             });
+        }
+        for (int i = 0; i < accounts.Length; i++)
+        {
+            var account = accounts[i];
+            var prefix = $"◇ {Slot(i)} · {PlanBook.Label(AccountSource,account)} · ";
+            foreach (var item in account.Events.Where(e => OnDay(e.At, _selected)))
+            {
+                var details = $"{BeijingText(item.At)} · {item.Detail}";
+                if (item.ExpiresAt is { } expires) details += $" 兑换截止 {BeijingText(expires)}。";
+                AddAccountCard(prefix + item.Title, details);
+            }
+            foreach (var window in account.Windows.Where(w => OnDay(w.ResetsAt, _selected)))
+                AddAccountCard(prefix + PlanBook.Kind(window)+"额度",
+                    $"{BeijingText(account.CheckedAt)} {(account.Manual?"手填":"同步")}时预计 {BeijingText(window.ResetsAt)} 刷新。");
+            if (account.NextCardExpiry is { } due && OnDay(due, _selected))
+                AddAccountCard(prefix + "重置卡到期",
+                    $"{BeijingText(account.CheckedAt)} 同步时，最近一张重置卡的截止时间为 {BeijingText(due)}。");
         }
         if (DayNotices.Children.Count == 0)
         {
@@ -380,6 +388,7 @@ public partial class ResetCalendarWindow : Window
         else if (events.Any(e => e.Key.StartsWith("count-", StringComparison.Ordinal))) changes.Add("卡数增加");
         if (events.Any(e => e.Title?.EndsWith("提前恢复", StringComparison.Ordinal) == true))
             changes.Add("额度提前恢复");
+        if (events.Any(e => e.Key.StartsWith("drop-", StringComparison.Ordinal))) changes.Add("已用比例下降");
         if (changes.Count > 0) return string.Join("、", changes);
         if (events.Length > 0) return "仅见常规刷新";
         if (date > Today) return "等待同步";
@@ -388,14 +397,17 @@ public partial class ResetCalendarWindow : Window
         return "暂无个人到账记录";
     }
 
+    private static bool AppliesOn(ResetAnnouncement item, DateTime date) =>
+        item.PublishedDay == date || item.ExpectedDay == date ||
+        (item.DateOnly && item.ExpectedDay is { } first && date > first &&
+         item.WindowEnd is { } end && date <= ResetCalendarService.Beijing(end.AddTicks(-1)).Date);
+
     private ResetAnnouncement[] NoticesOn(DateTime date) =>
-        ActiveSnapshot.Notices
-            .Where(item => item.PublishedDay == date || item.ExpectedDay == date).ToArray();
+        ActiveSnapshot.Notices.Where(item => AppliesOn(item, date)).ToArray();
 
     private void SelectDate(DateTime date)
     {
-        if (_showAntigravity) _antigravityDate = date;
-        else _codexDate = date;
+        dates[AccountSource.Id]=date;
         _selected = date;
         _month = FirstOfMonth(date);
         DayScroll.ScrollToTop();
@@ -403,17 +415,30 @@ public partial class ResetCalendarWindow : Window
         RenderDay();
     }
 
-    private void ShowPage(bool antigravity)
-    {
-        _showAntigravity = antigravity;
-        _selected = (antigravity ? _antigravityDate : _codexDate) ?? Today;
+    void ManagePlans(object sender,RoutedEventArgs e){
+        PlanWindow.Open(AccountSource);
+        Retract();
+    }
+    void MoreAgents(object sender,RoutedEventArgs e){
+        var menu=new ContextMenu();
+        foreach(var s in AccountResetService.Providers){
+            var option=new MenuItem{Header=$"{s.Title} · {PlanBook.List(s).Length} 个账号",IsChecked=s==AccountSource};
+            option.Click+=(_,_)=>SwitchSource(s);menu.Items.Add(option);
+        }
+        GlassDrag.ShowChoices((Button)sender,menu,"重置日历 · 选择智能体",300);
+    }
+    private void ShowPage(bool antigravity)=>SwitchSource(antigravity?AccountResetService.Antigravity:AccountResetService.Codex);
+    void SwitchSource(AccountResetService service){
+        AccountSource=service;
+        bool antigravity=_showAntigravity;
+        _selected=dates.GetValueOrDefault(service.Id,Today);
         _month = FirstOfMonth(_selected);
         _renderedNotices = null;
         DayScroll.ScrollToTop();
         Title = CalendarTitle.Text = antigravity ? "反重力重置日历" : "Codex 重置日历";
         CodexUsage.Visibility = CodexSources.Visibility = antigravity ? Visibility.Collapsed : Visibility.Visible;
         AntigravitySources.Visibility = antigravity ? Visibility.Visible : Visibility.Collapsed;
-        Legend.Text = (antigravity ? "● 重置公告　○ 重置预告" : "● 重置公告　◆ 储备重置　○ 重置预告") + "　◇A / ◇B 账号记录";
+        Legend.Text = (antigravity ? "● 重置公告　○ 重置预告" : "● 公告　◆ 储备　○ 预告　△ 第三方补录") + "　◇A / ◇B 账号记录";
 
         CodexPageButton.Content = antigravity ? "‹ Codex" : "Codex";
         AntigravityPageButton.Content = antigravity ? "反重力" : "反重力 ›";
@@ -426,6 +451,13 @@ public partial class ResetCalendarWindow : Window
         {
             AntigravityPageButton.ClearValue(Control.BackgroundProperty);
             CodexPageButton.Background = ActivePageBrush;
+        }
+        MorePage.ClearValue(Control.BackgroundProperty);
+        if(!service.HasNews){
+            Title=CalendarTitle.Text=service.Title+" 重置";
+            Legend.Text="◇A / ◇B  本机账号的预计重置与个人记录";
+            CodexUsage.Visibility=CodexSources.Visibility=AntigravitySources.Visibility=Visibility.Collapsed;
+            CodexPageButton.ClearValue(Control.BackgroundProperty);MorePage.Background=ActivePageBrush;
         }
         Render();
     }
@@ -445,9 +477,9 @@ public partial class ResetCalendarWindow : Window
     private static string BeijingText(DateTimeOffset time) => ResetCalendarService.Beijing(time).ToString("MM-dd HH:mm");
 
     private static string Symbol(ResetAnnouncement notice) => notice.Stage == ResetStage.Preview
-        ? "○" : notice.Type == "banked" ? "◆" : "●";
+        ? "○" : notice.Stage == ResetStage.Tracker ? "△" : notice.Type == "banked" ? "◆" : "●";
 
-    private static string TypeName(string type) => type switch
+    internal static string TypeName(string type) => type switch
     {
         "global" => "全局重置",
         "banked" => "储备重置",
@@ -458,13 +490,14 @@ public partial class ResetCalendarWindow : Window
     private static string StageName(ResetAnnouncement notice) => notice.Stage switch
     {
         ResetStage.Confirmed => "已确认",
-        ResetStage.Preview when notice.ScheduleState == "fulfilled" => "预告 · 已有完成确认",
+        ResetStage.Tracker => "第三方补录",
+        ResetStage.Preview when notice.ScheduleState == "fulfilled" => "预告 · 来源标记已完成",
         ResetStage.Preview when notice.ScheduleState == "elapsed" => "预告 · 未确认完成",
         ResetStage.Preview => "预告",
         _ => "公告"
     };
 
-    private static string ExpectedText(ResetAnnouncement notice)
+    internal static string ExpectedText(ResetAnnouncement notice)
     {
         if (notice.ExpectedAt is not { } time) return "时间待公布";
         if (notice.Deadline) return $"预计 {BeijingText(time)} 前";
@@ -488,7 +521,7 @@ public partial class ResetCalendarWindow : Window
     }
     private void CodexPage_Click(object sender, RoutedEventArgs e)
     {
-        if (_showAntigravity) ShowPage(antigravity: false);
+        if (AccountSource!=AccountResetService.Codex) ShowPage(antigravity: false);
     }
     private void AntigravityPage_Click(object sender, RoutedEventArgs e)
     {
@@ -497,7 +530,8 @@ public partial class ResetCalendarWindow : Window
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
         var source = AccountSource;
-        var notices = _showAntigravity ? AntigravityResetService.RefreshAsync() : ResetCalendarService.RefreshAsync();
+        if(!source.HasNews){await source.Detect();return;}
+        var notices = _showAntigravity ? AntigravityResetService.RefreshAsync() : ResetCalendarService.RefreshAsync(manual: true);
         var updated = await Task.WhenAll(notices, source.RefreshAsync(manual: true));
         if (source != AccountSource) return;
         if (!updated[0] && !SyncStatus.Text.EndsWith(" · 公告使用缓存"))
@@ -511,10 +545,29 @@ public partial class ResetCalendarWindow : Window
     private void AgyResetsSource_Click(object sender, RoutedEventArgs e) => App.OpenEdge("https://www.agyresets.com/");
     private void AntigravityUsage_Click(object sender, RoutedEventArgs e) =>
         App.OpenEdge("https://antigravity.google/docs/cli/commands/usage/");
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Retract()
+    {
+        if (_retracting || !IsVisible) return;
+        _retracting = true;
+        IsHitTestVisible = false;
+        if (!SystemParameters.ClientAreaAnimation) { Close(); return; }
+        var duration = TimeSpan.FromMilliseconds(180);
+        if (Content is FrameworkElement card)
+        {
+            var scale = new ScaleTransform();
+            card.RenderTransformOrigin = new Point(.5, .5);
+            card.RenderTransform = scale;
+            var shrink = new DoubleAnimation(1, .92, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+        }
+        var fade = new DoubleAnimation(Opacity, 0, duration);
+        fade.Completed += (_, _) => { if (IsVisible) Close(); };
+        BeginAnimation(OpacityProperty, fade);
+    }
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) Close();
+        if (e.Key == Key.Escape) { e.Handled = true; Retract(); }
     }
     private void Title_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

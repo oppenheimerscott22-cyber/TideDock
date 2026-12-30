@@ -26,32 +26,48 @@ internal sealed record AccountQuotaWindow(int Minutes, DateTimeOffset ResetsAt, 
 }
 
 internal sealed record AccountResetEvent(
-    string Key, DateTimeOffset At, string Title, string Detail, DateTimeOffset? ExpiresAt = null);
+    string Key, DateTimeOffset At, string Title, string Detail, DateTimeOffset? ExpiresAt = null)
+{
+    public int? Increase {get;init;}
+}
 
 internal sealed record AccountResetSnapshot(
     string AccountKey, DateTimeOffset CheckedAt, AccountQuotaWindow[] Windows,
     int? AvailableResets, AccountResetEvent[] Events,
-    string? MaskedName = null, DateTimeOffset? NextCardExpiry = null);
+    string? MaskedName = null, DateTimeOffset? NextCardExpiry = null)
+{
+    public string? Plan { get; init; }
+    public string? Credits { get; init; }
+    public bool Manual { get; init; }
+}
 
 internal sealed partial class AccountResetService
 {
     private sealed record AccountCache(int Version, AccountResetSnapshot[] Accounts);
     private sealed record AccountRead(AccountResetSnapshot? Snapshot, string? LegacyKey, string Status);
     private const string PackageFamily = "OpenAI.Codex_2p2nqsd0c76g0";
-    public static readonly AccountResetService Codex = new(false);
-    public static readonly AccountResetService Antigravity = new(true);
-    private readonly bool _antigravity;
+    public static readonly AccountResetService Codex = new("codex", "Codex", "account-reset-calendar.json");
+    public static readonly AccountResetService Antigravity = new("agy", "反重力", "antigravity-account-reset-calendar.json");
+    public static readonly AccountResetService Claude = new("claude", "Claude Code");
+    public static readonly AccountResetService Buddy = new("buddy", "WorkBuddy 国内版");
+    public static readonly AccountResetService BuddyAI = new("buddy-ai", "WorkBuddy 国际版");
+    public static readonly AccountResetService Custom = new("custom", "其他套餐");
+    internal static readonly AccountResetService[] Providers = [Codex, Antigravity, Claude, Buddy, BuddyAI, Custom];
+    internal string Id { get; }
+    internal string Title { get; }
+    internal bool HasNews => this == Codex || this == Antigravity;
     private readonly string CachePath;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(3);
     private DispatcherTimer? _timer;
     private CancellationTokenSource? _lifetime;
     private DateTimeOffset _lastAttempt;
 
-    private AccountResetService(bool antigravity)
+    private AccountResetService(string id,string title,string? cache = null)
     {
-        _antigravity = antigravity;
+        Id = id;
+        Title = title;
         CachePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AI-Island", antigravity ? "antigravity-account-reset-calendar.json" : "account-reset-calendar.json");
+            "AI-Island", cache ?? $"{id}-account-reset-calendar.json");
     }
 
     public AccountResetSnapshot[] Accounts { get; private set; } = [];
@@ -60,15 +76,22 @@ internal sealed partial class AccountResetService
     public bool IsRefreshing { get; private set; }
     public static event Action? Changed;
 
+    public static void StartKnownAccounts()
+    {
+        foreach(var source in Providers)
+            if(File.Exists(source.CachePath) || source.LocalAvailable() ||
+                source==Codex && File.Exists(Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME")??Path.Combine(Home,".codex"),"auth.json")))
+                source.StartTimer();
+    }
+
     public static void Start()
     {
-        Codex.StartTimer();
-        Antigravity.StartTimer();
+        foreach(var source in Providers)source.StartTimer();
     }
 
     private void StartTimer()
     {
-        if (_timer != null) return;
+        if (_timer != null || this == Custom) return;
         Accounts = LoadCache();
         CurrentKey = null;
         _lastAttempt = default;
@@ -76,17 +99,29 @@ internal sealed partial class AccountResetService
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = CheckInterval };
         _timer.Tick += async (_, _) => await RefreshAsync();
         _timer.Start();
+        WatchQuota();
         _ = RefreshAsync();
     }
 
+    internal async Task Detect(){
+        if(this==Custom)return;
+        if(_timer==null)StartTimer(); else await RefreshAsync(manual:true);
+    }
+    // Poll only while a quota surface is open. Quota files notify us independently.
+    internal static void RefreshVisible(){
+        foreach(var s in Providers)if(s._timer!=null && !s.IsRefreshing)
+            _=s.RefreshAsync();
+    }
     public static void Stop()
     {
-        Codex.StopTimer();
-        Antigravity.StopTimer();
+        BuddySettings.Stop();
+        foreach(var source in Providers)source.StopTimer();
     }
 
     private void StopTimer()
     {
+        watcher?.Dispose();watcher=null;
+        debounce?.Stop();debounce=null;
         _timer?.Stop();
         _timer = null;
         _lifetime?.Cancel();
@@ -97,16 +132,18 @@ internal sealed partial class AccountResetService
     public async Task<bool> RefreshAsync(bool manual = false)
     {
         var now = DateTimeOffset.UtcNow;
-        if (_lifetime == null || IsRefreshing || (!manual && now - _lastAttempt < TimeSpan.FromSeconds(60)))
+        if (_lifetime == null || IsRefreshing || (!manual && now - _lastAttempt < TimeSpan.FromSeconds(this==Antigravity?60:30)))
             return false;
 
+        if(watcher==null && LocalAvailable())WatchQuota();
         _lastAttempt = now;
         var ct = _lifetime.Token;
         IsRefreshing = true;
         Changed?.Invoke();
         try
         {
-            var result = await Task.Run(() => _antigravity ? ReadAntigravityAsync(ct) : ReadFromCodexAsync(ct), ct);
+            var result = await Task.Run(() => this == Antigravity ? ReadAntigravityAsync(ct) :
+                this == Codex ? ReadFromCodexAsync(ct) : Task.FromResult(ReadLocal()), ct);
             if (ct.IsCancellationRequested) return true;
 
             if (result.Snapshot is not { } current)
@@ -117,10 +154,30 @@ internal sealed partial class AccountResetService
                 return true;
             }
 
+            var prior = Accounts.FirstOrDefault(a=>a.AccountKey==current.AccountKey);
+            if(IsBuddy && prior?.Credits!=null){
+                if(current.Credits==null){
+                    CurrentKey=prior.AccountKey;
+                    Status="积分为上次记录 · 打开套餐页可刷新";
+                    return true;
+                }
+                // Reading just the account menu must not discard a previously observed renewal.
+                if(current.Windows.Length==0 && prior.Windows.FirstOrDefault() is {} period && period.ResetsAt>now)
+                    current=current with{Windows=[period with{
+                        Remaining=current.Credits==prior.Credits ? period.Remaining : null
+                    }]};
+            }
+            if (!HasNews && prior!=null && prior.CheckedAt >= current.CheckedAt &&
+                (prior.CheckedAt > current.CheckedAt || (prior.Plan == current.Plan && prior.Windows.SequenceEqual(current.Windows) && prior.Credits == current.Credits)))
+            {
+                CurrentKey = prior.AccountKey;
+                Status = result.Status;
+                return true;
+            }
             Accounts = Remember(Accounts, current, result.LegacyKey);
             CurrentKey = current.AccountKey;
             Status = await SaveCacheAsync(Accounts, ct)
-                ? "仅同步当前账号 · 切号后点刷新"
+                ? (result.Status.Length > 0 ? result.Status : "仅同步当前账号 · 切号后点刷新")
                 : "本次数据未写入磁盘";
             return true;
         }
@@ -171,13 +228,28 @@ internal sealed partial class AccountResetService
             {
                 var key = $"count-{current.CheckedAt.ToUnixTimeSeconds()}";
                 events[key] = new(key, current.CheckedAt, "储备重置数量增加",
-                    $"同步时由 {oldTotal} 次变为 {total} 次，部分重置的发放时间未返回。");
+                    $"同步时由 {oldTotal} 次变为 {total} 次，部分重置的发放时间未返回。"){Increase=total-oldTotal};
             }
             foreach (var window in current.Windows)
             {
                 var old = previous.Windows.FirstOrDefault(item =>
                     item.Minutes == window.Minutes && item.BucketId == window.BucketId);
-                if (old == null || old.ResetsAt == window.ResetsAt) continue;
+                if (old == null || current.CheckedAt <= previous.CheckedAt) continue;
+                // A quota top-up can leave the weekly deadline unchanged.
+                // Log the observation, not an inferred provider-wide reset.
+                if (old.ResetsAt == window.ResetsAt)
+                {
+                    if (window.ResetsAt > current.CheckedAt &&
+                        old.UsedPercent is double before && window.UsedPercent is double after &&
+                        before > after && (before - after >= 5 || after == 0))
+                    {
+                        var observation = $"drop-{window.BucketId ?? window.Minutes.ToString()}-{current.CheckedAt.ToUnixTimeSeconds()}";
+                        events.TryAdd(observation, new(observation, current.CheckedAt,
+                            $"{window.Group} {window.Name}已用比例下降".TrimStart(),
+                            $"已用 {before:0.##}% → {after:0.##}%，预计刷新仍为 {InBeijing(window.ResetsAt)}。仅记录变化，不代表已确认重置。"));
+                    }
+                    continue;
+                }
                 bool normal = old.ResetsAt <= current.CheckedAt && window.ResetsAt > old.ResetsAt;
                 bool early = old.ResetsAt > current.CheckedAt && old.UsedPercent is { } oldPercent &&
                     window.UsedPercent is { } newPercent && oldPercent > newPercent &&
@@ -287,7 +359,7 @@ internal sealed partial class AccountResetService
         var snapshot = ParseSnapshot(key, limits, now);
         if (snapshot.Windows.Length == 0 && !snapshot.AvailableResets.HasValue && snapshot.Events.Length == 0)
             return new(null, null, "未返回个人数据 · 仅显示缓存");
-        return new(snapshot with { MaskedName = MaskName(email, key) }, legacyKey, "");
+        return new(snapshot with { MaskedName = MaskName(email, key), Plan = Str(account, "planType") }, legacyKey, "");
     }
 
     private static string MaskName(string? email, string key)
@@ -380,7 +452,7 @@ internal sealed partial class AccountResetService
             UnixTime(item, "resetsAt") is not { } reset) return null;
         var used = Field(item, "usedPercent");
         return new(minutes, reset,
-            used.ValueKind == JsonValueKind.Number && used.TryGetDouble(out var percent) ? percent : null);
+            used.ValueKind == JsonValueKind.Number && used.TryGetDouble(out var percent) && percent is >= 0 and <= 100 ? percent : null);
     }
 
     private static JsonElement Field(JsonElement item, string name) =>

@@ -76,9 +76,24 @@ function Visit($node){
     for($j=0;$j -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($node);$j++){Visit ([Windows.Media.VisualTreeHelper]::GetChild($node,$j))}
 }
 Visit $v
-foreach($key in '14:58','12月27日  ·  星期日','15.5 tok/s'){
+foreach($key in '14:58','12月27日  ·  星期日'){
   Assert ($centers.ContainsKey($key) -and [math]::Abs($centers[$key]-22) -le .75) "center line: $key"
 }
+# The right column centers the rate and output status as one stack. Exercise
+# both modes: two distinct rows with telemetry, one centered row without.
+$speed=$centers['15.5 tok/s'];$status=$centers['正在输出']
+Assert ($null -ne $speed -and $null -ne $status -and $speed -ge 9 -and $status -le 35 -and ($status-$speed) -ge 15) 'missing or overlapping telemetry rows'
+Assert ([math]::Abs(($speed+$status)*.5-22) -le 1.25) 'telemetry stack not centered'
+$cell=@($w.FindName('AgentRail').Children | Where-Object {$_.Content.App -eq 'Codex'})[0]
+$saved=$cell.Content
+$line=$saved.GetType().GetMethod('<Clone>$',$i).Invoke($saved,@())
+$line.GetType().GetProperty('Usage',$i).SetValue($line,'')
+$cell.Content=$line
+$v.UpdateLayout();$centers.Clear();Visit $v
+Assert (!$centers.ContainsKey('正在输出') -and $centers.ContainsKey('15.5 tok/s') -and [math]::Abs($centers['15.5 tok/s']-22) -le .75) 'single-line rate not centered'
+$cell.Content=$saved
+$v.UpdateLayout();$centers.Clear();Visit $v
+'PASS: two-row agent telemetry, centered single-line fallback'
 foreach($key in 'CODEX','海岸与潮汐　/　テスト'){
   Assert ($centers.ContainsKey($key) -and [math]::Abs($centers[$key]-12) -le .75) "row 1: $key"
 }
@@ -90,7 +105,15 @@ $bx=$place.Invoke($portrait,@($anchor,914.0,44.0))
 $cx=$t.GetMethod('MainCenter',$i).Invoke($w,@($bx,$portrait))
 $popup=$below.Invoke($portrait,@($cx,$bx.Top,$bx.Bottom,368.0,580.0))
 Assert ($cx -eq 527 -and $popup.Left+184 -eq $cx -and $popup.Top -eq 103) 'main popup not on main capsule'
-Assert ($lyric.Item1 -eq -8 -and $lyric.Item2 -eq 94) 'track centre / chain across gap'
+# A saved rail order can put the player on either side of the agent.
+# Check the actual music cell, never the first child or the user's rank file.
+$railView=$w.FindName('AgentRail')
+$musicCells=@($railView.Children|Where-Object {$_.Content.Song -eq $song -and $_.IsHitTestVisible -and $_.Visibility -eq 'Visible'})
+Assert ($musicCells.Count -eq 1) 'expected a single active music capsule'
+$musicCell=$musicCells[0]
+$mid=$musicCell.TranslatePoint([Windows.Point]::new($musicCell.ActualWidth/2,22),$railView).X
+$expected=if($mid -lt [Windows.Controls.Canvas]::GetLeft($cell)){-8}else{306}
+Assert ($lyric.Item1 -eq $expected -and [math]::Abs($lyric.Item1+457-$mid) -le 0.75 -and $lyric.Item2 -eq 94) 'track centre / chain across gap'
 "PASS: time, date, agent and music rows; main centre $cx, lyric centre $(841+$lyric.Item1), chain $(841+$lyric.Item1+$lyric.Item2)"
 
 # Reproduce the incorrect WM_DPICHANGED write-back observed after a 150 -> 100 switch.

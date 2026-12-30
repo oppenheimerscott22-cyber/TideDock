@@ -12,6 +12,21 @@ public partial class IslandWindow {
     // The delayed collapse of a paused music capsule is *not* a session exit.
     // Only real source changes come through this path.
     MediaCard? _recordSong;
+    static readonly MediaCard IdleRecord=new("","暂无播放","",false,false,false,false,null);
+    internal static MediaCard RecordSource(MediaCard? song,MediaCard? video)=>
+        song is {Playing:true}?song:video is {Playing:true}?video:song??video??IdleRecord;
+    void RecordControls(MediaCard? item){
+        if(item==null)return;
+        if(IslandMedia.IsDouyin(item.Source)){
+            if(Promote("抖音"))RefreshFlow();
+            if(_cells.FirstOrDefault(c=>c.IsHitTestVisible&&IsVideoCell(c)) is {} cell){
+                OpenVideo(cell);_videoDrawer?.RevealControls();
+            }
+        }else {
+            if(Promote("player:"+IslandMedia.Key(item.Source)))RefreshFlow();
+            IslandMedia.Reveal();
+        }
+    }
     RecordRim? _rim;
     bool _recordEnabled=true;
     void SetupRecord(){
@@ -33,6 +48,7 @@ public partial class IslandWindow {
     internal void SetRecordEnabled(bool on){
         if(_recordEnabled==on)return;
         _recordEnabled=on;
+        RefreshFlow();
         SyncRecord();
     }
     void SyncRecord(){
@@ -41,10 +57,10 @@ public partial class IslandWindow {
             _rim?.Clear();return;
         }
         if(!IsLoaded || WaitingForEntrance)return;
-        if(_recordSong==null){_rim?.Exit();return;}
+        var source=RecordSource(_recordSong,_video);
         try{
             _rim??=new RecordRim(this);
-            _rim.Update(_recordSong);
+            _rim.Update(source);
         }catch(Exception err){App.Log("record: "+err.GetType().Name);}
     }
 
@@ -77,10 +93,15 @@ public partial class IslandWindow {
             SourceInitialized+=(_,_)=>((HwndSource)PresentationSource.FromVisual(this)).AddHook(Filter);
             hit.MouseLeftButtonUp+=async (_,e)=>{
                 e.Handled=true;
-                if(item is {} song && (!song.Toggle || !await IslandMedia.Control(song,0)) && item==song)
-                    LyricConductor.OpenControls(true);
+                if(item is not {} song)return;
+                if(IslandMedia.IsDouyin(song.Source)){
+                    if(song.Toggle)await IslandMedia.VideoAction(song,0);
+                    else host.RecordControls(song);
+                    return;
+                }
+                if((!song.Toggle || !await IslandMedia.Control(song,0)) && item==song)host.RecordControls(song);
             };
-            hit.MouseRightButtonUp+=(_,e)=>{e.Handled=true;if(item!=null)LyricConductor.OpenControls(true);};
+            hit.MouseRightButtonUp+=(_,e)=>{e.Handled=true;host.RecordControls(item);};
             Closed+=(_,_)=>{item=null;face.Reset();};
         }
         nint Filter(nint h,int msg,nint w,nint l,ref bool handled){

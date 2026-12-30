@@ -31,6 +31,7 @@ internal static class GlassDrag
             if(win is CourseWindow)FitPage(win,1000,640,win);
             if(win is ScheduleWindow)FitPage(win,420,520,win);
             if(win is ResetCalendarWindow)FitPage(win,504,724,win);
+            if(win is PlanWindow)FitPage(win,474,620,win);
         }
     }
     internal static ScrollViewer GlassScroll(UIElement content,bool insetCorners)
@@ -47,6 +48,40 @@ internal static class GlassDrag
         }
         return scroll;
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowEnabled(nint h);
+    internal static void TitleTripleClick(UIElement title,Action fold){
+        // Count only a real triple-click on the drag strip, never three unrelated inputs.
+        title.PreviewMouseLeftButtonDown+=(_,e)=>{
+            if(e.ClickCount!=3)return;
+            e.Handled=true;
+            fold();
+        };
+    }
+    internal static void FoldOnDeactivate(Window win,Action fold){
+        // Activation changes before the picker or native dialog has finished opening.
+        win.Deactivated+=(_,_)=>win.Dispatcher.InvokeAsync(()=>{
+            if(!win.IsVisible || win.IsActive || win.IsMouseCaptureWithin ||
+               win.WindowState==WindowState.Minimized || win.OwnedWindows.Cast<Window>().Any(w=>w.IsActive))return;
+            var h=new WindowInteropHelper(win).Handle;
+            if(h!=0 && IsWindowEnabled(h) && PopupPageWindow.TargetOutsideBranch(h,Win32.GetForegroundWindow()))fold();
+        },System.Windows.Threading.DispatcherPriority.Background);
+    }
+    internal static void ClickAway(Window win,Action fold){
+        var poll=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(20)};
+        bool down=false;
+        poll.Tick+=(_,_)=>{
+            bool was=down;down=PopupPageWindow.PointerDown();
+            if(was || !down || !win.IsVisible || win.IsMouseCaptureWithin || win.WindowState==WindowState.Minimized)return;
+            var h=new WindowInteropHelper(win).Handle;
+            if(h!=0 && IsWindowEnabled(h) && PopupPageWindow.OutsideBranch(h))fold();
+        };
+        win.IsVisibleChanged+=(_,_)=>{
+            if(!win.IsVisible){poll.Stop();return;}
+            down=PopupPageWindow.PointerDown();poll.Start();
+        };
+        win.Closed+=(_,_)=>poll.Stop();
+    }
     internal static void ShowChoices(FrameworkElement anchor,ContextMenu menu,string caption,double width=250)
     {
         var list=new StackPanel{Margin=new Thickness(13,10,13,12)};
@@ -60,12 +95,11 @@ internal static class GlassDrag
         if(host?.IsVisible==true)win.Owner=host;
         var title=new DockPanel{Cursor=Cursors.SizeAll,Background=Brushes.Transparent,Margin=new Thickness(3,0,0,6)};
         var style=(Style)anchor.FindResource("MacButtonStyle");
-        var exit=new Button{Content="×",Style=style,Padding=new Thickness(9,2,9,2),FontSize=16};
-        DockPanel.SetDock(exit,Dock.Right);exit.Click+=(_,_)=>win.Close();title.Children.Add(exit);
+        ClickAway(win,win.Close);
         title.Children.Add(new TextBlock{Text=caption,FontWeight=FontWeights.Bold,FontSize=14,VerticalAlignment=VerticalAlignment.Center});
         list.Children.Add(title);
         var options=new StackPanel();
-        var scroll=host is ResetCalendarWindow or TokenWindow ? GlassScroll(options,false) :
+        var scroll=host is ResetCalendarWindow or TokenWindow or PlanWindow ? GlassScroll(options,false) :
             new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         scroll.MaxHeight=Math.Min(440,SystemParameters.WorkArea.Height*.65);
         list.Children.Add(scroll);
@@ -104,7 +138,7 @@ internal static class GlassDrag
         }
         bool closing=false;
         win.Closing+=(_,_)=>closing=true;
-        win.Deactivated+=(_,_)=>{if(!closing)win.Close();};
+        FoldOnDeactivate(win,()=>{if(!closing)win.Close();});
         win.Show();
     }
 

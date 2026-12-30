@@ -12,7 +12,8 @@ namespace TideDock.Services;
 // No executable locations or command-line arguments are accepted from release notes.
 internal sealed record DesktopRelease(Version Number,string Notes,long Size,string Digest) {
     internal string FileName=>ReleaseFeed.InstallerName(Number);
-    internal Uri Url=>ReleaseFeed.InstallerUrl(Number);
+    internal bool Domestic {get;init;}
+    internal Uri Url=>Domestic ? new($"https://cnb.cool/oppen-lab/TideDock/-/releases/download/v{Number}/{FileName}") : ReleaseFeed.InstallerUrl(Number);
 }
 
 internal static class ReleaseFeed {
@@ -77,14 +78,45 @@ internal static class ReleaseFeed {
         req.Headers.Accept.ParseAdd(type);
         return req;
     }
-    internal static async Task<DesktopRelease?> Check(CancellationToken token){
-        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var req=Request(new(Latest),"application/vnd.github+json");
-        using var reply=await http.SendAsync(req,HttpCompletionOption.ResponseContentRead,timeout.Token).ConfigureAwait(false);
-        reply.EnsureSuccessStatusCode();
-        string json=await reply.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-        return Parse(json,Current);
+    internal const string Key="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExlA/Fc1YQjibYdI8RmTkT6k59NLCBQkYd7DqLQfxXZUwg82PYkv60/an6fxM+V/XzCPep8pTyquzJZKqGVnPVA==";
+    internal static DesktopRelease? Signed(string json,Version current){
+        using var doc=JsonDocument.Parse(json);
+        var bytes=doc.RootElement.GetProperty("payload").GetBytesFromBase64();
+        var sig=doc.RootElement.GetProperty("signature").GetBytesFromBase64();
+        using var signer=ECDsa.Create();
+        signer.ImportSubjectPublicKeyInfo(Convert.FromBase64String(Key),out _);
+        if(!signer.VerifyData(bytes,sig,HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence))throw new InvalidDataException("signature");
+        return Parse(Encoding.UTF8.GetString(bytes),current);
+    }
+    internal static Task<DesktopRelease?> Check(CancellationToken token)=>CheckChannel("auto",token);
+    static bool Recoverable(Exception ex)=>ex is HttpRequestException or IOException or OperationCanceledException or InvalidDataException or JsonException or KeyNotFoundException or FormatException or CryptographicException or InvalidOperationException or OverflowException;
+    internal static async Task<DesktopRelease?> CheckChannel(string mode,CancellationToken token){
+        async Task<DesktopRelease?> Read(bool cn){
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(9));
+            var uri=cn?"https://cnb.cool/oppen-lab/TideDock/-/git/raw/tide-updates/latest.json":
+                "https://raw.githubusercontent.com/"+Repo+"/tide-updates/latest.json";
+            using var req=Request(new(uri),"*/*");
+            req.Headers.CacheControl=new(){NoCache=true};
+            using var reply=await http.SendAsync(req,HttpCompletionOption.ResponseContentRead,timeout.Token).ConfigureAwait(false);
+            reply.EnsureSuccessStatusCode();
+            var result=Signed(await reply.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false),Current);
+            return result==null?null:result with{Domestic=cn};
+        }
+        if(mode is not ("cn" or "github"))mode="auto";
+        bool domestic=mode=="cn";
+        if(mode!="auto"){
+            try{return await Read(domestic);}
+            catch(Exception e)when(!token.IsCancellationRequested && Recoverable(e)){return await Read(!domestic);}
+        }
+        var a=Read(true);var b=Read(false);
+        var first=await Task.WhenAny(a,b);var second=first==a?b:a;
+        DesktopRelease? x;
+        try{x=await first;}catch(Exception e)when(!token.IsCancellationRequested && Recoverable(e)){return await second;}
+        DesktopRelease? y;
+        try{y=await second;}catch(Exception e)when(!token.IsCancellationRequested && Recoverable(e)){return x;}
+        if(x!=null && x.Number==y?.Number && x.Digest!=y.Digest)throw new InvalidDataException("conflict");
+        return x==null || y!=null && y.Number>x.Number?y:x;
     }
     internal static bool TrustedRedirect(Uri uri)=>uri.IsAbsoluteUri && uri.Scheme=="https" && uri.IsDefaultPort
         && uri.UserInfo=="" && uri.Fragment=="" && uri.IdnHost is "release-assets.githubusercontent.com" or "objects.githubusercontent.com";
@@ -97,7 +129,7 @@ internal static class ReleaseFeed {
             if(response.StatusCode==HttpStatusCode.OK)return response;
             var location=response.Headers.Location;
             response.Dispose();
-            if((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || location==null || !TrustedRedirect(location))
+            if((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || location==null || release.Domestic || !TrustedRedirect(location))
                 throw new HttpRequestException("Release download not available");
             url=location;
         }
@@ -109,9 +141,17 @@ internal static class ReleaseFeed {
         if(hash!=release.Digest)throw new InvalidDataException("digest");
     }
     internal static async Task<string> Download(DesktopRelease release,string folder,IProgress<int> report,CancellationToken token){
+        try{return await Fetch(release,folder,report,token);}
+        catch(Exception ex)when(!token.IsCancellationRequested && (ex is HttpRequestException or OperationCanceledException or InvalidDataException || ex is IOException && ex.Message!="space")){
+            token.ThrowIfCancellationRequested();
+            report.Report(0);
+            return await Fetch(release with{Domestic=!release.Domestic},folder,report,token);
+        }
+    }
+    static async Task<string> Fetch(DesktopRelease release,string folder,IProgress<int> report,CancellationToken token){
         if(release.Number<=Current)throw new InvalidDataException("version");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(20));
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
         var ct=timeout.Token;
         Directory.CreateDirectory(folder);
         var disk=new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!);

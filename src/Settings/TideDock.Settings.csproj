@@ -18,9 +18,14 @@
     <Product>TideDock · 设置中心</Product>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\Island\Services\LocalHearts.cs" Link="LocalHearts.cs"/>
+    <Compile Include="..\..\Island\Services\TideAccounts.cs" Link="TideAccounts.cs"/>
+    <Compile Include="..\LinkStarter.cs" Link="LinkStarter.cs" />
+    <Compile Include="..\..\Island\Services\LinkSession.cs" Link="LinkSession.cs"/>
+    <Compile Include="..\..\Island\Services\LocalHearts.cs" Link="LocalHearts.cs" />
     <Compile Include="..\..\Island\Services\BannerLease.cs" Link="BannerLease.cs"/>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260209005" />
+    <PackageReference Include="QRCoder" Version="1.7.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
   </ItemGroup>
   <Target Name="PublishWinUIResources" AfterTargets="Publish">
     <Copy SourceFiles="$(TargetDir)$(AssemblyName).pri;$(TargetDir)App.xbf" DestinationFolder="$(PublishDir)" />

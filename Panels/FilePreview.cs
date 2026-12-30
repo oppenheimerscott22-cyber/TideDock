@@ -50,11 +50,28 @@ public sealed partial class DesktopPanel {
         int n=reader.ReadBlock(buffer,0,buffer.Length);
         return new string(buffer,0,n)+(n==buffer.Length?"\n… 仅预览前 32K 字符":"");
     }
+    static bool CanPreview(string path){
+        string ext=Path.GetExtension(path);
+        return OfficeParts.Contains(ext)||TextPreview.Contains(ext)||MovieTypes.Contains(ext)||PhotoTypes.Contains(ext)
+            ||ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)||ext.Equals(".zip",StringComparison.OrdinalIgnoreCase);
+    }
+    static string ArchiveListing(string file,CancellationToken token){
+        using var zip=System.IO.Compression.ZipFile.OpenRead(file);
+        var lines=new System.Text.StringBuilder();
+        foreach(var entry in zip.Entries.Take(300)){
+            token.ThrowIfCancellationRequested();
+            var name=entry.FullName.Replace('\r',' ').Replace('\n',' ');
+            lines.AppendLine($"{SizeText(entry.Length)}    {(name.Length>180?name[..180]+"…":name)}");
+        }
+        return $"共 {zip.Entries.Count} 项 · 仅列目录，不解压\n\n"+lines+(zip.Entries.Count>300?"\n仅显示前 300 项":"");
+    }
     void ShowFilePreview(Grid shell,Grid files,ListBox list){
         if(list.SelectedItem is not Item {Folder:false} row){Note("选择图片、视频、PDF 或文本后按空格");return;}
         string file=row.Path,ext=Path.GetExtension(row.Path);
         bool video=MovieTypes.Contains(ext),pdf=ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase);
-        bool text=TextPreview.Contains(ext);
+        bool archive=ext.Equals(".zip",StringComparison.OrdinalIgnoreCase);
+        bool document=OfficeParts.Contains(ext);
+        bool text=TextPreview.Contains(ext)||archive||document;
         if(!pdf&&!video&&!text&&!PhotoTypes.Contains(ext)){Note("暂不支持该格式的快速预览");return;}
         closePreview?.Invoke();
         var layer=Put(shell,Pad(Box("*","50 * 50"),16,6,16,6));
@@ -64,7 +81,7 @@ public sealed partial class DesktopPanel {
         var footer=Put(layer,Box("* a *"),0,2);
         var status=Put(footer,Txt("正在载入…",13,Soft));
         var commands=Put(footer,Row(),1);
-        var help=Put(footer,Txt("空格 / Esc  返回",13,Soft),2);help.HorizontalAlignment=HorizontalAlignment.Right;
+        var help=Put(footer,Txt("↑↓ 换文件 · Esc 返回",13,Soft),2);help.HorizontalAlignment=HorizontalAlignment.Right;
         var life=new CancellationTokenSource();
         var token=life.Token;
         MediaElement? player=null;
@@ -97,10 +114,10 @@ public sealed partial class DesktopPanel {
             reading=true;
             try{
                 if(text){
-                    var value=await Task.Run(()=>ReadSnippet(file),token);
+                    var value=await Task.Run(()=>document?ReadDocument(file,token):archive?ArchiveListing(file,token):ReadSnippet(file),token);
                     if(closed)return;
                     var block=Txt(value,15);block.TextWrapping=TextWrapping.Wrap;block.TextTrimming=TextTrimming.None;
-                    Put(stageView,Scroll(Pad(block,20,8,20,8)));status.Text="纯文本   ·   "+row.Size;
+                    Put(stageView,Scroll(Pad(block,20,8,20,8)));status.Text=(document?"正文摘录 · 非原排版":archive?"ZIP 目录":"纯文本")+"   ·   "+row.Size;
                     return;
                 }
                 var result=await Task.Run(()=>ReadPreview(file,next,token),token);
@@ -119,6 +136,15 @@ public sealed partial class DesktopPanel {
         }
         filePreviewKey=e=>{
             if(e.Key is Key.Escape or Key.Space){if(!e.IsRepeat)End();return true;}
+            if(e.Key is Key.Up or Key.Down && Keyboard.Modifiers==ModifierKeys.None){
+                if(e.IsRepeat)return true;
+                int step=e.Key==Key.Up?-1:1;
+                for(int i=list.SelectedIndex+step;i>=0&&i<list.Items.Count;i+=step){
+                    if(list.Items[i] is not Item {Folder:false} candidate||!CanPreview(candidate.Path))continue;
+                    End();list.SelectedIndex=i;list.ScrollIntoView(candidate);ShowFilePreview(shell,files,list);break;
+                }
+                return true;
+            }
             if(pdf&&e.Key is Key.Left or Key.Right or Key.PageUp or Key.PageDown){
                 ShowPage(pageIndex+(e.Key is Key.Left or Key.PageUp?-1:1));return true;
             }

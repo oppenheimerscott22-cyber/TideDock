@@ -9,6 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TideDock.Native;
+using TideDock.Services;
 using static TideDock.Native.Win32;
 
 namespace TideDock.Views;
@@ -82,7 +83,7 @@ internal sealed class DockPreview : IDisposable
     public bool IsOpen { get; private set; }
     public bool IsDragging => _pressed;
     internal bool FileOver=>_files?.Active==true;
-    public bool Stale => IsOpen && (_windows.Length==0 || _windows.Any(t=>!t.Alive || !IsWindowVisible(t.Handle)));
+    public bool Stale => IsOpen && (_windows.Length==0 || _windows.Any(t=>!t.Alive || !DockCatalog.TaskSurface(t.Handle)));
     public nint SelectedWindow => IsOpen && _windows[_current].Alive ? _windows[_current].Handle : 0;
     nint Handle => _source?.Handle??0;
 
@@ -108,7 +109,7 @@ internal sealed class DockPreview : IDisposable
 
     public void Show(nint[] windows,int centerX,int barTop,int left,int right) {
         if(_disposed || _pressed)return;
-        var targets=windows.Where(h=>h!=0 && h!=Handle && IsWindowVisible(h)).Distinct().Select(h=>{
+        var targets=windows.Where(h=>h!=Handle && DockCatalog.TaskSurface(h)).Distinct().Select(h=>{
             GetWindowThreadProcessId(h,out uint pid);return new Target(h,pid);
         }).Where(t=>t.Pid!=0).ToArray();
         nint monitor=MonitorFromPoint(new POINT{X=centerX,Y=barTop},2);
@@ -392,7 +393,7 @@ internal sealed class DockPreview : IDisposable
         if(!move && Hit(p)!=_pressedIndex){Hide();return;}
         Target target=_windows[_pressedIndex];
         Hide();
-        if(!target.Alive || !IsWindowVisible(target.Handle))return;
+        if(!target.Alive || !DockCatalog.TaskSurface(target.Handle))return;
         nint hwnd=target.Handle;
         if(move){
             var monitor=MonitorFromPoint(p,0);

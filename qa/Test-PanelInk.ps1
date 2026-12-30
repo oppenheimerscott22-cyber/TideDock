@@ -36,6 +36,11 @@ foreach($n in 0..2){
  $p.LiquidGlass=$liquid
  foreach($night in $false,$true){
  $t.GetMethod("ApplyTheme",$binding).Invoke($p,@($night));$p.UpdateLayout()
+ $textInk=$t.GetField('Ink',$binding).GetValue($p)
+ $railInk=$p.Resources['InkText']
+ if($textInk.IsFrozen -or $railInk.Color -ne $textInk.Color -or [object]::ReferenceEquals($textInk,$railInk)){
+   throw "Frozen or stale live ink on panel $n"
+ }
  $l=$layers[0];$actual=$l.GetType().GetField("acrylic",$binding).GetValue($l)
  if($n -eq 0 -and !$liquid -and !$night){"System acrylic: $actual"}
  foreach($layer in $layers){

@@ -20,6 +20,11 @@ sealed partial class Panel {
         Card("\uE895","开发通道 · "+build,"本机源码保存后自动编译，成功后重启。正式版更新不会覆盖此目录。",new HyperlinkButton{Content="查看正式版",NavigateUri=new Uri("https://github.com/oppenheimerscott22-cyber/TideDock/releases")});
 #else
         string target="";
+        var channels=new[]{"auto","cn","github"};
+        var selector=new ComboBox{ItemsSource=new[]{"自动选择","国内镜像 · CNB 优先","GitHub 官方源优先"},MinWidth=190};
+        bool syncing=false;
+        selector.SelectionChanged+=(_,_)=>{if(!syncing && selector.SelectedIndex>=0)Send("releaseChannel",channels[selector.SelectedIndex]);};
+        Card("\uE774","更新来源","自动模式比较两端版本。优先源不可用时切换备用源，使用同一签名清单和 SHA-256 校验。",selector);
         var check=ActionButton("检查更新","checkRelease");
         var body=new StackPanel{Spacing=10,Margin=new Thickness(36,6,0,2)};
         var state=Text("",14);
@@ -48,7 +53,10 @@ sealed partial class Panel {
             bool canInstall=update.GetProperty("canInstall").GetBoolean();
             int pct=update.GetProperty("progress").GetInt32();
             state.Text=update.GetProperty("status").GetString()??"";
-            check.IsEnabled=!busy;
+            syncing=true;
+            selector.SelectedIndex=Math.Max(0,Array.IndexOf(channels,update.GetProperty("channel").GetString()));
+            syncing=false;
+            selector.IsEnabled=check.IsEnabled=!busy;
             next.Text="更新内容  ·  "+target;
             next.Visibility=details.Visibility=target!="" && (canInstall || busy)?Visibility.Visible:Visibility.Collapsed;
             notes.Text=update.GetProperty("notes").GetString()??"";

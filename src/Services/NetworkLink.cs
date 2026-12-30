@@ -17,9 +17,10 @@ internal readonly record struct NetworkLink(string Icon,string Name)
     static NetworkLink(){
         try {
             NetworkInformation.NetworkStatusChanged+=_=>Volatile.Write(ref nextCheck,0);
-            pollMs=6000;
+            pollMs=3000;
         }catch{pollMs=1600;}
     }
+    internal static void Invalidate()=>Volatile.Write(ref nextCheck,0);
     internal static bool Due=>Environment.TickCount64>=Volatile.Read(ref nextCheck);
 
     // Windows SDK netioapi.h: MIB_IF_ROW2 (x64). GetIfEntry2 writes the entire
@@ -48,31 +49,26 @@ internal readonly record struct NetworkLink(string Icon,string Name)
         Volatile.Write(ref nextCheck,Environment.TickCount64+pollMs);
         var primary=NetworkInformation.GetInternetConnectionProfile();
         ConnectionProfile? wifi=null,ethernet=null;
-        // Prefer an active physical link even while Wi-Fi and a tunnel are up.
-        // Disconnected saved WLAN profiles and virtual switches are not links.
+        // An associated WLAN is intentional even if Ethernet or a VPN owns the route.
         void Consider(ConnectionProfile p){
-            if(p.IsWlanConnectionProfile){
-                if(wifi==null && p.GetNetworkConnectivityLevel()!=NetworkConnectivityLevel.None)wifi=p;
-            }else if(Wired(p.NetworkAdapter)){
+            try{
                 var level=p.GetNetworkConnectivityLevel();
-                if(level==NetworkConnectivityLevel.InternetAccess ||
-                   (level!=NetworkConnectivityLevel.None && ethernet==null))ethernet=p;
-            }
+                if(level==NetworkConnectivityLevel.None)return;
+                if(p.IsWlanConnectionProfile){
+                    if(wifi==null||level==NetworkConnectivityLevel.InternetAccess)wifi=p;
+                }else if(Wired(p.NetworkAdapter)&&(ethernet==null||level==NetworkConnectivityLevel.InternetAccess))ethernet=p;
+            }catch{ /* An adapter can disappear during enumeration. */ }
         }
         if(primary!=null)Consider(primary);
-        if(ethernet?.GetNetworkConnectivityLevel()!=NetworkConnectivityLevel.InternetAccess){
-            foreach(var p in NetworkInformation.GetConnectionProfiles()){
-                Consider(p);
-                if(ethernet?.GetNetworkConnectivityLevel()==NetworkConnectivityLevel.InternetAccess)break;
-            }
-        }
-        var current=ethernet??wifi??primary;
+        foreach(var p in NetworkInformation.GetConnectionProfiles())Consider(p);
+        var current=wifi??ethernet??primary;
         var access=current?.GetNetworkConnectivityLevel()??NetworkConnectivityLevel.None;
         if(access==NetworkConnectivityLevel.None)return new(Globe,"未连接网络");
         var suffix=access==NetworkConnectivityLevel.InternetAccess?"":" · 连接受限";
-        if(ethernet!=null)return new(Ethernet,"有线网络"+suffix);
+        if(wifi==null&&ethernet!=null)return new(Ethernet,"有线网络"+suffix);
         if(wifi==null)return new(Globe,"网络"+suffix);
-        var bars=wifi.GetSignalBars();
+        byte? bars=null;
+        try{bars=wifi.GetSignalBars();}catch{}
         string icon=bars switch { <=1=>"\uE872",2=>"\uE873",3=>"\uE874",_=>"\uE701" };
         return new(icon,"无线网络"+(bars.HasValue?" · 信号 "+bars+"/5":"")+suffix);
     }

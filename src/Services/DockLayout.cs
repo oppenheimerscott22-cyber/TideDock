@@ -60,6 +60,7 @@ internal static class DockLayout
         s=s[(s.LastIndexOf('\\')+1)..].ToLowerInvariant();
         if(s.EndsWith(".exe"))s=s[..^4];
         if(s.Contains("openai.codex") || s is "codex" or "chatgpt")return "codex";
+        if(s.Contains("workbuddyai")||s.Contains("workbuddy ai")||s.Contains("workbuddy 国际"))return "workbuddyai";
         if(s.Contains("workbuddy"))return "workbuddy";
         if(s.Contains("antigravity"))return "antigravity";
         if(s is "claude" or "claudecode" or "claude code" || s.Contains("anthropic.claude"))return "claude";

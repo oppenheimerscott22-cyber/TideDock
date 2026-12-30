@@ -30,6 +30,12 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
                     if(local!=null && enabled && ticket==epoch)Receive(null,message);
                 });
             },agents,welcome,linked);
+            // Only the embedded WPF host receives these callbacks. Never send
+            // notice content, file names or handles to the legacy stdio channel.
+            if(type.GetMethod("ConnectNotices") is {} bind && Notices!=null && OpenNotices!=null){
+                var attach=bind.CreateDelegate<Func<Action<(long Id,string App,string Title,string Body,string Clock,bool Unread,bool Important,bool Masked)[]>,Action,Func<string,bool>,Action<long,string>>>();
+                NoticeAction=attach(Notices,OpenNotices,App.ActivateNoticeSource);
+            }
             App.Log("island embedded");
         }catch{context.Resolving-=Resolve;throw;}
     }
@@ -37,7 +43,14 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
     int failures;
     long started;
     public bool Ready {get;private set;}
+    public Action<(long Id,string App,string Title,string Body,string Clock,bool Unread,bool Important,bool Masked)[]>? Notices {get;set;}
+    public Action? OpenNotices {get;set;}
+    public Action<long,string>? NoticeAction {get;private set;}
+    public Action? ManagePhone {get;set;}
     public Action? OpenUpdates {get;set;}
+    public Action? OpenAccounts {get;set;}
+    public Action? AccountsChanged {get;set;}
+    public string PlanStates {get;private set;}="";
     internal Action<Native.FileKind>? DragHint {get;set;}
     internal string ShelfState {get;private set;}="off";
     string toastState="";
@@ -125,7 +138,17 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
            uint.TryParse(message.AsSpan(5),out var flagsMask) && flagsMask<=511){
             DragHint?.Invoke((Native.FileKind)flagsMask);return;
         }
+        if(message=="managePhone" && Ready){ManagePhone?.Invoke();return;}
         if(message=="openUpdates" && Ready){OpenUpdates?.Invoke();return;}
+        if(message=="openAccounts" && Ready){OpenAccounts?.Invoke();return;}
+        if(Ready && message.StartsWith("planStates:",StringComparison.Ordinal)){
+            var states=message["planStates:".Length..];
+            if(states.Length==5 && states.All(c=>c is >= '0' and <= '5') && PlanStates!=states){
+                PlanStates=states;
+                AccountsChanged?.Invoke();
+            }
+            return;
+        }
         if(message.StartsWith("record:",StringComparison.Ordinal) && Ready){
             string state=message[7..] is "rotating" or "broken"?message[7..]:"off";
             if(state!=RecordState){RecordState=state;changed();}
@@ -137,6 +160,7 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
                 "cloudmusic"=>"已替代网易云音乐桌面歌词","QQMusic"=>"已替代 QQ 音乐桌面歌词",
                 "native"=>"已替代播放器桌面歌词","lrc"=>"正在同步本地歌词",
                 "preview"=>"正在预览 · 拖动试试","paused"=>"已暂停","waiting"=>"等待播放器桌面歌词",
+                "held"=>"原歌词已接管，等待下一行",
                 "restored"=>"取词中断，已交还播放器","keep"=>"已保留播放器原歌词",
                 "clock"=>"等待播放器提供进度",_=>""
             };

@@ -40,12 +40,46 @@ $input1=FileData @('X:\图\海岸.png','X:\图\地形.PSD')
 $input2=FileData @('X:\图\海岸.png','Y:\文档\报告.docx')
 $drop=[Windows.DragDrop]::PreviewDropEvent
 $enter=[Windows.DragDrop]::PreviewDragEnterEvent
+$over=[Windows.DragDrop]::PreviewDragOverEvent
+$cue=$island.FindName('FileCue')
+$face=$island.FindName('TextRow')
+$label=$island.FindName('FileCueText')
+$ring=$island.FindName('FileCueRing')
+function Cue([string]$expected){
+    $visual=$island.Content
+    $visual.Measure([Windows.Size]::new($island.Width,44))
+    $visual.Arrange([Windows.Rect]::new(0,0,$island.Width,44))
+    $visual.UpdateLayout()
+    if(!$expected){
+        Check ($face.Visibility -eq 'Visible' -and $cue.Visibility -eq 'Collapsed') 'clock not restored'
+        return
+    }
+    Check ($face.Visibility -eq 'Hidden' -and $cue.Visibility -eq 'Visible' -and !$cue.IsHitTestVisible) 'cue should replace, never cover or intercept'
+    Check ($label.Text -eq $expected -and $label.ActualWidth -gt 20 -and $label.ActualHeight -ge 12) "bad cue $expected"
+    Check ([Math]::Abs($cue.Width-(Field $island _mainDraw)) -lt 1) 'cue outside main lobe'
+}
 Check ($card.AllowDrop -and $island.FindName('AgentRail').AllowDrop) 'missing drop target'
 Check ((Drag $card $enter ([Windows.DataObject]::new('UnicodeText','test',$false))) -eq 'None') 'text'
 Check ((Drag $card $enter $input1 Move) -eq 'None') 'must not move'
+Cue ''
+$hint=$island.GetType().GetNestedType('FileHint',$stat)
+$null=Invoke-Row $island ShowFileCue @([Enum]::Parse($hint,'Invite'))
+Cue '拖到这里暂存文件'
+$idleRim=$ring.Opacity
+Preview $island.Content 'relay-invite'
+Check ((Drag $card $enter $input1) -eq 'Copy') 'landing before cancel'
+Cue '松开即可暂存'
+Check ($ring.Opacity -gt $idleRim) 'valid drop should brighten'
+$null=Invoke-Row $island EndLanding @($true)
+Cue ''
+Check (!$staged.Count -and (Field $island '_count') -eq 0) 'cancel left a ghost lobe'
 Check ((Drag $card $enter $input1) -eq 'Copy') 'landing'
+foreach($n in 1..25){Check ((Drag $card $over $input1) -eq 'Copy') 'unstable drag-over'}
+Cue '松开即可暂存'
 Check ((Field $island '_landing') -and (Field $island '_count') -eq 1 -and !$staged.Count) 'landing should not collect'
 Check ((Drag $card $drop $input1) -eq 'Copy') 'first batch'
+Cue ''
+'PASS main capsule: invite, highlight, leave, re-enter, repeated Over, drop, clock restored'
 Check ((Drag $card $drop $input2) -eq 'Copy') 'second batch'
 Check ($staged.Count -eq 3 -and $staged[2].StartsWith('Y:')) 'ordered dedup'
 $large=FileData (1..64|%{"X:\$_.psd"})
@@ -116,6 +150,12 @@ try{
         }
         Preview $island.Content "relay-capsules-$tone"
         Preview $drawer.Content "relay-drawer-$tone"
+        Check ((Drag $card $enter $input1) -eq 'Copy') 'staged files must accept another drop'
+        Cue '松开即可暂存'
+        Check ($label.Foreground.Color -eq $clock.Foreground.Color -and $ring.BorderBrush.Color -eq $clock.Foreground.Color) "cue ink $tone"
+        Preview $island.Content "relay-main-drop-$tone"
+        $null=Invoke-Row $island EndLanding @($true)
+        Cue ''
     }
     $scroll=$drawer.FindName('Layout').Children[2]
     try{
@@ -129,6 +169,29 @@ try{
         Check ($drawer.FindName('GlassClip').Rect.Size -eq $glass.RenderSize) 'clip after resize'
         $null=Invoke-Row $island UpdateInkFromBackground @(0x111111)
         Check ($drawer.Resources['InkText'].Color -eq $clock.Foreground.Color) 'active scroll polarity'
+        # Exercise the post-OLE path without changing the mouse, clipboard or the real desktop.
+        $island.GetType().GetField('_drawer',$ins).SetValue($island,$drawer)
+        $row=$list.Children[1]
+        $scroll.ScrollToVerticalOffset(240);$drawer.Content.UpdateLayout()
+        $offset=$scroll.VerticalOffset
+        $watch=[Diagnostics.Stopwatch]::StartNew()
+        try{
+            foreach($n in 1..100){
+                foreach($key in '_sending','_fromShelf'){$island.GetType().GetField($key,$ins).SetValue($island,$true)}
+                Check ((Drag $card $enter $input1) -eq 'None' -and (Drag $card $drop $input1) -eq 'None') 'own outgoing drag re-entered shelf'
+                $null=Invoke-Row $island FinishFileDrag @()
+                Check (!(Field $island _sending) -and !(Field $island _landing) -and $list.Children[1] -eq $row) 'unnecessary outgoing drawer rebuild'
+            }
+            $watch.Stop()
+            Check ($list.Children.Count -eq 67 -and $scroll.VerticalOffset -eq $offset -and $staged.Count -eq 64) 'post-OLE shelf or scroll changed'
+            "PASS 100 drag returns, 64 items, no row rebuild or re-entry, unchanged scroll; synthetic loop $($watch.ElapsedMilliseconds) ms"
+            $island.GetType().GetField('_sending',$ins).SetValue($island,$true)
+            $null=Invoke-Row $island RefreshFlow @()
+            $null=Invoke-Row $island ShelfChanged @()
+            Check ((Field $island _pendingFlow) -and (Field $island _pendingShelf) -and $list.Children[1] -eq $row) 'refresh inside OLE'
+            $null=Invoke-Row $island FinishFileDrag @()
+            Check (!(Field $island _pendingShelf) -and !(Field $island _pendingFlow)) 'stale queued work'
+        }finally{$island.GetType().GetField('_drawer',$ins).SetValue($island,$null)}
     }finally{while($staged.Count -gt 3){$staged.RemoveAt($staged.Count-1)}}
     'PASS attached relay: live glass, adaptive ink, type, path, controls, scroll, no extra capture'
 }finally{$drawer.Close()}
@@ -138,6 +201,20 @@ $arg=[object[]]::new(1);$arg[0]=$large.GetData('FileDrop',$false)
 Check (!(Invoke-Row $shelf Add $arg) -and $staged.Count -eq 3) 'partial overflow'
 'PASS WPF drop, split, copy-only, Unicode batches, deduplication, drawer layout, separate downloads, expiry, overflow'
 
+$one=[string]$staged[0]
+$batch=@([string[]]$staged.ToArray(),$false,$true)
+Check (Invoke-Row $shelf TogglePin @($one)) 'pin'
+Check (!(Invoke-Row $shelf CompleteDrag $batch) -and $staged.Count -eq 3) 'cancel drag'
+$batch[1]=$true
+Check ((Invoke-Row $shelf CompleteDrag $batch) -and $staged.Count -eq 1 -and $staged[0] -eq $one) 'keep pinned'
+$null=Invoke-Row $shelf TogglePin @($one)
+Check ((Invoke-Row $shelf CompleteDrag $batch) -and !$staged.Count) 'unpin and consume'
+$null=Invoke-Row $shelf Download @($one,[long]100)
+$arg[0]=[string[]]@($one)
+$null=Invoke-Row $shelf Add $arg
+$batch[2]=$false
+Check (!(Invoke-Row $shelf CompleteDrag $batch) -and $staged.Count -eq 1) 'recent to staged'
+'PASS pin, cancellation, successful copy, recent to staged'
 $affinity=$bottom.GetType('TideDock.Native.FileAffinity',$true)
 $read=$affinity.GetMethod('Read',$stat)
 $fits=$affinity.GetMethod('Fits',$stat)
@@ -169,6 +246,10 @@ try{
     $watch=$relay.GetConstructors($ins)[0].Invoke(@($tmp.FullName,$action))
     [IO.File]::AppendAllText($old,'changed')
     [IO.File]::WriteAllText($partial,'part')
+    $open=$drawerType.GetMethod('OpenRequest',$stat)
+    $blocked=$false
+    try{$null=$open.Invoke($null,@([string]$partial))}catch{$blocked=$_.Exception.GetBaseException() -is [IO.IOException];if(!$blocked){throw}}
+    Check $blocked 'partial file opened'
     $stream=[IO.File]::Open($busy,'CreateNew','Write','Read')
     $stream.WriteByte(42);$stream.Flush()
     Start-Sleep -Milliseconds 2600
@@ -177,6 +258,20 @@ try{
     $stream.Dispose()
     for($n=0;$n -lt 55 -and $seen.Count -lt 2;$n++){Start-Sleep -Milliseconds 100}
     Check ($seen.Count -eq 2 -and $busy -in $seen.ToArray() -and $finished -in $seen.ToArray()) 'ready notifications'
+    foreach($path in $finished,$busy,$old){
+        $request=$open.Invoke($null,@([string]$path))
+        Check ($request.UseShellExecute -and $request.Verb -eq 'open' -and $request.FileName -eq $path) 'wrong default open request'
+    }
+    $scriptPath=Join-Path $tmp.FullName 'test item.cmd'
+    try{
+        [IO.File]::WriteAllText($scriptPath,'')
+        $select=$open.Invoke($null,@([string]$scriptPath))
+        Check (!$select.UseShellExecute -and $select.FileName.EndsWith('explorer.exe') -and $select.ArgumentList[1] -eq $scriptPath) 'direct script launch'
+    }finally{[IO.File]::Delete($scriptPath)}
+    $missing=$false
+    try{$null=$open.Invoke($null,@([string]$scriptPath))}catch{$missing=$_.Exception.GetBaseException() -is [IO.FileNotFoundException]}
+    Check $missing 'removed file should not launch'
+    'PASS completed image, PDF and text shell requests, partial and deleted files, scripts select only'
     'PASS real filesystem: new files only, ignored temp and partial writes, rename promotion, unlock, no duplicate'
 }finally{
     if($watch){$watch.Dispose()}

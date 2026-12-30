@@ -71,7 +71,7 @@ internal sealed class TideDesktop:IDisposable {
         DockSystemZone.StartMenu();
     }
     bool drawing,scanning,ready,disposed,failed,connected;
-    long nextScan,nextLease,nextHealth,nextStatus,peekUntil,lastScan;
+    long nextScan,nextLease,nextHealth,nextStatus,peekUntil,scanStarted;
     TimeSpan lastPresented=TimeSpan.MinValue;
     nint foreground;
     public int Groups=>bars.Sum(x=>x.Groups);
@@ -110,6 +110,10 @@ internal sealed class TideDesktop:IDisposable {
             WindowStyle=unchecked((int)0x80000000),ExtendedWindowStyle=0x08000080});
         keyWindow.AddHook(Key);
         if(!RegisterHotKey(keyWindow.Handle,1806,0x4003,0x79))App.Log("Ctrl+Alt+F10 unavailable");
+        if(!RegisterHotKey(keyWindow.Handle,1807,0x4001,0x20)){
+            if(RegisterHotKey(keyWindow.Handle,1807,0x4003,0x20))App.Log("Search shortcut: Ctrl+Alt+Space");
+            else App.Log("Search shortcut: file panel Ctrl+P");
+        }else App.Log("Search shortcut: Alt+Space");
         pulse.Tick+=Tick;pulse.Start();
         _=Connect();
     }
@@ -117,13 +121,32 @@ internal sealed class TideDesktop:IDisposable {
         if(msg==0x7e && !disposed){Layouts.DisplayChanging();nextScan=0;}
         if(msg==0xff && !disposed && ready && peekUntil==0)gesture.Input(l);
         if(msg==0x312 && w==1806){handled=true;keyWindow.Dispatcher.BeginInvoke(stop);}
+        if(msg==0x312 && w==1807&&!disposed){handled=true;keyWindow.Dispatcher.BeginInvoke(new Action(App.SuperSearch));}
         return 0;
+    }
+    long previousRecovery;
+    void SendGuard(char code){
+        if(!connected||disposed||failed)return;
+        try{lease.Send(code);}
+        catch(IOException)when(lease.Exited){
+            // A stopped heartbeat hands the native taskbar back to Explorer.
+            // Only re-acquire after READY. Never undo a manual pause or loop on crashes.
+            long now=AwakeMs();
+            if(previousRecovery!=0 && now-previousRecovery<60000)throw;
+            previousRecovery=now;
+            connected=false;
+            App.Log("desktop guard ended; reconnecting");
+            lease.Dispose();
+            nextLease=nextHealth=nextScan=0;
+            _=Connect();
+        }
     }
     async Task Connect(){
         try{
             await lease.Connect();
-            if(disposed)return;
-            connected=true;lastScan=AwakeMs();
+            if(disposed||failed)return;
+            connected=true;
+            if(previousRecovery!=0)App.Log("desktop guard connected");
             Tick(null,EventArgs.Empty);
         }catch(Exception e){Fail(e);}
     }
@@ -160,13 +183,17 @@ internal sealed class TideDesktop:IDisposable {
         foreach(var b in bars)b.Finish(done?WindowCue.Now:0);
         Animate();
     }
+    internal void NoticesChanged(){
+        foreach(var b in bars)b.Finish(0);
+    }
+    internal bool GoToApp(string key)=>bars.Any(b=>b.GoToApp(key));
     public void ShowStrip(){
         if(!ready||disposed)return;
         try{
             peekUntil=Environment.TickCount64+8000;
             if(startTap!=null)startTap.Enabled=false;
             foreach(var b in bars)b.Visible(false);
-            lease.Send('S');nextLease=nextHealth=0;
+            SendGuard('S');nextLease=nextHealth=0;
         }catch(Exception e){Fail(e);}
     }
     void Animate(){
@@ -190,7 +217,7 @@ internal sealed class TideDesktop:IDisposable {
         if(!ready || disposed || failed || peekUntil!=0 || !CanArrive || arrivalStart!=0 || PreviewOpen)return;
         int screens=0;
         foreach(var bar in bars){
-            if(!bar.OnScreen || bar.Display.Covered(GetForegroundWindow()))continue;
+            if(!bar.OnScreen || bar.Display.HideForPlayback(GetForegroundWindow()))continue;
             bar.BeginArrival();screens++;
         }
         ArmArrival(screens);
@@ -313,7 +340,8 @@ internal sealed class TideDesktop:IDisposable {
             if(foreground!=fg){
                 foreground=fg;nextHealth=0;nextScan=Math.Min(nextScan,now+115);Animate();
             }
-            if(AwakeMs()-lastScan>14000)throw new IOException("no catalog refresh");
+            // A delayed timer tick (e.g. a busy login) isn't a hung scan.
+            if(scanning && AwakeMs()-scanStarted>14000)throw new IOException("no catalog refresh");
             if(!scanning && now>=nextScan){nextScan=now+1170;_=Scan();}
             if(peekUntil>0 && now>=peekUntil){
                 peekUntil=0;nextHealth=nextLease=0;
@@ -321,11 +349,12 @@ internal sealed class TideDesktop:IDisposable {
             }
             if(now>=nextHealth){
                 nextHealth=now+440;
-                foreach(var b in bars)b.Visible(ready && peekUntil==0 && !b.Display.Covered(fg));
+                ModalRecovery.Observe(fg);
+                foreach(var b in bars)b.Visible(ready && peekUntil==0 && !b.Display.HideForPlayback(fg));
             }
             if(now>=nextLease){
                 nextLease=now+700;
-                lease.Send(ready && peekUntil==0?'H':'S');
+                SendGuard(ready && peekUntil==0?'H':'S');
             }
             if(now>=nextStatus){
                 nextStatus=now+1000;
@@ -336,6 +365,7 @@ internal sealed class TideDesktop:IDisposable {
         }catch(Exception e){Fail(e);}
     }
     async Task Scan(){
+        scanStarted=AwakeMs();
         scanning=true;
         try{
             var displays=Desk.List();
@@ -343,22 +373,22 @@ internal sealed class TideDesktop:IDisposable {
                 Layouts.Observe(displays);
                 // Windows briefly reports no active outputs during mode switches.
                 // Return the desktop to Explorer, then reacquire on the next good frame.
-                if(ready){lease.Send('S');ready=false;}
+                if(ready){ready=false;SendGuard('S');}
                 if(startTap!=null)startTap.Enabled=false;
                 foreach(var b in bars)b.Dispose();
                 bars.Clear();arrivalStart=0;peekUntil=0;Frost.Dispose();adapter.Dispose();settingsMaterial.Dispose();explorerMaterial.Dispose();
-                lastScan=AwakeMs();nextScan=Environment.TickCount64+450;
+                nextScan=Environment.TickCount64+450;
                 return;
             }
             var monitors=displays.Select(d=>d.Monitor).ToArray();
             bool separate=Adaptive;
             var rows=await Task.Run(()=>catalog.Scan(separate?monitors:[monitors[0]]));
             if(disposed||failed)return;
-            if(!displays.SequenceEqual(Desk.List())){lastScan=AwakeMs();nextScan=Environment.TickCount64+270;return;}
+            if(!displays.SequenceEqual(Desk.List())){nextScan=Environment.TickCount64+270;return;}
             PublishProgress(rows);
             Layouts.Observe(displays);
             if(!bars.Select(b=>b.Display).SequenceEqual(displays)){
-                if(ready){lease.Send('S');ready=false;}
+                if(ready){ready=false;SendGuard('S');}
                 foreach(var b in bars)b.Dispose();
                 bars.Clear();arrivalStart=0;
                 foreach(var d in displays){
@@ -366,8 +396,11 @@ internal sealed class TideDesktop:IDisposable {
                     bars.Add(bar);Configure(bar);
                 }
             }
-            if(peekUntil==0 && Frost.Active)
-                Frost.Reconcile(rows.Values.SelectMany(list=>list).SelectMany(item=>item.Windows));
+            if(peekUntil==0){
+                var handles=rows[monitors[0]].SelectMany(item=>item.Windows).Distinct().ToArray();
+                foreach(var h in handles)ModalRecovery.CheckOwner(h);
+                if(Frost.Active)Frost.Reconcile(handles);
+            }
             foreach(var b in bars){
                 b.Update(Layouts.Arrange(b.Display,rows[separate?b.Display.Monitor:monitors[0]]));
             }
@@ -379,17 +412,16 @@ internal sealed class TideDesktop:IDisposable {
                 startupPending=false;
                 int count=0;
                 foreach(var b in bars){
-                    bool visible=peekUntil==0 && !b.Display.Covered(foreground);
+                    bool visible=peekUntil==0 && !b.Display.HideForPlayback(foreground);
                     if(visible && play){b.BeginArrival();count++;}
                     b.Visible(visible);
                 }
                 // Once the replacement windows exist, don't wait for the next
                 // housekeeping tick to dismiss the old Explorer strip behind them.
-                if(peekUntil==0){lease.Send('H');nextLease=Environment.TickCount64+700;}
+                if(peekUntil==0){nextLease=Environment.TickCount64+700;SendGuard('H');}
                 ArmArrival(count,play);
                 Animate();
             }
-            lastScan=AwakeMs();
         }catch(Exception e){Fail(e);}
         finally{scanning=false;}
     }
@@ -401,6 +433,7 @@ internal sealed class TideDesktop:IDisposable {
         TrayGlass.Close();
         WatchForeground(false);WatchMotion(false);Frost.Dispose();gesture.Dispose();adapter.Dispose();settingsMaterial.Dispose();explorerMaterial.Dispose();fileSurface.Dispose();
         lease.Dispose();
+        UnregisterHotKey(keyWindow.Handle,1807);
         UnregisterHotKey(keyWindow.Handle,1806);keyWindow.RemoveHook(Key);keyWindow.Dispose();
         foreach(var b in bars)try{b.Dispose();}catch(Exception e){App.Log("release "+e.Message);}
         bars.Clear();signals.Dispose();catalog.Dispose();

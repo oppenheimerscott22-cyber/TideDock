@@ -42,6 +42,10 @@ public partial class App : Application
 
 	protected override void OnStartup(StartupEventArgs e)
 	{
+        if(e.Args.Length==1 && e.Args[0] is "--buddy-plan-cn" or "--buddy-plan-global"){
+            Environment.Exit(BuddySettings.RunReader(e.Args[0]=="--buddy-plan-global"));
+            return;
+        }
 
 
 
@@ -106,6 +110,9 @@ public partial class App : Application
     }
 
     static Mutex? embeddedMutex;
+    public static Action<long,string> ConnectNotices(Action<(long Id,string App,string Title,string Body,string Clock,bool Unread,bool Important,bool Masked)[]> publish,Action open,Func<string,bool> activate)=>
+        Views.MsgPopupWindow.ConnectNotices(publish,open,activate);
+
     public static Action<string> Connect(Action<string> emit,bool agents,bool welcome,bool linked){
         var app=Application.Current;
         app.Dispatcher.VerifyAccess();
@@ -148,6 +155,16 @@ public partial class App : Application
 		ScheduleService.All();
 		SuiteLink.Attach(island);
 		SystemUiTracker.Start();
+        // Keep public notices and previously tracked accounts current without
+        // requiring a calendar click after each restart.
+        island.Dispatcher.InvokeAsync(() => {
+            if (ShuttingDown || !island.IsLoaded) return;
+            ResetCalendarService.Start();
+            AntigravityResetService.Start();
+            AccountResetService.StartKnownAccounts();
+            ResetWake.Start();
+            ResetAlerts.Start();
+        }, DispatcherPriority.ApplicationIdle);
 		SystemUiTracker.FullscreenChanged += delegate(bool fs)
 		{
 			((DispatcherObject)island).Dispatcher.BeginInvoke((Delegate)(Action)delegate
@@ -262,6 +279,8 @@ public partial class App : Application
 		TideLyrics.LyricLease.Release();
 		IslandMedia.Configure(false);
 		WeatherService.Stop();
+        ResetAlerts.Stop();
+        ResetWake.Stop();
 		ResetCalendarService.Stop();
 		AntigravityResetService.Stop();
 		AccountResetService.Stop();

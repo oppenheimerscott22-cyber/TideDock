@@ -28,8 +28,9 @@ function Sharp($node,$id){
 function Signal($kind,$text,[double]$progress=-1){
     $song=$null
     if($kind -eq 'media'){$song=$media.Invoke(@('播放器','曲目','艺人',$true,$true,$true,$true,$null))}
-    $glyph=if($kind -eq 'balance'){[char]0xE7BA}else{[char]0xE715}
-    $bubble.Invoke(@($kind,"提醒 · $kind",$text,[string]$glyph,$null,$kind,5000,$progress,$song,($kind -eq 'balance')))
+    $alert=$kind -in 'balance','reset'
+    $glyph=if($alert){[char]0xE7BA}else{[char]0xE715}
+    $bubble.Invoke(@($kind,"提醒 · $kind",$text,[string]$glyph,$null,$kind,5000,$progress,$song,$alert))
 }
 function Arrange([int]$width){
     $win.Content.Measure([Windows.Size]::new($width,124))
@@ -54,7 +55,7 @@ function Pixel($visual,$x,$y,$label){
 $owner.SetValue($null,$isle)
 try{
     $baseline=@{}
-    $kinds='im','toast','flash','progress','agent','balance','update','preview','media'
+    $kinds='im','toast','flash','progress','agent','balance','update','preview','media','reset'
     foreach($kind in $kinds){
         $win=$popup.GetConstructors($inst)[0].Invoke(@((Signal $kind $long)))
         try{
@@ -84,16 +85,17 @@ try{
                 Same $win.Foreground (HostView TxtTime).Foreground 'window ink'
                 Assert ((View Backdrop).Opacity -eq (HostView BlurImage).Opacity -and (View Sheen).Opacity -eq (HostView GlassSheen).Opacity) 'layer opacity'
                 Assert ((View Card).Background.Color.A -eq 0 -and (View GlassClip).Rect.Width -eq 372) 'unexpected solid background or wrong clip'
-                foreach($id in 'TxtTitle','TxtBody','TxtTime','Track','Artist','Play','Dismiss'){
+                Assert ($null -eq (View Dismiss)) 'obsolete close button'
+                foreach($id in 'TxtTitle','TxtBody','TxtTime','Track','Artist','Play'){
                     Same (View $id).Foreground $win.Foreground "ink $id"
                     Sharp (View $id) $id
                 }
-                if($kind -eq 'balance'){
+                if($kind -in 'balance','reset'){
                     $expected=if($tone){'#FF9F3300'}else{'#FFFFA486'}
                     Assert ((View Symbol).Foreground.Color.ToString() -eq $expected) 'warning lost'
                 }
                 Same $sampleBrush.Visual (View Glass) 'tip uses text or a different material'
-                foreach($id in 'TxtBody','Dismiss','Prev','Play','Next'){
+                foreach($id in 'TxtBody','Prev','Play','Next'){
                     $t=(View $id).ToolTip
                     Same $t.Background $sampleBrush "tooltip material $id"
                     Same $t.Foreground $win.Foreground "tooltip ink $id"
@@ -109,10 +111,16 @@ try{
                 if(!$baseline.ContainsKey($tone)){$baseline[$tone]=$sample}
                 Assert ($sample -eq $baseline[$tone] -and ($sample -shr 24) -gt 150) 'rendered materials differ or are missing'
             }
+            $multi="第一行`n第二行`n这里也要看得到"
+            $rebind=Signal 'toast' $multi
+            $rebind.Title='这是一个很长很长的消息来源或者群聊名称，缩窄后仍能看完整'
+            $popup.GetMethod('Bind',$inst).Invoke($win,@($rebind))
+            Arrange 330
+            Assert ((View TxtBody).ToolTip.Content -ceq $multi -and (View TxtTitle).ToolTip.Content -ceq $rebind.Title) 'short multiline or truncated sender has no detail'
             $popup.GetMethod('Bind',$inst).Invoke($win,@((Signal 'progress' '完成进度' .68)))
             Arrange 330
             Assert ((View ProgressScale).ScaleX -eq .68 -and (View Rail).Visibility -eq 'Visible' -and
-                $null -eq (View TxtBody).ToolTip -and (View GlassClip).Rect.Width -eq 306) 'stale tooltip or broken progress/resize'
+                $null -eq (View TxtBody).ToolTip -and $null -eq (View TxtTitle).ToolTip -and (View GlassClip).Rect.Width -eq 306) 'stale tooltip or broken progress/resize'
             Same (View Symbol).Foreground $win.Foreground 'stale alert glyph color'
         }finally{$win.Close()}
     }

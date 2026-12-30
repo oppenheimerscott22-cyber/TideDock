@@ -44,23 +44,35 @@ internal readonly record struct Desk(nint Monitor,int X,int Top,int Right,int Bo
         long style=GetWindowLongPtrW(hwnd,-16);
         return (style&maximize)!=0 && ((style&caption)==caption || (style&thickFrame)!=0);
     }
+    [DllImport("user32.dll")] static extern nint WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint hwnd,uint flags);
+    internal bool HideForPlayback(nint foreground){
+        if(foreground!=0 && MonitorFromWindow(foreground,0)==Monitor)
+            return IsWindowVisible(foreground)&&Covered(foreground);
+        // Focus may be on another display while a borderless player keeps running.
+        // Only test the exposed window, never enumerate background processes.
+        var center=WindowFromPoint(new POINT{X=X+Width/2,Y=Top+(Bottom-Top)/2});
+        var other=center==0?0:GetAncestor(center,2);
+        return other!=0&&IsWindowVisible(other)&&Covered(other);
+    }
     public bool Covered(nint foreground){
         if(foreground==0 || IsIconic(foreground) || MonitorFromWindow(foreground,0)!=Monitor ||
-           !GetWindowRect(foreground,out var r) || r.Left>X || r.Right<Right || r.Top>Top || r.Bottom<Bottom)return false;
+           !GetWindowRect(foreground,out var r) || r.Left>X+2 || r.Right<Right-2 || r.Top>Top+2 || r.Bottom<Bottom-2)return false;
         if(MaximizedDesktop(foreground))return false;
         if(Services.DockLayout.Class(foreground) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or
-            "Windows.UI.Core.CoreWindow" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow" or
+            "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow" or
             "ControlCenterWindow" or "Windows.UI.Composition.DesktopWindowContentBridge")return false;
         GetWindowThreadProcessId(foreground,out uint pid);
         try{
             using var p=Process.GetProcessById((int)pid);
-            return p.ProcessName is not ("ShellExperienceHost" or "ShellHost" or "StartMenuExperienceHost" or "SearchHost" or "TextInputHost");
+            return p.ProcessName is not ("ShellExperienceHost" or "ShellHost" or "StartMenuExperienceHost" or "SearchHost" or "TextInputHost" or "LockApp" or "TideDock" or "AI-Island" or "wallpaper32" or "wallpaper64" or "DeskBox");
         }catch{return false;}
     }
 }
 
 internal sealed class DesktopLease:IDisposable {
     Process? guard;
+    internal bool Exited=>guard is {HasExited:true};
     [DllImport("user32.dll")]static extern bool ShowWindowAsync(nint hwnd,uint command);
     public async Task Connect(){
         var child=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"TideGuard.exe"),Environment.ProcessId.ToString()){

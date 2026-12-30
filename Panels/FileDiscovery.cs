@@ -4,7 +4,9 @@ namespace TideDock.Panels;
 
 public sealed partial class DesktopPanel {
     const string Inbox="智能收件箱",InboxRoots="收件来源",Global="全局搜索";
-    public string[] InboxSources {get;set;}=[];
+    Action? updateChannels;
+    string[] inboxEntries=[];
+    public string[] InboxSources {get=>inboxEntries;set{inboxEntries=value;updateChannels?.Invoke();}}
     public Action<string[]>? InboxChanged {get;set;}
     static readonly string[] InFlight=[".crdownload",".partial",".part",".tmp",".download",".opdownload",
         ".aria2",".td",".td.cfg",".bc!",".!ut",".xltd",".downloading",".temp"];
@@ -26,21 +28,30 @@ public sealed partial class DesktopPanel {
         }catch(Exception ex) when(ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException){}
         return null;
     }
-    static Dictionary<string,string> ReceiveFolders(string[] manual){
-        var dirs=new Dictionary<string,string>(PathOrder);
+    static Dictionary<string,string> ReceiveFolders(string[] manual)=>ResolveInbox(manual,[]);
+    static Dictionary<string,string> ResolveInbox(string[] manual,string[] indexed){
+        var dirs=new InboxMap();
         void Add(string? raw,string tag,bool browser=false){
             if(string.IsNullOrWhiteSpace(raw)||!Path.IsPathFullyQualified(raw)||raw.StartsWith(@"\\")||raw.Length>1024)return;
             try{
                 var path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(raw));
                 if((ValidSource(path)||browser && new DriveInfo(path).DriveType==DriveType.Fixed) &&
-                    (tag=="手动添加"||Directory.Exists(path)))dirs.TryAdd(path,tag);
+                    Directory.Exists(path)){
+                    if(dirs.TryAdd(path,tag)){
+                        if(!browser&&tag!="下载")dirs.Deep.Add(path);
+                    }else if(browser&&dirs[path]!=tag&&!dirs.Deep.Contains(path))dirs[path]="下载";
+                }
             }catch(Exception e) when(e is IOException or ArgumentException or NotSupportedException){}
         }
         var home=Folder(Environment.SpecialFolder.UserProfile);
         var docs=Folder(Environment.SpecialFolder.MyDocuments);
         Add(DownloadsFolder(),"下载",true);
         Add(Path.Combine(home,"Downloads"),"下载");
-        foreach(var root in new[]{docs,Path.Combine(home,"Documents")}.Where(ValidSource).Distinct(PathOrder)){
+        var configured=ReceiveSettings(Folder(Environment.SpecialFolder.LocalApplicationData),Folder(Environment.SpecialFolder.ApplicationData),true);
+        foreach(var item in configured.Direct)Add(item.Key,item.Value);
+        foreach(var root in InboxBases(home,docs).Concat(indexed).Concat(configured.Bases).Distinct(PathOrder)){
+            foreach(var (folder,label) in KnownInboxFolders)Add(Path.Combine(root,folder),label);
+            foreach(var wx in Children(Path.Combine(root,"WXWork")))Add(Path.Combine(wx,"Cache","File"),"企业微信");
             foreach(var wx in Children(Path.Combine(root,"xwechat_files")))Add(Path.Combine(wx,"msg","file"),"微信");
             foreach(var wx in Children(Path.Combine(root,"WeChat Files")))Add(Path.Combine(wx,"FileStorage","File"),"微信");
             foreach(var qq in Children(Path.Combine(root,"Tencent Files"))){
@@ -51,12 +62,26 @@ public sealed partial class DesktopPanel {
         }
         var local=Folder(Environment.SpecialFolder.LocalApplicationData);
         foreach(var (app,tag) in new[]{(@"Google\Chrome","Chrome"),(@"Microsoft\Edge","Edge"),
-            ("Quark","夸克"),(@"BraveSoftware\Brave-Browser","Brave")}){
+            ("Quark","夸克"),(@"BraveSoftware\Brave-Browser","Brave"),("Vivaldi","Vivaldi"),
+            (@"Tencent\QQBrowser","QQ浏览器"),("Chromium","Chromium")}){
             var root=Path.Combine(local,app,"User Data");
             foreach(var profile in Children(root,"Profile *").Prepend(Path.Combine(root,"Default")))
                 Add(DownloadSetting(profile),tag,true);
         }
-        foreach(var extra in manual)Add(extra,"手动添加");
+        var roaming=Folder(Environment.SpecialFolder.ApplicationData);
+        Add(DownloadSetting(Path.Combine(roaming,@"Opera Software\Opera Stable")),"Opera",true);
+        foreach(var profile in Children(Path.Combine(roaming,@"Mozilla\Firefox\Profiles")))
+            Add(FirefoxInbox(profile),"Firefox",true);
+        foreach(var extra in manual){
+            var (name,path)=ReadInboxSource(extra);
+            if(!ValidSource(path))continue;
+            try{
+                path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                if(!ValidSource(path)||new DriveInfo(path).DriveType==DriveType.Network)continue;
+                dirs[path]=name;
+                dirs.Deep.Add(path);
+            }catch(Exception e) when(e is IOException or ArgumentException or NotSupportedException){}
+        }
         return dirs;
     }
     static readonly EnumerationOptions BrowseOptions=new(){IgnoreInaccessible=true,
@@ -74,6 +99,7 @@ public sealed partial class DesktopPanel {
             try{
                 foreach(var entry in new DirectoryInfo(path).EnumerateFileSystemInfos("*",BrowseOptions)){
                     stop.ThrowIfCancellationRequested();
+                    if(!OrdinaryName(entry.Name)||entry.FullName.Length<=path.Length)continue;
                     if(entry is DirectoryInfo && (entry.Attributes&FileAttributes.ReparsePoint)==0 &&
                        (full || entry.Name is not ("node_modules" or ".git" or ".venv")))pending.Enqueue(entry.FullName);
                     if(!visit(entry))return;
@@ -87,7 +113,10 @@ public sealed partial class DesktopPanel {
         return new(info.Name,info.FullName,size<0,label,date.ToString("yyyy/M/d  HH:mm"),
                    size<0?"":SizeText(size),date,size);
     }
-    static List<Item> Incoming(Dictionary<string,string> roots,bool folders,CancellationToken stop){
+    static List<Item> Incoming(Dictionary<string,string> roots,bool folders,CancellationToken stop)=>ReadChannel(roots,folders,stop,null);
+    static List<Item> ReadChannel(Dictionary<string,string> roots,bool folders,CancellationToken stop,string? channel){
+        bool Match(string name)=>channel==null||PathOrder.Equals(channel,name);
+        bool Deep(KeyValuePair<string,string> pair)=>roots is InboxMap map?map.Deep.Contains(pair.Key):RecursiveSource(pair.Value);
         var rows=new List<Item>();
         if(folders){
             foreach(var pair in roots)rows.Add(new(pair.Key,pair.Key,true,pair.Value,
@@ -100,21 +129,21 @@ public sealed partial class DesktopPanel {
             if(entry is not FileInfo f || Incomplete(f.Name)||!seen.Add(f.FullName))return true;
             try{
                 var src=ordered.First(pair=>f.FullName.StartsWith(pair.Key.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase));
-                if(File.Exists(f.FullName+".aria2"))return true;
+                if(!Match(src.Value)||File.Exists(f.FullName+".aria2"))return true;
                 rows.Add(Describe(f,src.Value));
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
             return true;
         }
         // Browser targets can even be D:\. Never import an entire volume or
         // recursively treat every dependency of an unpacked app as a download.
-        foreach(var pair in roots.Where(x=>!RecursiveSource(x.Value))){
+        foreach(var pair in roots.Where(x=>Match(x.Value)&&!Deep(x))){
             try{
                 foreach(var file in new DirectoryInfo(pair.Key).EnumerateFiles("*",BrowseOptions)){
                     stop.ThrowIfCancellationRequested();Include(file);
                 }
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
         }
-        Walk(roots.Where(x=>RecursiveSource(x.Value)&&ValidSource(x.Key)).Select(x=>x.Key),Include,stop);
+        Walk(roots.Where(x=>Match(x.Value)&&Deep(x)&&ValidSource(x.Key)).Select(x=>x.Key),Include,stop);
         return rows;
     }
     static bool RecursiveSource(string tag)=>tag is "手动添加" or "微信" or "QQ";
@@ -161,12 +190,9 @@ public sealed partial class DesktopPanel {
     }
 
     static List<Item> Discover(string text,bool full,string[] media,string[] inbox,
-                               CancellationToken stop,Action<List<Item>> publish){
+                               CancellationToken stop,Action<List<Item>> publish,string? home=null){
         var disks=DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed&&d.IsReady)
             .Select(d=>d.Name).ToHashSet(PathOrder);
-        var priority=media.Concat(ReceiveFolders(inbox).Keys).Concat(AutoFolders())
-            .Append(Folder(Environment.SpecialFolder.MyDocuments)).Where(ValidSource)
-            .Where(d=>disks.Contains(Path.GetPathRoot(d)??"")&&Directory.Exists(d)).Distinct(PathOrder).ToArray();
         var hits=new Dictionary<string,(Item row,int score)>(PathOrder);
         using var matcher=new NameMatch(text);
         var timer=Stopwatch.StartNew();
@@ -180,6 +206,13 @@ public sealed partial class DesktopPanel {
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
             return hits.Count<SearchLimit;
         }
+        if(!full&&home!=null&&File.Exists(IndexName(home))){
+            QueryNames(home,text,SearchLimit,stop,Read);
+            if(hits.Count>0)return Snapshot();
+        }
+        var priority=media.Concat(ReceiveFolders(inbox).Keys).Concat(AutoFolders())
+            .Append(Folder(Environment.SpecialFolder.MyDocuments)).Where(ValidSource)
+            .Where(d=>disks.Contains(Path.GetPathRoot(d)??"")&&Directory.Exists(d)).Distinct(PathOrder).ToArray();
         // The optional index may take seconds to wake. Let the primary walker
         // show results immediately; it alone owns the ICU matcher and ranking.
         var indexed=new System.Collections.Concurrent.ConcurrentQueue<FileSystemInfo>();
@@ -192,9 +225,18 @@ public sealed partial class DesktopPanel {
             if((++step&255)==0)Drain();
             return hits.Count<SearchLimit&&Read(entry);
         }
-        // A single breadth-first queue shares the visited set, including
-        // redirected folders encountered again on a different drive.
-        Walk(full?priority.Concat(disks):priority,Visit,stop,full);
+        if(full){
+            // Descend one branch at a time; don't retain every visited directory.
+            var stack=new Stack<string>(disks);
+            while(hits.Count<SearchLimit&&stack.TryPop(out var dir)){
+                stop.ThrowIfCancellationRequested();
+                foreach(var entry in SafeEntries(dir)){
+                    stop.ThrowIfCancellationRequested();
+                    if(!Visit(entry))break;
+                    if(entry is DirectoryInfo)stack.Push(entry.FullName);
+                }
+            }
+        }else Walk(priority,Visit,stop);
         if(hits.Count>0)publish(Snapshot());
         if(hits.Count<SearchLimit){
             index.WaitAsync(stop).GetAwaiter().GetResult();

@@ -274,6 +274,7 @@ public sealed partial class DesktopPanel:Window {
         if(dead||!IsVisible||WindowState!=WindowState.Normal||handle==0||
            !GetCursorPos(out var p)||!GetWindowRect(handle,out var r))return;
         bool inside=p.X>=r.L&&p.X<r.R&&p.Y>=r.T&&p.Y<r.B;
+        if(page==0&&filePreviewKey!=null&&IsActive){outsideSince=0;return;}
         if(startAnchor is {} button && OverStart(button,r.B,p.X,p.Y))inside=true;
         bool busy=Mouse.Captured!=null||Mouse.LeftButton==MouseButtonState.Pressed||
             Mouse.RightButton==MouseButtonState.Pressed||Mouse.MiddleButton==MouseButtonState.Pressed;
@@ -307,6 +308,7 @@ public sealed partial class DesktopPanel:Window {
         if((uint)index>=Titles.Length)throw new ArgumentOutOfRangeException(nameof(index));
         page=index;dark=SystemDark();this.openPanel=openPanel;UpdateInk();
         openNotifications=nativeNotifications;
+        Resources["InkText"]=CapsuleGlass.RailInk(Ink);
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/TideDock.Panels;component/Scroll.xaml",UriKind.Relative)});
         Background=Clear;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;
         ShowInTaskbar=false;
@@ -348,6 +350,7 @@ public sealed partial class DesktopPanel:Window {
             if(page==2&&WindowState!=WindowState.Minimized)RefreshMedia();
         };
         PreviewKeyDown+=(_,e)=>{
+            if(page==0 && e.Key==Key.P&&Keyboard.Modifiers==ModifierKeys.Control){if(!e.IsRepeat)OpenOmni();e.Handled=true;return;}
             if(page==0 && filePreviewKey?.Invoke(e)==true){e.Handled=true;return;}
             if(page==0 && e.Key==Key.F6){if(!e.IsRepeat)fileKey?.Invoke(Key.F6);e.Handled=true;return;}
             if(PowerOpen && PowerKey(e.Key,e.IsRepeat)){e.Handled=true;return;}

@@ -84,7 +84,7 @@ function Check-Glass($win,$name){
     }
     "$name : PASS shared rim, sheen, 16px blur, dark / light / dark and in-place ink"
 }
-foreach($name in 'PopupPageWindow','ScheduleWindow','CourseWindow','PerfPanelWindow','ResetCalendarWindow','TokenWindow'){
+foreach($name in 'PopupPageWindow','ScheduleWindow','CourseWindow','PerfPanelWindow','ResetCalendarWindow','TokenWindow','PlanWindow'){
     $type=$lib.GetType("AI_Island.Views.$name",$true)
     $win=$type.GetConstructors($instance)[0].Invoke(@())
     try{

@@ -40,6 +40,7 @@ internal sealed class IslandTaskFeed
         public DateTime SampleTime;
         public string Model = "";
         public long Output = -1;
+        public int Samples;
         public double Speed = -1;
     }
 
@@ -110,7 +111,7 @@ internal sealed class IslandTaskFeed
         speedChanged = false;
         var update = new IslandActivity(running, results.ToArray()) {
             Samples = files.Values.Where(c=>c.Turn!=null)
-                .DistinctBy(c=>c.Id).Select(c=>new AgentSample("Codex",c.Model,c.SampleTime,c.Speed)).ToArray()
+                .DistinctBy(c=>c.Id).Select(c=>new AgentSample("Codex",c.Model,c.SampleTime,c.Speed){Output=Math.Max(0,c.Output),Steps=c.Samples}).ToArray()
         };
         results.Clear();
         previous = running;
@@ -234,7 +235,7 @@ internal sealed class IslandTaskFeed
                 if(at<=c.SampleTime || at>DateTime.UtcNow.AddMinutes(1) || count<0 || count==c.Output) return;
                 double elapsed=(at-c.SampleTime).TotalSeconds;
                 c.Speed=c.Output>=0 && count>c.Output && elapsed>=0.25 ? (count-c.Output)/elapsed : -1;
-                c.Output=count;
+                c.Output=count;c.Samples++;
                 c.SampleTime=at;
                 speedChanged=true;
                 return;
@@ -244,7 +245,7 @@ internal sealed class IslandTaskFeed
             if (kind == "task_started") {
                 c.RecoverTurn=false;
                 if(c.Turn==turn)return;
-                c.Turn=turn; c.Model=""; c.Output=-1; c.Speed=-1; c.SampleTime=default;
+                c.Turn=turn; c.Model=""; c.Output=-1; c.Speed=-1; c.SampleTime=default;c.Samples=0;
                 speedChanged=true; return;
             }
             if(kind is "task_complete" or "turn_aborted" or "task_failed")c.RecoverTurn=false;

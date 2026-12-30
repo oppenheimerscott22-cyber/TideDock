@@ -34,7 +34,8 @@
             <Thumb.Template>
               <ControlTemplate TargetType="Thumb">
                 <Grid>
-                  <Ellipse Fill="#F33C3C40" Stroke="#44FFFFFF"/>
+                  <Ellipse Fill="{Binding Background,RelativeSource={RelativeSource AncestorType=Slider}}" Stroke="#65FFFFFF"/>
+                  <Ellipse Fill="{TemplateBinding Background}" Opacity=".18"/>
                   <Ellipse x:Name="dot" Fill="{TemplateBinding Background}" Width="10" Height="10"/>
                 </Grid>
                 <ControlTemplate.Triggers>

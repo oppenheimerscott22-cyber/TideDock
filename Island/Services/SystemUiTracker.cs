@@ -22,12 +22,14 @@ public static class SystemUiTracker
 		if (!_started)
 		{
 			_started = true;
-			_delegate = delegate
+			_delegate = (_,_,h,_,_,_,_)=>
 			{
 				RefreshNow();
+                BuddySettings.Activated(h);
 			};
 			_hook = Win32.SetWinEventHook(3u, 3u, 0, _delegate, 0u, 0u, 2u);
 			_fullscreen = Win32.ForegroundIsFullscreen();
+            BuddySettings.Activated(Win32.GetForegroundWindow());
 		}
 	}
 

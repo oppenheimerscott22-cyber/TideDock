@@ -95,14 +95,14 @@ public partial class IslandWindow : Window
 
 	public void SetBalance(double balance)
 	{
-		_balanceTxt = $"¥{balance:0.00}";
+		_balanceTxt = double.IsNaN(balance) ? "" : $"¥{balance:0.00}";
 		_centerFrozen = "";
 		SetCenterText();
 	}
 
 	public void SetQwenBalance(double balance)
 	{
-		_qwenTxt = $"¥{balance:0.00}";
+		_qwenTxt = double.IsNaN(balance) ? "" : $"¥{balance:0.00}";
 		_centerFrozen = "";
 		SetCenterText();
 	}
@@ -238,7 +238,7 @@ public partial class IslandWindow : Window
 		hover.Tick += (_, _) =>
 		{
 			hover.Stop();
-			if (!InArrival && !AdjustingPosition && !_landing && _drawer==null && !_sending && Card.IsMouseOver && !AgentRail.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
+            if (!InArrival && !AdjustingPosition && !_landing && _drawer==null && !_sending && Card.IsMouseOver && !AgentRail.IsMouseOver && !InboxChip.IsMouseOver && IsVisible && !_fsHidden && !PopupPageWindow.IsOpen && !MsgPopupWindow.Showing
 				&& System.Windows.Input.Mouse.Captured == null && !PopupPageWindow.PointerDown())
 				PopupPageWindow.OpenBelow(this);
 		};
@@ -281,9 +281,12 @@ public partial class IslandWindow : Window
 		val.Start();
 		Closed += (_,_) => {
 			_glassClosed=true;
+			val.Stop();
+			_centerTimer?.Stop();
 			_blurTimer?.Stop();
 			_perfTimer?.Stop();
-			if(!_blurBusy) _bg?.Dispose();
+			BlurImage.Source=null;_glassFrame=null;
+			if(!_blurBusy) ReleaseCapture();
 		};
 	}
 
@@ -351,9 +354,10 @@ public partial class IslandWindow : Window
 		val.Tick += delegate
 		{
 			SystemUiTracker.RefreshNow();
-			ApplyFullscreen(SystemUiTracker.IsFullscreen);
+            ApplyFullscreen(SystemUiTracker.IsFullscreen);
 		};
 		val.Start();
+		Closed+=(_,_)=>val.Stop();
 		_centerTimer = new DispatcherTimer
 		{
 			Interval = TimeSpan.FromSeconds(30L)
@@ -564,6 +568,20 @@ public partial class IslandWindow : Window
 	private int _lastFrameWidth, _lastFrameHeight;
 	private WriteableBitmap? _glassFrame;
 	private bool _glassClosed;
+	private readonly ScaleTransform _glassCrop=new(1,1);
+	private double _sampleDip;
+	private void FitSample(double width)
+	{
+		// Keep the centre of a full-width capture fixed during a split.
+		// The existing capsule clip exposes it; don't squeeze the backdrop.
+		double scale=width>0 && _sampleDip>width+.5 ? _sampleDip/width : 1;
+		if(_glassCrop.ScaleX!=scale)_glassCrop.ScaleX=scale;
+	}
+	private void ReleaseCapture()
+	{
+		_bg?.Dispose();_bg=null;
+		_glassPixels=Array.Empty<byte>();
+	}
 
 	private bool CopyGlass(System.Drawing.Rectangle rect, int x, int y, int width, int height)
 	{
@@ -572,12 +590,14 @@ public partial class IslandWindow : Window
 		{
 			_bg?.Dispose();
 			_bg = new Bitmap(rect.Width, rect.Height, format);
-			_glassPixels = new byte[rect.Width*rect.Height*4];
+			int bytes=rect.Width*rect.Height*4;
+			if(_glassPixels.Length<bytes || _glassPixels.Length>bytes*2)
+				_glassPixels=GC.AllocateUninitializedArray<byte>(bytes);
 		}
 		using (Graphics graphics = Graphics.FromImage(_bg))
 			graphics.CopyFromScreen(rect.X, rect.Y, 0, 0, rect.Size);
 		var data = _bg.LockBits(new System.Drawing.Rectangle(0,0,rect.Width,rect.Height), ImageLockMode.ReadOnly, format);
-		try { Marshal.Copy(data.Scan0, _glassPixels, 0, _glassPixels.Length); }
+		try { Marshal.Copy(data.Scan0, _glassPixels, 0, rect.Width*rect.Height*4); }
 		finally { _bg.UnlockBits(data); }
 
 		// Replace the island's own pixels by an interpolated strip beneath the glass.
@@ -624,11 +644,15 @@ public partial class IslandWindow : Window
 	private async Task UpdateBlurAsync()
 	{
 		if (_glassClosed || _blurBusy || !_visible || !IsVisible || SystemUiTracker.IsFullscreen) return;
+		ProbeFileDrag();
 		_blurBusy = true;
 		try
 		{
 			double sc=VisualTreeHelper.GetDpi(this).DpiScaleX;
-			int iw=(int)Math.Round(Card.Width*sc);
+			// The host reserves the largest endpoint until EndMorph. Sampling
+			// Card.Width here used to allocate a GDI and WPF bitmap per frame.
+			double sampleDip=_morph<1 || _phase is >0 and <1 ? _layoutWidth : Card.Width;
+			int iw=(int)Math.Round(sampleDip*sc);
 			int ih=(int)Math.Round(ActualHeight*sc);
 			if (iw<=0 || ih<=0) return;
 			if(!Win32.GetWindowRect(new WindowInteropHelper(this).Handle,out var host))return;
@@ -645,7 +669,11 @@ public partial class IslandWindow : Window
 			{
 				_glassFrame=new WriteableBitmap(rect.Width,rect.Height,96,96,PixelFormats.Bgr32,null);
 				BlurImage.Source=_glassFrame;
+				BlurImage.RenderTransformOrigin=new System.Windows.Point(.5,.5);
+				BlurImage.RenderTransform=_glassCrop;
 			}
+			_sampleDip=sampleDip;
+			FitSample(Card.Width);
 			_glassFrame.WritePixels(new Int32Rect(0,0,rect.Width,rect.Height),_glassPixels,rect.Width*4,0);
 			UpdateInkFromBackground(_pendingBg);
 		}
@@ -653,7 +681,7 @@ public partial class IslandWindow : Window
 		finally
 		{
 			_blurBusy=false;
-			if(_glassClosed) _bg?.Dispose();
+			if(_glassClosed) ReleaseCapture();
 		}
 	}
 
@@ -679,7 +707,8 @@ public partial class IslandWindow : Window
 				_fsHidden = true;
 				EndArrival(false);
 				SyncRecord();
-				MsgPopupWindow.StopAll();
+                MsgPopupWindow.EnterQuiet();
+                MsgPopupWindow.StopAll();
 				PopupPageWindow.CloseSelf();
 				_blurTimer?.Stop();
 				HideIslandAnimated();
@@ -689,7 +718,8 @@ public partial class IslandWindow : Window
 		{
 			App.Log("fullscreen: restoring island");
 			_fsHidden = false;
-			ShowIslandAnimated();
+            ShowIslandAnimated();
+            MsgPopupWindow.LeaveQuiet();
 			SyncRecord();
 
 			_blurTimer?.Start();

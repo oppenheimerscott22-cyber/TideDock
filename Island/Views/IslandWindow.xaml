@@ -102,6 +102,39 @@
                     <TextBlock FontFamily="{DynamicResource CapsuleFace}" x:Name="TxtRight" Visibility="Collapsed" Grid.Column="2" Text="AI 岛"
                                FontSize="17" FontWeight="SemiBold" Foreground="#1D1D1F"
                                VerticalAlignment="Center" Margin="0,0,18,0"/>
+                    <Border x:Name="InboxChip" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed" Background="Transparent"
+                            VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
+                            CornerRadius="10" Cursor="Hand" Padding="4,2" ToolTip="消息记录 · 点击查看">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Text="&#xE715;" VerticalAlignment="Center" Foreground="{Binding Foreground,ElementName=TxtTime}"/>
+                            <TextBlock x:Name="InboxCount" Margin="4,0,0,0" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Foreground="{Binding Foreground,ElementName=TxtTime}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <!-- Same live glass and contrast ink as the clock. This layer
+                     never changes the hit target or intercepts the OLE drag. -->
+                <Grid x:Name="FileCue" Width="360" Height="44" HorizontalAlignment="Left"
+                      Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True"
+                      TextElement.Foreground="{Binding Foreground,ElementName=TxtTime}">
+                    <Border x:Name="FileCueWash" Margin="1" CornerRadius="21" Opacity=".055"
+                            Background="{Binding Foreground,ElementName=TxtTime}"/>
+                    <Border x:Name="FileCueRing" Margin="1" CornerRadius="21" BorderThickness="1.5"
+                            BorderBrush="{Binding Foreground,ElementName=TxtTime}" Opacity=".42"/>
+                    <Viewbox StretchDirection="DownOnly" Margin="9,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid Width="21" Height="22" Margin="0,0,8,0">
+                                <Path Data="M 2,14 L 2,17 Q 2,20 5,20 L 16,20 Q 19,20 19,17 L 19,14"
+                                      Stroke="{Binding Foreground,ElementName=TxtTime}" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <Path Data="M 10.5,2 L 10.5,13 M 5.5,8 L 10.5,13 L 15.5,8"
+                                      Stroke="{Binding Foreground,ElementName=TxtTime}" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                    <Path.RenderTransform><TranslateTransform x:Name="FileCueArrow"/></Path.RenderTransform>
+                                </Path>
+                            </Grid>
+                            <TextBlock x:Name="FileCueText" FontSize="16" FontWeight="Medium" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Viewbox>
                 </Grid>
                 <Path x:Name="InnerRim" StrokeThickness="1" IsHitTestVisible="False">
                     <Path.Stroke>
@@ -121,6 +154,27 @@
                             <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
                             <Setter Property="LineHeight" Value="20"/>
                         </Style>
+                        <DataTemplate x:Key="RailDot">
+                            <Grid Height="44" Background="Transparent">
+                                <Ellipse x:Name="Halo" Width="16" Height="16" Opacity=".15"
+                                         Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ContentControl}}"/>
+                                <Ellipse x:Name="Seed" Width="8" Height="8"
+                                         Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ContentControl}}"/>
+                                <TextBlock x:Name="More" Visibility="Collapsed" Text="+" FontSize="16"
+                                           FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Halo" Property="Opacity" Value=".32"/>
+                                    <Setter TargetName="Seed" Property="Width" Value="11"/>
+                                    <Setter TargetName="Seed" Property="Height" Value="11"/>
+                                </Trigger>
+                                <DataTrigger Binding="{Binding App}" Value=":rail-more:">
+                                    <Setter TargetName="Seed" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="More" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
                         <DataTemplate x:Key="MusicCell">
                             <Grid Height="44" Background="Transparent" ClipToBounds="True">
                                 <Grid Margin="12,0,17,0">
@@ -133,7 +187,7 @@
                                         <Grid>
                                             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="17" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8D6;"/>
                                             <Border CornerRadius="11"><Border.Background>
-                                                <ImageBrush ImageSource="{Binding Song.Cover}" Stretch="UniformToFill"/>
+                                                <ImageBrush ImageSource="{Binding Media.Cover}" Stretch="UniformToFill"/>
                                             </Border.Background></Border>
                                         </Grid>
                                     </Border>
@@ -164,9 +218,20 @@
                                         <TextBlock Style="{StaticResource CellLine}" Text="{Binding Tag}" FontSize="13" FontWeight="SemiBold"/>
                                         <TextBlock Grid.Row="1" Style="{StaticResource CellLine}" Text="{Binding CapsuleSummary}" FontSize="16" FontWeight="Bold"/>
                                     </Grid>
-                                    <TextBlock FontFamily="{DynamicResource CapsuleFace}" Grid.Column="1" Text="{Binding Rate}" Margin="6,0,0,0"
-                                               VerticalAlignment="Center" FontSize="15" FontWeight="Bold"
-                                               Typography.NumeralAlignment="Tabular"/>
+                                    <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center" MaxWidth="109">
+                                        <TextBlock FontFamily="{DynamicResource CapsuleFace}" HorizontalAlignment="Right" Text="{Binding Rate}"
+                                                   FontSize="14" FontWeight="Bold" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock FontFamily="{DynamicResource CapsuleFace}" HorizontalAlignment="Right" Text="{Binding Usage}"
+                                                   FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Usage}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
                                     <TextBlock FontFamily="{DynamicResource CapsuleFace}" Grid.Column="2" Text="{Binding Mark}" Margin="4,0,0,0" FontSize="17"
                                                VerticalAlignment="Center"/>
                                 </Grid>

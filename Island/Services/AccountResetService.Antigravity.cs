@@ -13,8 +13,15 @@ internal sealed partial class AccountResetService
     // Use the CLI's read-only commands, not the desktop's last-login hint or its credential store.
     private static async Task<AccountRead> ReadAntigravityAsync(CancellationToken lifetime)
     {
-        string cli = Path.Combine(Path.GetDirectoryName(typeof(SuiteLink).Assembly.Location)!, "tools", "agy.exe");
-        if (!File.Exists(cli))
+        string dir = Path.GetDirectoryName(typeof(SuiteLink).Assembly.Location)!;
+        var cli = new[] {
+            Path.Combine(dir,"tools","agy.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".local","bin","agy.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AI-Island","tools","agy.exe"),
+            File.Exists(Path.Combine(dir,"..","dev-build.txt")) ?
+                Path.GetFullPath(Path.Combine(dir,"..","..","tools","agy.exe")) : ""
+        }.FirstOrDefault(File.Exists);
+        if (cli == null)
             return new(null, null, "未找到反重力用量工具 agy.exe");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -103,7 +110,7 @@ internal sealed partial class AccountResetService
                         fraction.TryGetDouble(out var f) && f >= 0 && f <= 1 ? Math.Round(100 - f * 100, 2) : null;
                     var remaining = Int(bucket, "remaining_count") ?? Int(bucket, "remaining");
                     windows.Add(new(minutes, reset, used, Fingerprint(id), groupName,
-                        remaining is { } n ? $"剩余 {n} 次" : null));
+                        remaining is int n && n >= 0 ? $"剩余 {n} 次" : null));
                 }
             }
         }

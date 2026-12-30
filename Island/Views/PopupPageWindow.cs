@@ -16,6 +16,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using AI_Island.Native;
 using AI_Island.Services;
+using TideAccounts;
 
 namespace AI_Island.Views;
 
@@ -34,14 +35,15 @@ public partial class PopupPageWindow : Window
 		if(display)popup.dragged=false;
 		popup.Follow(null,EventArgs.Empty);
 	}
-	private void Follow(object? sender,EventArgs e)
+	readonly BalanceOptions prefs=BalanceOptions.Load();
+    private void Follow(object? sender,EventArgs e)
 	{
 		if(dragged || _retracting || anchor==null || _anchorHwnd==0 ||
 		   !Win32.GetWindowRect(_anchorHwnd,out var owner))return;
 		var screen=IslandScreen.Primary();
 		int cx=anchor.MainCenter(owner,screen);
-		Width=Math.Min(368,Math.Max(1,screen.Width-12));
-		Height=Math.Min(580,Math.Max(1,screen.Height-12));
+		Width=Math.Min(Math.Clamp(prefs.Width,380,600),Math.Max(1,screen.Width-12));
+		Height=Math.Min(Math.Clamp(prefs.Height,600,1050),Math.Max(1,screen.Height-90));
 		if(Card.Clip is not RectangleGeometry clip || clip.Rect.Width!=Width || clip.Rect.Height!=Height)
 			Card.Clip=new RectangleGeometry(new Rect(0,0,Width,Height),22,22);
 		var target=screen.Below(cx,owner.Top,owner.Bottom,Width,Height);
@@ -73,6 +75,10 @@ public partial class PopupPageWindow : Window
 		RenderWeather();
 		base.Closed += delegate
 		{
+            _moneyTimer.Stop();
+            _plansTimer.Stop();
+            AccountResetService.Changed-=PlansChanged;
+            PlanBook.Changed-=PlansChanged;
 			WeatherService.Changed -= RenderWeather;
 			if(anchor!=null){
 				anchor.LocationChanged-=Follow;anchor.SizeChanged-=Follow;anchor.Card.SizeChanged-=Follow;
@@ -108,6 +114,15 @@ public partial class PopupPageWindow : Window
 		popupPageWindow.Follow(null,EventArgs.Empty);
 		popupPageWindow.AnimateIn();
 		popupPageWindow.LoadData();
+        if(popupPageWindow.prefs.ShowPlans){
+            AccountResetService.Changed+=popupPageWindow.PlansChanged;
+            PlanBook.Changed+=popupPageWindow.PlansChanged;
+            popupPageWindow._plansTimer.Tick+=(_,_)=>{AccountResetService.RefreshVisible();popupPageWindow.PlansChanged();};
+            popupPageWindow._plansTimer.Start();
+            AccountResetService.RefreshVisible();
+        }
+        popupPageWindow._moneyTimer.Tick+=(_,_)=>popupPageWindow.RefreshMoney();
+        popupPageWindow._moneyTimer.Start();
 		popupPageWindow._popupHwnd = new WindowInteropHelper(popupPageWindow).Handle;
 		popupPageWindow._pressed = PointerDown();
 		popupPageWindow._outside.Tick += popupPageWindow.CheckClickAway;
@@ -169,13 +184,28 @@ public partial class PopupPageWindow : Window
 	[DllImport("user32.dll")] private static extern nint WindowFromPoint(Win32.POINT point);
 	[DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint flags);
 	internal static bool PointerDown() => GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0 || GetAsyncKeyState(4)<0;
+    [DllImport("user32.dll",EntryPoint="GetWindow")] static extern nint OwnerOf(nint h,uint flag);
+    internal static bool OutsideBranch(nint owner){
+        return GetCursorPos(out var pt) && TargetOutsideBranch(owner,WindowFromPoint(pt));
+    }
+    internal static bool TargetOutsideBranch(nint owner,nint target){
+        if(owner==0 || target==0)return false;
+        // A WPF picker can be its own GA_ROOTOWNER even when GW_OWNER is the panel.
+        // Start at the containing HWND, then follow the actual ownership chain.
+        var h=GetAncestor(target,2);
+        if(h==0)return false;
+        for(int i=0;h!=0 && i<32;i++,h=OwnerOf(h,4))
+            if(h==owner)return false;
+        return true;
+    }
 	private void CheckClickAway(object? sender, EventArgs args)
 	{
 		bool previous = _pressed;
 		_pressed = PointerDown();
 		if (previous || !_pressed || _retracting || IsMouseCaptureWithin || !GetCursorPos(out var pt)) return;
-		nint target = GetAncestor(WindowFromPoint(pt), 2);
-		if (target != _popupHwnd && target != _anchorHwnd) Retract();
+		nint target = WindowFromPoint(pt);
+		if (TargetOutsideBranch(_popupHwnd,target) &&
+		    (_anchorHwnd==0 || TargetOutsideBranch(_anchorHwnd,target))) Retract();
 	}
 
 	private void RenderWeather()
@@ -210,25 +240,73 @@ public partial class PopupPageWindow : Window
         if(_instance is {} popup){popup.RenderWeather();popup.LoadData();}
     }
 
-    private void LoadData()
-	{
-		DeepLedger.Visibility=CloudLedger.Visibility=SuiteLink.Balances?Visibility.Visible:Visibility.Collapsed;
-        var (balance, today, d7, d30) = BalanceLedgerService.Summary();
-		if (balance.HasValue)
-		{
-			TxtLedgerBalance.Text = $"余额 ¥{balance.Value:0.00}";
-			TxtLedgerSpend.Text = $"今日 -¥{today:0.00} · 7天 -¥{d7:0.00} · 30天 -¥{d30:0.00}";
-		}
-		var (qwen, qToday, q7, q30) = QwenBalanceService.Summary();
-		if (qwen.HasValue)
-		{
-			TxtQwenBalance.Text = $"余额 ¥{qwen.Value:0.00}";
-			TxtQwenSpend.Text = $"今日 -¥{qToday:0.00} · 7天 -¥{q7:0.00} · 30天 -¥{q30:0.00}";
-		}
-		RenderToday();
-	}
+    readonly DispatcherTimer _moneyTimer=new(){Interval=TimeSpan.FromMinutes(2)};
+    internal static void UpdateBalances()=>_instance?.RefreshMoney();
+    void RefreshMoney(){
+        ExtraBalances.Children.Clear();
+        if(!SuiteLink.Balances){PlansChanged();return;}
+        foreach(var key in Vault.Catalog.Keys.OrderBy(k=>prefs.For(k).Order)){
+            if(!prefs.For(key).Visible)continue;
+            var meta=Vault.Catalog[key];
+            double? amount;double day,week,month;
+            string status;
+            if(key=="DeepSeek"){
+                (amount,day,week,month)=BalanceLedgerService.Summary();
+                status=BalanceLedgerService.Status;
+            }else if(key=="Aliyun"){
+                (amount,day,week,month)=QwenBalanceService.Summary();
+                status=QwenBalanceService.Status;
+            }else{
+                var e=Vault.Safe(key);
+                if(e?.Ready!=true)continue;
+                var line=BalanceFeed.Get(key,e.Book);
+                amount=line?.Value;day=line?.Today??0;week=line?.Week??0;month=line?.Month??0;
+                status=line==null?"等待查询或验证凭据":"最近记录 "+DateTimeOffset.FromUnixTimeSeconds(line.Time).LocalDateTime.ToString("MM-dd HH:mm");
+                if(Vault.Manual(key))amount=Vault.Verify(key,e);
+            }
+            if(amount==null&&Vault.Safe(key)?.Ready!=true)continue;
+            var row=new StackPanel();
+            TextBlock Line(string value,double size,string ink){
+                var t=new TextBlock{Text=value,FontSize=size,TextTrimming=TextTrimming.CharacterEllipsis};
+                t.SetResourceReference(TextBlock.ForegroundProperty,ink);
+                return t;
+            }
+            var head=new Grid();
+            var title=Line(meta.title+" 账本",12,"InkFaint");
+            title.Margin=new Thickness(0,0,96,0);
+            var link=Line("⚡ 快速充值 ›",13,"InkAccent");
+            link.HorizontalAlignment=HorizontalAlignment.Right;link.Cursor=Cursors.Hand;
+            link.MouseLeftButtonUp+=(_,args)=>{args.Handled=true;Retract();App.OpenEdge(meta.link);};
+            head.Children.Add(title);head.Children.Add(link);row.Children.Add(head);
+            var number=Line(amount.HasValue?"余额 "+Vault.Display(key,amount.Value):"余额 —",17,"InkText");
+            number.FontWeight=FontWeights.SemiBold;number.ToolTip=status;row.Children.Add(number);
+            string unit=meta.unit=="积分"?"":meta.unit;
+            string details=Vault.Manual(key)?"手动记录 · 请在账户管理中心更新":
+                amount==null?status:$"今日 {unit}{day:0.####} · 7天 {unit}{week:0.####} · 30天 {unit}{month:0.####}";
+            if(!Vault.Manual(key)&&amount.HasValue){
+                var cap=prefs.For(key).Budget;
+                string budget=cap>0?"预算余 "+Vault.Display(key,Math.Max(0,cap-day)):"";
+                string forecast=amount<=0?"余额已耗尽":week>0?$"按近7天约可用 {7*amount/ week:0.#} 天":"";
+                string extra=string.Join(" · ",new[]{budget,forecast}.Where(x=>x.Length>0));
+                if(extra.Length>0){
+                    var tag=Line(extra,11,"InkDim");
+                    tag.HorizontalAlignment=HorizontalAlignment.Right;tag.VerticalAlignment=VerticalAlignment.Center;
+                    tag.MaxWidth=160;tag.ToolTip=extra;number.Margin=new Thickness(0,0,165,0);
+                    row.Children.Remove(number);var lineGrid=new Grid();lineGrid.Children.Add(number);lineGrid.Children.Add(tag);row.Children.Add(lineGrid);
+                }
+            }
+            var detail=Line(details,13,"InkDim");detail.ToolTip=details;row.Children.Add(detail);
+            var card=new Border{CornerRadius=new CornerRadius(14),Height=90,Margin=new Thickness(0,8,0,0),Padding=new Thickness(14,9,14,9),BorderThickness=new Thickness(1),BorderBrush=new SolidColorBrush(Color.FromArgb(48,255,255,255)),Child=row};
+            card.SetResourceReference(Border.BackgroundProperty,"PaneFill");ExtraBalances.Children.Add(card);
+        }
+        PlansChanged();
+    }
+    private void LoadData(){
+        RefreshMoney();
+        RenderToday();
+    }
 
-	private void RenderToday()
+    private void RenderToday()
 	{
 		TodayList.Children.Clear();
 		List<ScheduleItem> list = ScheduleService.Today();
@@ -405,7 +483,17 @@ public partial class PopupPageWindow : Window
 	}
 
 	private void LocateCancel_Click(object sender, RoutedEventArgs e) => CloseLocationEditor();
-	private void RefreshWxAction(object sender, MouseEventArgs e)
+	private async void OpenQQ_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled=true;
+        if(!OpenQQLink.IsEnabled)return;
+        OpenQQLink.IsEnabled=false;
+        try{
+            if(await Task.Run(ImMonitorService.OpenQQ)){if(IsVisible&&!_retracting)Retract();}
+            else OpenQQLink.Text="未找到 QQ";
+        }finally{OpenQQLink.IsEnabled=true;}
+    }
+    private void RefreshWxAction(object sender, MouseEventArgs e)
 	{
 		UpdateWxLinks();
 	}
@@ -456,6 +544,8 @@ public partial class PopupPageWindow : Window
 		App.OpenEdge("https://cn.bing.com/search?q=" + Uri.EscapeDataString(region + "今日天气") + "&mkt=zh-CN");
 	}
 
+	private void QwenRecharge_Click(object sender, MouseButtonEventArgs e){e.Handled=true;Retract();App.OpenEdge(Vault.Catalog["Aliyun"].link);}
+
 	private void BtnRecharge_Click(object sender, MouseButtonEventArgs e)
 	{
 		Retract();
@@ -468,6 +558,7 @@ public partial class PopupPageWindow : Window
 		CourseWindow.Open();
 	}
 
+	private void Link_Click(object sender,RoutedEventArgs e){var host=anchor;Retract();host?.OpenLink();}
 	private void BtnPerf_Click(object sender, RoutedEventArgs e)
 	{
 		Retract();

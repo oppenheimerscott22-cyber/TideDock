@@ -16,6 +16,9 @@ internal sealed record DockApp(string Id,string Key,string Label,BitmapSource? I
 // Owned by the scan worker. UI receives immutable snapshots, never shell objects.
 internal sealed class DockCatalog : IDisposable
 {
+    readonly LinkedDock linked;
+    internal DockCatalog(){linked=new LinkedDock();}
+    static string BuddyLabel(string key)=>key=="workbuddyai"?"WorkBuddy 国际版":"WorkBuddy 国内版";
     const string Band=@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband";
     static readonly string Links=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
@@ -36,6 +39,21 @@ internal sealed class DockCatalog : IDisposable
     [DllImport("user32.dll")] static extern nint GetWindow(nint h,uint cmd);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern nint FindWindowExW(nint parent,nint after,string name,string? title);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint h,int property,out int value,int size);
+    [DllImport("user32.dll")] static extern bool GetClientRect(nint h,out RECT rect);
+    // A tray process can leave a visible APPWINDOW stub after its player closes.
+    // Use the restore rectangle for minimized windows, never their iconic bounds.
+    internal static bool TaskSurface(nint h){
+        if(h==0 || !IsWindowVisible(h))return false;
+        if(DwmGetWindowAttribute(h,14,out int cloak,4)==0 && cloak!=0)return false;
+        if(IsIconic(h)){
+            var pos=new WINDOWPLACEMENT{length=Marshal.SizeOf<WINDOWPLACEMENT>()};
+            if(!GetWindowPlacement(h,ref pos))return IsWindowVisible(h);
+            var r=pos.rcNormalPosition;
+            return r.Right-r.Left>1 && r.Bottom-r.Top>1;
+        }
+        if(!GetClientRect(h,out var client))return IsWindowVisible(h);
+        return client.Right>1 && client.Bottom>1;
+    }
     [DllImport("kernel32.dll")] static extern nint OpenProcess(uint rights,bool inherit,uint pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(nint h);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(nint proc,uint flags,StringBuilder path,ref int size);
@@ -241,10 +259,9 @@ internal sealed class DockCatalog : IDisposable
         List<WindowInfo> all=new();
         EnumWindows((h,_)=>{
             try{
-                if(!IsWindowVisible(h))return true;
+                if(!TaskSurface(h))return true;
                 long ex=GetWindowLongPtrW(h,-20);
                 if((ex&WS_EX_APPWINDOW)==0 && ((ex&(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE))!=0 || GetWindow(h,4)!=0))return true;
-                if(DwmGetWindowAttribute(h,14,out int cloak,4)==0 && cloak!=0)return true;
                 string cls=DockLayout.Class(h);
                 if(cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW" or
                     "Windows.UI.Core.CoreWindow" or "TaskListThumbnailWnd" or "XamlExplorerHostIslandWindow" or "tooltips_class32")return true;
@@ -281,19 +298,23 @@ internal sealed class DockCatalog : IDisposable
         foreach(var stale in windows.Keys.Where(x=>!seen.Contains(x)).ToArray())windows.Remove(stale);
         var routes=pins.ToDictionary(x=>x.Id,CI);
         foreach(var win in all)routes.TryAdd(win.App.Id,win.App);
+        // Only real task windows (including minimized ones) and explicit pins belong in the dock.
+        // Closing to the notification area leaves background processes, not open windows.
         foreach(var stale in order.Keys.Where(x=>!routes.ContainsKey(x)).ToArray())order.Remove(stale);
         if(cache.Count>96)foreach(var stale in cache.Keys.Where(x=>!routes.ContainsKey(x)).ToArray())cache.Remove(stale);
         foreach(var monitor in monitors){
-            var local=all.Where(w=>w.Screen==monitor || monitors.Length==1).OrderBy(w=>w.Sequence).ToLookup(w=>w.App.Id,CI);
+            // Desk.List supplies primary first. Mirror handles, never move the real window.
+            var local=all.Where(w=>monitor==monitors[0] || w.Screen==monitor).OrderBy(w=>w.Sequence).ToLookup(w=>w.App.Id,CI);
             var apps=pins.Concat(local.Where(g=>!pins.Any(p=>CI.Equals(p.Id,g.Key)))
                 .OrderBy(g=>order[g.Key]).Select(g=>g.First().App));
-            result[monitor]=apps.Select(app=>new DockApp(app.Id,app.Key,app.Label,app.Icon,
+            result[monitor]=apps.Select(app=>new DockApp(app.Id,app.Key,app.Key is "workbuddy" or "workbuddyai"?BuddyLabel(app.Key):app.Label,app.Icon,
                 local[app.Id].Select(w=>w.Handle).Distinct().ToArray(),
                 local[app.Id].Select(w=>w.Progress).FirstOrDefault(p=>p.HasValue)){
                     ProgressWindow=local[app.Id].FirstOrDefault(w=>w.Progress.HasValue)?.Handle??0
                 }).ToArray();
         }
         Volatile.Write(ref launch,routes);
+        linked.Update(result[monitors[0]]);
         return result;
     }
 
@@ -309,5 +330,5 @@ internal sealed class DockCatalog : IDisposable
         }catch(Exception e){App.Log("launch: "+e.GetType().Name);}
     }
 
-    public void Dispose(){disposed=true;Volatile.Write(ref launch,new Dictionary<string,Entry>(CI));}
+    public void Dispose(){disposed=true;linked.Dispose();Volatile.Write(ref launch,new Dictionary<string,Entry>(CI));}
 }

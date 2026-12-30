@@ -46,14 +46,14 @@ public static class ImMonitorService
     }
     // A transient toast can leave the notification center before the next
     // list snapshot. Keep a bounded in-memory handoff, never dismiss the item.
-    static readonly Queue<UserNotification> arrivals=new();
+    static readonly Queue<(UserNotification Item,DateTimeOffset Received)> arrivals=new();
     static void ToastChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args){
         try{
             if(args.ChangeKind==UserNotificationChangedKind.Added && (Enabled || SuiteLink.Toasts) &&
                sender.GetNotification(args.UserNotificationId) is {} item){
                 lock(arrivals){
                     if(arrivals.Count>=64)arrivals.Dequeue();
-                    arrivals.Enqueue(item);
+                    arrivals.Enqueue((item,DateTimeOffset.UtcNow));
                 }
             }
         }catch{ /* The list snapshot remains the fallback. */ }
@@ -134,21 +134,25 @@ public static class ImMonitorService
                     continue;
                 }
                 if(!subscribed)try{listener.NotificationChanged+=ToastChanged;subscribed=true;}catch{}
-                var toasts = await listener.GetNotificationsAsync(NotificationKinds.Toast);
-                UserNotification[] events;
+                (UserNotification Item,DateTimeOffset Received)[] events;
                 lock(arrivals){events=arrivals.ToArray();arrivals.Clear();}
+                // Deliver transient events before waiting on a shell snapshot.
+                var toasts=events.Length==0
+                    ? await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask().WaitAsync(TimeSpan.FromSeconds(4))
+                    : Array.Empty<UserNotification>();
                 if(SuiteLink.Toasts)SuiteLink.ToastStatus("ready");
                 var now = DateTimeOffset.Now;
                 var retained = new HashSet<(uint, long)>();
-                foreach (var toast in events.Concat(toasts).OrderBy(n => n.CreationTime))
+                foreach (var entry in events.Concat(toasts.Select(t=>(Item:t,Received:default(DateTimeOffset)))))
                 {
                     try
                     {
-                        var at = toast.CreationTime;
+                        var toast=entry.Item;
+                        var created=toast.CreationTime;
+                        var at=entry.Received==default?created:entry.Received;
                         if (at < since || now - at > TimeSpan.FromMinutes(2)) continue;
-                        var key = (toast.Id, at.UtcTicks);
-                        bool first=retained.Add(key);
-                        if(first && seen.ContainsKey(key) && !events.Any(e=>e.Id==toast.Id))continue;
+                        var key = (toast.Id, created.UtcTicks);
+                        retained.Add(key);
                         // AppInfo is not implemented for some unpackaged notifications.
                         string name="",id="";
                         try{name=toast.AppInfo.DisplayInfo.DisplayName??"";}catch{}
@@ -161,7 +165,12 @@ public static class ImMonitorService
                         int fingerprint=HashCode.Combine(id,name,text);
                         if(seen.TryGetValue(key,out var last) && last==fingerprint)continue;
                         seen[key]=fingerprint;
-                        if(im!=null && Enabled && FromLines(im,lines,"通知"))continue;
+                        if(im!=null && Enabled){
+                            // A foreground conversation is deliberately silent. Don't
+                            // fall through and repeat it as a generic Windows card.
+                            if(im.Hwnd!=0 && Win32.GetForegroundWindow()==im.Hwnd)continue;
+                            if(FromLines(im,lines,"通知"))continue;
+                        }
                         if(forward && MusicNotices.Matches(name,id,lines.FirstOrDefault()??""))
                             MusicNotices.Deliver(lines,at.UtcTicks,false);
                         else if(forward){
@@ -169,24 +178,24 @@ public static class ImMonitorService
                             string body=text.Length==0?"收到一条新通知":Clip(text,300);
                             System.Windows.Application.Current?.Dispatcher.InvokeAsync(()=>{
                                 if(SuiteLink.Toasts && at.UtcTicks>=Interlocked.Read(ref SuiteLink.ToastSince))
-                                    DockBubbleSignals.Toast(label,body,id);
+                                    DockBubbleSignals.Toast(label,body,id,HashCode.Combine(id,key));
                             });
                         }
                     }
                     catch (Exception) { /* One unsupported toast must not suppress the rest. */ }
                 }
+                if(events.Length!=0){Wake();continue;}
                 foreach(var stale in seen.Keys.Where(k=>!retained.Contains(k)).ToArray())seen.Remove(stale);
-                await ToastWake.WaitAsync(subscribed?4000:1000);
+                await ToastWake.WaitAsync(subscribed?1800:1000);
             }
             catch (Exception ex)
             {
-                lock(arrivals)arrivals.Clear();
                 if(subscribed && source!=null)try{source.NotificationChanged-=ToastChanged;}catch{}
                 source=null;subscribed=false;
                 if (!warned) App.Log($"im: notifications unavailable ({ex.GetType().Name}); local OCR active");
                 warned = true;
                 if(SuiteLink.Toasts)SuiteLink.ToastStatus("error");
-                await ToastWake.WaitAsync(10000);
+                await ToastWake.WaitAsync(2000);
             }
         }
     }
@@ -346,7 +355,6 @@ public static class ImMonitorService
         if (parts.Length == 0) return false;
         var body = parts.Length == 1 ? parts[0] : string.Join(" ", parts.Skip(1));
         if (!Readable(body)) return false;
-        if(source=="通知" && im.Hwnd!=0 && Win32.GetForegroundWindow()==im.Hwnd)return false;
         QueuePreview(im, parts.Length > 1 ? $"{parts[0]}：{body}" : body, source);
         return true;
     }
@@ -379,7 +387,7 @@ public static class ImMonitorService
     private static async Task DeliverAsync(ImState im, string sender, string body, string source)
     {
         // Give original text precedence over the client's popup OCR, then the truncated list row.
-        if (source != "通知") await Task.Delay(source == "弹窗" ? 950 : 1600);
+        if (source != "通知") await Task.Delay(source == "弹窗" ? 260 : 550);
         if (App.ShuttingDown || !Enabled || (im.Hwnd != 0 && Win32.GetForegroundWindow() == im.Hwnd)) return;
         long now = Environment.TickCount64;
         string compact = Regex.Replace(body, @"[\s…\.。]", "");
@@ -418,7 +426,7 @@ public static class ImMonitorService
 
     internal static bool CloseWeixinWindow(nint hwnd) =>
         hwnd!=0 && Win32.IsWindowVisible(hwnd) && IsWeixinMain(hwnd) &&
-        RequestClose(hwnd,0x0112,0xF060,0); // native Close: respect WeChat's tray/exit preference
+        (TideDock.Native.ModalRecovery.Reveal(hwnd) || RequestClose(hwnd,0x0112,0xF060,0));
 
     // Lookup on demand: reading the popup must not start the client.
     internal static (nint Hwnd,string Caption,bool Minimize) WeixinAction()
@@ -445,6 +453,7 @@ public static class ImMonitorService
                 return true;
             }
             if (!IsWeixinMain(h)) return false;
+            if (TideDock.Native.ModalRecovery.Reveal(h)) return true;
             if (minimize) return Win32.IsWindowVisible(h) && !Win32.IsIconic(h) && ShowWindowAsync(h,7);
             if (Win32.IsIconic(h)) { if (!ShowWindowAsync(h,9)) return false; }
             else if (!Win32.IsWindowVisible(h) && !ShowWindowAsync(h,5)) return false;
@@ -497,7 +506,35 @@ public static class ImMonitorService
 		return null;
 	}
 
-	private static string? FindQQExe()
+	internal static bool OpenQQ()
+    {
+        foreach(var name in new[]{"QQ","QQNT"})
+        foreach(var proc in Process.GetProcessesByName(name))
+        using(proc){
+            try{
+                var h=proc.MainWindowHandle;
+                if(h==0||!Win32.IsWindowVisible(h))continue;
+                if(Win32.IsIconic(h))Win32.ShowWindow(h,9u);
+                Win32.SetForegroundWindow(h);
+                return true;
+            }catch{}
+        }
+        foreach(var folder in new[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.CommonPrograms}){
+            try{
+                var path=Environment.GetFolderPath(folder);
+                if(string.IsNullOrEmpty(path))continue;
+                var link=Directory.EnumerateFiles(path,"QQ.lnk",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint}).FirstOrDefault();
+                if(link!=null){Process.Start(new ProcessStartInfo(link){UseShellExecute=true})?.Dispose();return true;}
+            }catch{}
+        }
+        try{
+            var exe=FindQQExe();
+            if(exe!=null){Process.Start(new ProcessStartInfo(exe){UseShellExecute=true})?.Dispose();return true;}
+        }catch{}
+        return false;
+    }
+
+    private static string? FindQQExe()
 	{
 		string[] array = new string[] { "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", "C:\\Program Files\\Tencent\\QQ\\Bin\\QQScLauncher.exe", "C:\\Program Files (x86)\\Tencent\\QQ\\Bin\\QQScLauncher.exe" };
 		foreach (string text in array)

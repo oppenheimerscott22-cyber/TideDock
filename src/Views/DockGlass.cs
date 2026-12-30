@@ -289,6 +289,8 @@ internal static class GlassMenu {
         var scroll=new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
             MaxHeight=Math.Max(48,(desk.Bottom-desk.Top)/desk.Scale-110),Focusable=false};
         var window=new CardWindow(CardSkin.Surface(scroll,new CornerRadius(32,32,30,30),new Thickness(5,9,6,9)),true);
+        scroll.Resources["InkText"]=CapsuleGlass.RailInk(window.MenuInk);
+        scroll.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary{Source=new System.Uri("/TideDock.Panels;component/GlassRails.xaml",System.UriKind.Relative)});
         active=window;source=model;
         var rows=new List<(Border Row,Forms.ToolStripItem Item)>();
         int selected=-1;

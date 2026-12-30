@@ -7,7 +7,7 @@ namespace AI_Island.Services;
 // even on an iconic WS_EX_NOACTIVATE window. Use a private CUIAutomation8
 // client, never change the user's focus or any process-wide accessibility
 // option. Bind the new client to the *same* element, not just its name.
-internal static class QuietPattern {
+internal static partial class QuietPattern {
     static readonly Guid Automation8=new("e22ad333-b25f-460c-83d0-0581107395c9");
     static readonly Guid Client2=new("34723aff-0c9d-49d0-9896-7ab52df8cd8a");
     static readonly Guid Toggle=new("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70");

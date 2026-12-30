@@ -19,6 +19,12 @@ function Field($obj,$key){$obj.GetType().GetField($key,$i).GetValue($obj)}
 function InvokeView($obj,$key,[object[]]$values=@()){$obj.GetType().GetMethod($key,$i).Invoke($obj,$values)}
 function Prop($obj,$key){$obj.GetType().GetProperty($key,$i).GetValue($obj)}
 function Current{$popup.GetField('current',$s).GetValue($null)}
+function Lower{$popup.GetField('lower',$s).GetValue($null)}
+function StopStack{$popup.GetMethod('StopAll',$s).Invoke($null,@())}
+function SendCard($kind,$title,$text,$key,[double]$progress=-1){
+    $item=$bubble.Invoke(@($kind,$title,$text,[string][char]0xE73E,$null,$key,6500,$progress,$null,($kind -eq 'reset')))
+    $popup.GetMethod('Post',$s).Invoke($null,@($item,$false))
+}
 function Tick([int]$ms){
     $frame=[Windows.Threading.DispatcherFrame]::new()
     $timer=[Windows.Threading.DispatcherTimer]::new()
@@ -90,7 +96,8 @@ function SaveSample($name,$windows){
     if(!$RenderTo){return}
     $visual=[Windows.Media.DrawingVisual]::new()
     $dc=$visual.RenderOpen()
-    $dc.DrawRectangle([Windows.Media.Brushes]::Black,$null,[Windows.Rect]::new(0,0,520,435))
+    $height=if($windows.Count -gt 3){655}else{435}
+    $dc.DrawRectangle([Windows.Media.Brushes]::Black,$null,[Windows.Rect]::new(0,0,520,$height))
     $root=$isle.PointToScreen([Windows.Point]::new($isle.ActualWidth/2,0))
     $scale=[Windows.Media.VisualTreeHelper]::GetDpi($isle).DpiScaleX
     foreach($obj in $windows){
@@ -103,7 +110,7 @@ function SaveSample($name,$windows){
         $dc.DrawRectangle($brush,$null,$rect)
     }
     $dc.Close()
-    $image=[Windows.Media.Imaging.RenderTargetBitmap]::new(520,435,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $image=[Windows.Media.Imaging.RenderTargetBitmap]::new(520,$height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
     $image.Render($visual)
     $encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()
     $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($image))
@@ -164,8 +171,40 @@ try{
     Settle $win PaintPendant
     Test ((Field $win timer).IsEnabled) 'Dwell never started'
     CheckLink $win
+    $isle.UpdateLayout()
+    $chip=$isle.FindName('InboxChip')
+    $badgeEdge=$chip.PointToScreen([Windows.Point]::new($chip.ActualWidth,0))
+    $silverEdge=$view.PointToScreen((Field $view mount))
+    $scale=[Windows.Media.VisualTreeHelper]::GetDpi($isle).DpiScaleX
+    Test ($chip.IsVisible -and $silverEdge.X-$badgeEdge.X -ge 13*$scale) 'Unread badge obscured by silver clasp'
     Test ($win.Foreground.Color.R -gt 200 -and $view.Foreground.Color.R -gt 200) 'Dark sample expected white glyphs'
     SaveSample 'pendant-both' @($isle,$view,$win)
+    SendCard 'progress' '文件传输 · 演示' '正在复制   68%' 'progress:sample' .68
+    WaitFor {Lower} 'Second card missing under lyric + first message'
+    $next=Lower
+    Settle $next PaintPendant
+    $topCard=$win.FindName('Card')
+    Test ((Prop ($next.FindName('Wire')) Gold) -and $next.Opacity -eq 0) 'Lower card is not hidden gold'
+    CheckV $next $topCard $topCard.ActualWidth
+    Post 'queued'
+    Test ($next.FindName('TxtTime').Text -eq '还有 1 条' -and $win.FindName('TxtTime').Text -notlike '还有*') 'Pending count is wrong or duplicated'
+    SaveSample 'pendant-stack' @($isle,$view,$win,$next)
+    $popup.GetField('shownAt',$i).SetValue($next,[long]([Environment]::TickCount64-5000))
+    SendCard 'progress' '文件传输 · 演示' '传输完成' 'progress:sample' 1
+    Test ((Lower) -eq $next -and $next.FindName('ProgressScale').ScaleX -eq 1 -and (Field $next timer).Interval.TotalMilliseconds -gt 2500) 'Progress completion blinked or opened an extra card'
+    $popup.GetMethod('RemoveKey',$s).Invoke($null,@('queued'))
+    $wm=Field $win motion
+    InvokeView $wm Grab
+    InvokeView $wm Pull @([double]36,[double]83,[double].04)
+    InvokeView $win PaintPendant
+    $win.UpdateLayout();$next.UpdateLayout()
+    CheckV $next $topCard $topCard.ActualWidth
+    Test ([math]::Abs((Prop ($next.FindName('Wire')) HalfSpan).Y) -gt 5) 'Lower chain ignored tilt of upper card'
+    Settle $win PaintPendant
+    InvokeView $next Dismiss
+    WaitFor {$null -eq (Lower)} 'Individual dismissal did not close lower slot'
+    Test ((Current) -eq $win -and (Field $win timer).IsEnabled) 'Lower dismissal also closed or froze upper slot'
+    'PASS: lyrics + two gold cards, pending count, progress completion, tilt, independent dismissal'
     InvokeView $lm Grab
     InvokeView $lm Pull @([double]40,[double]80,[double].04)
     InvokeView $view Paint
@@ -196,6 +235,48 @@ try{
     Test (!(Field $win fromLyric) -and (Field $win landed) -and !(Field $win drawing)) 'Solo mount'
     $bottom=$isle.PointToScreen([Windows.Point]::new(0,$isle.ActualHeight)).Y
     Test ([math]::Abs($win.PointToScreen((Field $win mount)).Y-$bottom) -lt 5) 'Not attached to main capsule'
+    $videoType=$lib.GetType('AI_Island.Views.DouyinDrawer',$true)
+    $mediaType=$lib.GetType('AI_Island.Services.MediaCard',$true)
+    $clip=$mediaType.GetConstructors()[0].Invoke(@('electron.app.douyin','视频预览','测试',$true,$false,$true,$false,$null))
+    $rail=$isle.FindName('AgentRail')
+    $rail.Visibility='Visible'
+    $cell=[Windows.Controls.ContentControl]::new()
+    $null=$rail.Children.Add($cell)
+    $isle.UpdateLayout()
+    $drawer=$videoType.GetConstructors($i)[0].Invoke(@($isle,$cell,$clip))
+    $drawer.Opacity=0;$drawer.Topmost=$false;$drawer.IsHitTestVisible=$false
+    $isle.GetType().GetField('_videoDrawer',$i).SetValue($isle,$drawer)
+    $drawer.Show();Tick 30
+    (Field $drawer timer).Stop()
+    foreach($open in $false,$true,$false){
+        InvokeView $drawer Expand @($open)
+        Tick 60
+        $drawer.UpdateLayout()
+        $win.UpdateLayout()
+        $plate=$drawer.FindName('Plate')
+        $silver=$drawer.FindName('Wire')
+        $peg=Field $silver start
+        Test ($peg.Y -ge 47) 'Silver winding clipped by video window'
+        InvokeView $silver Frame @([double]2,$peg,(Field $silver tip),[int]1)
+        $drawer.UpdateLayout()
+        $render=[Windows.Media.Imaging.RenderTargetBitmap]::new([int]$drawer.Width,[int]$drawer.Height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+        $render.Render($silver)
+        foreach($side in -1,1){
+            $region=[Windows.Int32Rect]::new([int]$peg.X+($side*6)-4,[int]$peg.Y-39,8,24)
+            $buf=[byte[]]::new(768)
+            $render.CopyPixels($region,$buf,32,0)
+            Test (($buf|Measure-Object -Maximum).Maximum -gt 90) 'Missing silver winding'
+        }
+        Test (Field $win fromLyric) 'Missing video clasp'
+        CheckV $win $plate $plate.ActualWidth
+    }
+    $drawer.Close()
+    $isle.GetType().GetField('_videoDrawer',$i).SetValue($isle,$null)
+    $rail.Children.Remove($cell)
+    $popup.GetMethod('Reanchor',$s).Invoke($null,@($false))
+    $win.UpdateLayout()
+    Test (!(Field $win fromLyric)) 'Video did not detach'
+    'PASS: Douyin collapsed / expanded / collapsed -> main capsule'
     SaveSample 'pendant-solo' @($isle,$win)
     CheckV $win ($isle.FindName('Card')) 360
     InvokeView $isle DrawSplit @([double]1)
@@ -215,6 +296,119 @@ try{
     Tick 220
     Test (!$popup.GetField('admission',$s).GetValue($null).IsEnabled -and $null -eq (Current)) 'Admission after stop'
     'PASS: lyric hidden -> main capsule; reverse, independent arrival, bottom edge and stop'
+    Post 'one';Post 'two';Post 'three'
+    WaitFor {Current} 'First card absent'
+    $first=Current;Settle $first PaintPendant
+    WaitFor {Lower} 'Second card absent'
+    $second=Lower;Settle $second PaintPendant
+    Test ((Field $second direction) -eq -1 -and (Field $second item).Key -eq 'two') 'Inverted stack failed'
+    CheckV $second ($first.FindName('Card')) 372
+    InvokeView $first Dismiss
+    WaitFor {(Current) -eq $second -and $null -ne (Lower)} 'Second not promoted / queue not drained'
+    $third=Lower;Settle $third PaintPendant
+    Test ((Field $third item).Key -eq 'three') 'FIFO order lost'
+    CheckV $second ($isle.FindName('Card')) 360
+    CheckV $third ($second.FindName('Card')) 372
+    StopStack;Tick 60
+    Test (!$second.IsVisible -and !$third.IsVisible -and $null -eq (Current) -and $null -eq (Lower)) 'Shutdown orphaned a window'
+    'PASS: inverted stack, upper dismissal, surviving HWND promotion, FIFO refill and stop both'
+    $isle.Top=32;Tick 70
+    SendCard 'im' '潮汐 · 消息演示' '收到一条演示消息。' 'first-test'
+    SendCard 'agent' 'Codex · 演示' '任务已完成，点击查看结果。' 'second-test'
+    WaitFor {Current} 'First card missing at top'
+    $a=Current;Settle $a PaintPendant
+    WaitFor {Lower} 'Second card missing at top'
+    $b=Lower;Settle $b PaintPendant
+    CheckV $b ($a.FindName('Card')) 372
+    SaveSample 'pendant-stack-solo' @($isle,$a,$b)
+    $isle.Top=[Windows.SystemParameters]::WorkArea.Bottom-302;Tick 110
+    WaitFor {$null -eq (Lower)} 'Clipped lower slot after island move'
+    Test ((Current) -eq $a -and $a.FindName('TxtTime').Text -eq '还有 1 条') 'Missing deferred card on tight screen'
+    $popup.GetField('shownAt',$i).SetValue($a,[long]([Environment]::TickCount64-7200))
+    InvokeView $a Schedule
+    WaitFor {$null -ne (Current) -and (Current) -ne $a} 'Auto timeout failed'
+    Test ((Field (Current) item).Key -eq 'second-test') 'Wrong deferred card'
+    StopStack
+    'PASS: first timeout, limited room after move, lower card deferred and shown next'
+    $isle.Top=32;Tick 70
+    Post 'interrupt-a';Post 'interrupt-b'
+    WaitFor {Current} 'No card before interrupt'
+    $a=Current;Settle $a PaintPendant
+    WaitFor {Lower} 'No lower before interrupt'
+    $b=Lower;Settle $b PaintPendant
+    $popup.GetMethod('PlayerOpened',$s).Invoke($null,@())
+    Test ((Field $a closing) -and (Field $b closing)) 'Media did not preempt both'
+    if([Windows.SystemParameters]::ClientAreaAnimation){
+        Test ($a.FindName('Card').Visibility -eq 'Hidden' -and $b.FindName('Card').Visibility -eq 'Hidden') 'Shatter did not start'
+    }
+    WaitFor {$null -ne (Current) -and (Current) -ne $a -and (Current) -ne $b} 'Unread interruption lost'
+    $a2=Current;Settle $a2 PaintPendant
+    WaitFor {Lower} 'Second unread interruption lost'
+    $b2=Lower;Settle $b2 PaintPendant
+    Test ((Field $a2 item).Key -eq 'interrupt-a' -and (Field $b2 item).Key -eq 'interrupt-b') 'Interrupted order'
+    StopStack
+    SendCard 'reset' '额度提醒 · 演示' '仅测试，不改变真实额度' 'unit:reset'
+    WaitFor {Current} 'Reset card missing'
+    $r=Current;Settle $r PaintPendant
+    Tick 160
+    Test (!(Field $r acknowledged)) 'Reset acknowledged while unread'
+    $popup.GetField('landedAt',$i).SetValue($r,[long]([Environment]::TickCount64-2200))
+    Tick 190
+    Test (Field $r acknowledged) 'Reset never acknowledged'
+    StopStack
+    $popup.GetField('locked',$s).SetValue($null,$true)
+    Post 'locked';Tick 240
+    Test ($null -eq (Current) -and $null -eq (Lower)) 'Message appeared while locked'
+    $popup.GetField('locked',$s).SetValue($null,$false)
+    'PASS: simultaneous shatter, unread replay, delayed reset receipt and locked suppression'
+    $entries=$popup.GetField('inbox',$s).GetValue($null)
+    $entries.Clear()
+    $cmd=$popup.GetMethod('FromInbox',$s)
+    $privacy=$popup.GetMethod('SetPrivacy',$s)
+    $privacy.Invoke($null,@($true))
+    [AI_Island.Views.MsgPopupWindow]::ShowQueued('微信','联系人演示：第一条测试',7)
+    [AI_Island.Views.MsgPopupWindow]::ShowQueued('微信','联系人演示：第二条测试',7)
+    WaitFor {Current} 'Grouped card missing'
+    $grouped=Current;Settle $grouped PaintPendant
+    Test ($entries.Count -eq 2 -and $null -eq (Lower)) 'Group lost original events or duplicated cards'
+    Test ($grouped.FindName('TxtBody').Text -eq '悬停查看内容' -and $null -eq $grouped.FindName('TxtBody').ToolTip) 'Private body leaked'
+    Test ($grouped.FindName('TxtTitle').Text -notmatch '联系人' -and $isle.FindName('InboxCount').Text -eq '2') 'Sender leaked or unread wrong'
+    Test ($chip.Margin.Right -eq 12) 'Unread badge did not reclaim space after lyrics folded'
+    $privacy.Invoke($null,@($false))
+    Test ($grouped.FindName('TxtBody').Text -eq '第二条测试') 'Latest text lost'
+    $popup.GetField('cursor',$i).SetValue($grouped,1);InvokeView $grouped PresentText
+    Test ($grouped.FindName('TxtBody').Text -eq '第一条测试') 'Older item inaccessible'
+    InvokeView $grouped TogglePin
+    Test (!(Field $grouped timer).IsEnabled -and $grouped.FindName('TxtTime').Text.Contains('已固定')) 'Pin did not hold'
+    InvokeView $grouped TogglePin
+    Test ((Field $grouped timer).IsEnabled) 'Unpin did not resume'
+    SendCard 'reset' 'Codex · 重置预告' '这是一条合成的重要提醒。' 'unit:important'
+    WaitFor {(Current) -ne $grouped -and (Lower) -eq $grouped} 'Priority card did not push regular card down'
+    $urgent=Current;Settle $urgent PaintPendant
+    $grouped.UpdateLayout()
+    CheckV $grouped ($urgent.FindName('Card')) 372
+    Test ((Field $urgent item).Key -eq 'unit:important' -and (Field $grouped item).Kind -eq 'im') 'Priority incorrect'
+    SaveSample 'pendant-priority' @($isle,$urgent,$grouped)
+    $swipe=$popup.GetMethod('Swipe',$s)
+    Test ($swipe.Invoke($null,@([Windows.Vector]::new(143,10),150L)) -and !$swipe.Invoke($null,@([Windows.Vector]::new(145,99),90L)) -and !$swipe.Invoke($null,@([Windows.Vector]::new(145,3),650L))) 'Swipe interferes with normal drag'
+    InvokeView $grouped Fling @([double]144)
+    WaitFor {$null -eq (Lower)} 'Swipe did not finish'
+    Test ((Current) -eq $urgent -and $isle.FindName('InboxCount').Text -eq '1') 'Swipe dismissed wrong group'
+    $urgent.Retract();WaitFor {$null -eq (Current)} 'Timed recall stuck'
+    $cmd.Invoke($null,@(0L,'clear'))
+    Test ($entries.Count -eq 1 -and (Field $entries[0] Unread)) 'Unconfirmed high priority reminder discarded'
+    $id=Prop (Field $entries[0] Value) Row
+    Test ($id -gt 0) 'Missing record id'
+    $cmd.Invoke($null,@([long]$id,'confirm'))
+    Test (!(Field $entries[0] Unread) -and $isle.FindName('InboxChip').Visibility -eq 'Collapsed') 'Explicit read did not clear badge'
+    $popup.GetMethod('EnterQuiet',$s).Invoke($null,@());StopStack
+    Post 'quiet1';Post 'quiet2';Tick 240
+    Test ($null -eq (Current) -and !($popup.GetField('monitor',$s).GetValue($null)).IsEnabled) 'Fullscreen timers or cards leaked'
+    $popup.GetMethod('LeaveQuiet',$s).Invoke($null,@())
+    WaitFor {Current} 'No fullscreen digest'
+    Test ((Field (Current) item).Kind -eq 'digest' -and (Field (Current) item).Title -match '2 条' -and $null -eq (Lower)) 'Wrong digest'
+    StopStack
+    'PASS: grouped private history, pin, priority slide, fling, important confirmation, fullscreen summary and shared timer stop'
 }finally{
     $popup.GetMethod('StopAll',$s).Invoke($null,@())
     $view.Close();$isle.Close()

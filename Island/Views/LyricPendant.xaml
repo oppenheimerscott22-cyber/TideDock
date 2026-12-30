@@ -74,7 +74,9 @@
                         <Grid.RenderTransform><TranslateTransform x:Name="Roll"/></Grid.RenderTransform>
                         <Image x:Name="Glyphs" Visibility="Collapsed" Stretch="None"
                                SnapsToDevicePixels="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <StackPanel x:Name="Words" VerticalAlignment="Center">
+                        <Image x:Name="TranslatedInk" Visibility="Collapsed" Stretch="None" Margin="0,33,0,0"
+                               Height="25" SnapsToDevicePixels="True" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                        <StackPanel VerticalAlignment="Center" x:Name="Words">
                             <TextBlock x:Name="MainText" FontSize="19" FontWeight="Bold"
                                 TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
                             <TextBlock x:Name="NextText" FontSize="14" FontWeight="SemiBold" Opacity=".90" Margin="0,3,0,0"

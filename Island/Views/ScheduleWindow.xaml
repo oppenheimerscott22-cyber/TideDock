@@ -21,7 +21,7 @@
                         <TextBlock Text="日程与备忘" FontSize="17" FontWeight="SemiBold"
                                    Foreground="{DynamicResource InkText}" Padding="0,2,60,2"/>
                     </StackPanel>
-                    <TextBlock Text="连击三次关闭" FontSize="13" Foreground="{DynamicResource InkFaint}"
+                    <TextBlock Text="点击外部收起" FontSize="13" Foreground="{DynamicResource InkFaint}"
                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 

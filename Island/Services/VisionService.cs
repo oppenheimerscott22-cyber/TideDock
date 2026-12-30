@@ -22,13 +22,13 @@ public static class VisionService
 
 	private static string? _baseUrl;
 
-	private static string? _apiKey;
+	
 
 	private static string? _model;
 
 	public static string BaseUrl => _baseUrl ?? (_baseUrl = ReadBaseUrl());
 
-	public static string ApiKey => _apiKey ?? (_apiKey = ReadKey());
+	public static string ApiKey => TideAccounts.Vault.Safe(false) is {} e ? (e.Ready ? e.Secret : "") : ReadKey();
 
 	public static string Model => _model ?? (_model = ReadModel());
 
@@ -65,7 +65,7 @@ public static class VisionService
         string key = ApiKey;
 		if (string.IsNullOrEmpty(key))
 		{
-			throw new InvalidOperationException("未找到 API Key(AI-Island/config.json 或环境变量)");
+			throw new InvalidOperationException("未找到 API Key(请在潮汐设置的账户管理中心配置)");
 		}
 		string baseUrl = BaseUrl.TrimEnd('/');
 		if(!Uri.TryCreate(baseUrl,UriKind.Absolute,out var uri) || uri.Scheme!="https" || uri.Host!="api.deepseek.com" || !uri.IsDefaultPort || uri.UserInfo.Length!=0)
@@ -110,7 +110,7 @@ public static class VisionService
 		string raw = await resp.Content.ReadAsStringAsync();
 		if (!resp.IsSuccessStatusCode)
 		{
-			throw new InvalidOperationException($"API 请求失败 HTTP {(int)resp.StatusCode}: {Trunc(raw, 400)}");
+			throw new InvalidOperationException($"API 请求失败 HTTP {(int)resp.StatusCode}");
 		}
 		using JsonDocument doc = JsonDocument.Parse(raw);
 		StringBuilder sb = new StringBuilder();

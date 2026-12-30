@@ -18,6 +18,8 @@
     <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.7.0" />
     <Compile Include="..\Island\Services\LyricLease.cs" Link="Services\LyricLease.cs" />
     <Compile Include="..\Island\Services\HeartWindow.cs" Link="Services\HeartWindow.cs" />
     <Compile Include="..\Island\Services\BannerLease.cs" Link="Services\BannerLease.cs" />

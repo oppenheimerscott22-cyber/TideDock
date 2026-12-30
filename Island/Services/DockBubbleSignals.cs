@@ -38,12 +38,18 @@ internal static class DockBubbleSignals {
         string category=TideNotices.BannerLease.Category(id);
         return category.Length>0?category:"Windows 通知";
     }
-    internal static void Toast(string label,string body,string id){
+    internal static void Toast(string label,string body,string id,int eventId){
+        if(id.StartsWith("Microsoft.SecHealthUI_",StringComparison.OrdinalIgnoreCase) ||
+           id.StartsWith("Microsoft.Windows.SecHealthUI_",StringComparison.OrdinalIgnoreCase) ||
+           id.Equals("Windows.SystemToast.SecurityAndMaintenance",StringComparison.OrdinalIgnoreCase)){
+            PostToast(label,new("toast",label,body,"\uEA18",SuiteLink.NotificationCenter,Duration:8500,Alert:true){EventId=eventId});
+            return;
+        }
         string glyph=TideNotices.BannerLease.Category(id) switch{
             "AI 助手"=>"\uE945","即时消息" or "协作"=>"\uE8BD","浏览器"=>"\uE774",
             "影音社交"=>"\uE8D6","文件工具"=>"\uE8B7","游戏"=>"\uE7FC","开发工具"=>"\uE943",_=>"\uE715"
         };
-        PostToast(label,new("toast",label,body,glyph,SuiteLink.NotificationCenter));
+        PostToast(label,new("toast",label,body,glyph,SuiteLink.NotificationCenter){EventId=eventId});
     }
     internal static void PostToast(string label,Bubble card){
         if(native.Count>=96)native.Remove(native.MinBy(x=>x.Value).Key);
@@ -69,7 +75,7 @@ internal static class DockBubbleSignals {
         string key=$"progress:{h}:{pid}";
         int step=pct/25;
         if(progress.TryGetValue(h,out var previous) && previous.Pid==pid && previous.Step==step &&
-           now-previous.At<30000 && !MsgPopupWindow.HasKey(key))return;
+           now-previous.At<30000 && (pct==100 || !MsgPopupWindow.HasKey(key)))return;
         if(progress.Count>=96)progress.Remove(progress.MinBy(x=>x.Value.At).Key);
         progress[h]=(pid,step,now);
         try{

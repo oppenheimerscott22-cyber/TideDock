@@ -111,7 +111,7 @@ internal sealed partial class TideQuick {
         volume=Level("音量",tone[16],281,WriteVolume);
         var output=new StackPanel{Orientation=Orientation.Horizontal};
         output.Children.Add(Icon("\uE9E9",15));output.Children.Add(Icon("\uE76C",10));
-        Put(home,Button(output,"选择声音输出设备",()=>Chord(0x56,true),tone[17]),306,281,42,40);
+        Put(home,Button(output,"选择声音输出设备",AudioPage,tone[17]),306,281,42,40);
         var power=new StackPanel{Orientation=Orientation.Horizontal};
         batterySymbol=Icon("\uE83F",20);battery=Text("…",13.5);
         battery.Margin=new Thickness(5,0,0,0);
@@ -207,7 +207,12 @@ internal sealed partial class TideQuick {
             "辅助功能"=>"easeofaccess","实时字幕"=>"easeofaccess-closedcaptioning","夜间模式"=>"nightlight",
             "移动热点"=>"network-mobilehotspot","VPN"=>"network-vpn","就近共享"=>"crossdevice",
             "节能模式"=>"batterysaver",_=>"display"};
-        void Context(object sender,MouseButtonEventArgs e){e.Handled=true;Settings(uri);}
+        void Context(object sender,MouseButtonEventArgs e){
+            e.Handled=true;
+            if(name=="Wi-Fi")Wireless();
+            else if(name=="蓝牙")Bluetooth();
+            else Settings(uri);
+        }
         left.PreviewMouseRightButtonUp+=Context;
         if(right!=null)right.PreviewMouseRightButtonUp+=Context;
         var text=Put(tiles,Text(name),x-4,y+55,104,23);
@@ -233,7 +238,7 @@ internal sealed partial class TideQuick {
     void DrawPage(){
         tiles.Children.Clear();grid.Clear();
         if(!second){
-            Tile(0,"Wi-Fi","\uE701",()=>Switch(0),()=>Launch("ms-availablenetworks:"));
+            Tile(0,"Wi-Fi","\uE701",()=>Switch(0),Wireless);
             Tile(1,"蓝牙","\uE702",()=>Switch(1),Bluetooth);
             Tile(2,"飞行模式","\uE709",()=>Switch(2));
             Tile(3,"辅助功能","\uE776",Accessibility);

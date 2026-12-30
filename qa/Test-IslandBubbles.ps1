@@ -67,6 +67,15 @@ foreach($scale in 1,1.25,1.5,2){
         }
     }
 }
+foreach($n in 1..32){Add ($bubble.GetConstructors()[0].Invoke(@('balance','额度',"告警 $n",'!',$null,'',5000,[double]-1,$null,$true)))}
+Add (EventCard 33)
+if((Receive $now).Body -ne '告警 1'){throw 'ordinary notice evicted priority notice'}
+$queue.GetMethod('Clear',$instance).Invoke($q,@())
+foreach($n in 1..2){
+    $im=$bubble.GetConstructors()[0].Invoke(@('im','聊天','好','!',$null,'',5000,[double]-1,$null,$false))
+    if(!$accept.Invoke($q,@($im,[long]($now+$n)))){throw 'distinct chat messages merged after IM arbitration'}
+}
+'PASS priority queue saturation and distinct same-text IM events'
 $win=[AI_Island.Views.IslandWindow]::new()
 $type=$win.GetType()
 $song=$music.GetConstructors()[0].Invoke(@('Spotify','测试曲目','测试歌手',$true,$true,$true,$true,$null))

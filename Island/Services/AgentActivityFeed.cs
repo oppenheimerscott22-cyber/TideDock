@@ -8,15 +8,42 @@ namespace AI_Island.Services;
 
 internal readonly record struct AgentSample(string App, string Model, DateTime At, double Speed)
 {
+    internal long Output {get;init;}
+    internal int Steps {get;init;}
     internal static string Label(string? text) {
         if (string.IsNullOrWhiteSpace(text) || text.Length>110 || text.Any(char.IsControl)) return "";
         return text.Trim();
     }
 }
 
-// Observe local activity only. Never copy messages, arguments or prompts to the UI.
+// Activity samples never carry prompts, arguments or bodies. Only a successful
+// end event can emit a short, filtered local result via a separate callback.
 internal sealed class AgentActivityFeed
 {
+    internal Action<string,string,int>? Completed;
+    readonly DateTime started=DateTime.UtcNow;
+    readonly HashSet<int> reported=[];
+    Session NewSession(string app,string id){
+        var session=new Session(app);
+        session.Finish=(time,body)=>{
+            if(Completed==null || time<started || !SuiteLink.Tasks)return;
+            int key=HashCode.Combine(app,id,time.Ticks);
+            if(reported.Count>=384)reported.Clear();
+            if(reported.Add(key))Completed(app,body,key);
+        };
+        return session;
+    }
+    internal static string ResultPreview(JsonElement content){
+        if(content.ValueKind==JsonValueKind.String)return IslandTaskFeed.Preview(content.GetString());
+        if(content.ValueKind==JsonValueKind.Array){
+            foreach(var block in content.EnumerateArray().Reverse()){
+                if(Str(block,"type") is not ("text" or "output_text" or "plain_text"))continue;
+                var value=Str(block,"text");
+                if(!string.IsNullOrWhiteSpace(value))return IslandTaskFeed.Preview(value);
+            }
+        }
+        return "";
+    }
     readonly string home;
     readonly bool live;
     readonly byte[] buffer=new byte[256*1024];
@@ -33,15 +60,26 @@ internal sealed class AgentActivityFeed
         public DateTime Last,Previous,Sampled;
         public double Rate=-1;
         public string Model="", LastStep="";
+        public long Output;
+        public int Steps;
+        public Action<DateTime,string>? Finish;
+        public string Preview="";
         public void Start(DateTime time){
             Last=Previous=time; Running=true; Ended=false; Sampled=default;
+            Output=0;Steps=0;Preview="";
             Rate=-1; Model=""; LastStep="";
         }
-        public void End(DateTime time){
+        public void End(DateTime time,bool finished=false){
+            if(finished && !Ended){
+                string usage=Output>0?$"本轮已记录输出 {Output:N0} tok":"查看运行结果";
+                Finish?.Invoke(time,Preview is "" or "点击查看结果"?usage:Preview);
+            }
+            Preview="";
             Last=time; Running=false; Ended=true;
         }
         public void Count(DateTime time,long tokens,string step){
             if(tokens<=0 || step!="" && LastStep==step) return;
+            Output+=tokens;Steps++;
             var elapsed=(time-Previous).TotalSeconds;
             LastStep=step;
             if(Previous!=default && elapsed>=.25 && elapsed<1200) {
@@ -84,12 +122,15 @@ internal sealed class AgentActivityFeed
         var fields=body.Split('\t');
         if(fields.Length!=4 || !Guid.TryParse(fields[1],out var id))return;
         string key="agy:"+id.ToString("N");
-        if(fields[0]=="Stop"){sessions.Remove(key);return;}
+        if(fields[0]=="Stop"){
+            if(sessions.Remove(key,out var last))last.End(now,true);
+            return;
+        }
         if(fields[0] is not ("PreInvocation" or "PostInvocation"))return;
         if(!sessions.TryGetValue(key,out var s)){
             // A late result after Stop must not recreate a completed conversation.
             if(fields[0]!="PreInvocation")return;
-            sessions[key]=s=new Session("Antigravity");
+            sessions[key]=s=NewSession("Antigravity",key);
         }
         s.Running=true;s.Last=now;
         var label=AgentSample.Label(fields[2]);
@@ -213,19 +254,25 @@ internal sealed class AgentActivityFeed
             .GroupBy(x=>x.Value.App+":"+(x.Value.App==DshJournal.App?DshJournal.SessionId(x.Key):Path.GetFileName(x.Key)),StringComparer.OrdinalIgnoreCase)
             .Select(g=>g.MaxBy(x=>(x.Value.Last,x.Value.Ended)).Value)
             .Where(s=>s.Running)
-            .Select(s=>new AgentSample(s.App,s.Model,s.Sampled,s.Rate)).ToArray();
+            .Select(s=>new AgentSample(s.App,s.Model,s.Sampled,s.Rate){Output=s.Output,Steps=s.Steps}).ToArray();
     }
 
     internal void Tail(string path,string app){
         using var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
         long end=fs.Length;
         if(app==DshJournal.App){
-            if(!sessions.TryGetValue(path,out var run) || run.Offset>end)sessions[path]=run=new Session(app);
-            if(run.Offset<end)run.Offset=DshJournal.Read(fs,run.Offset,end,entry=>DshEvent(run,entry));
+            if(!sessions.TryGetValue(path,out var run) || run.Offset>end)sessions[path]=run=NewSession(app,DshJournal.SessionId(path));
+            if(run.Offset<end)run.Offset=DshJournal.ReadLive(fs,run.Offset,end,entry=>DshEvent(run,entry),(msg,data,time)=>{
+                if(Completed==null || !SuiteLink.Tasks || !run.Running || time<started || time<run.Last)return;
+                var text=ResultPreview(Get(msg,"content"));
+                if(text=="")text=ResultPreview(Get(data,"content"));
+                if(text=="")text=ResultPreview(Get(data,"text"));
+                run.Preview=text;
+            });
             return;
         }
         if(!sessions.TryGetValue(path,out var s)||s.Offset>end){
-            sessions[path]=s=new Session(app);
+            sessions[path]=s=NewSession(app,Path.GetFileName(path));
             s.Offset=Math.Max(0,end-1024*1024);s.Skip=s.Offset!=0;
         }
         while(s.Offset<end){
@@ -250,7 +297,7 @@ internal sealed class AgentActivityFeed
         DateTime time=e.Time;
         if(time>DateTime.UtcNow.AddMinutes(1) || time<s.Last)return;
         if(e.Type is "turn/end" or "turn/cancel" or "turn/error" or "session/end-seed"){
-            s.End(time);return;
+            s.End(time,e.Type=="turn/end" && s.Running);return;
         }
         if(e.Type=="turn/start"){
             var inherited=s.Model;
@@ -290,9 +337,12 @@ internal sealed class AgentActivityFeed
             else return;
             if(time>DateTime.UtcNow.AddMinutes(1) || time<s.Last)return;
             if(LocalTokenStats.IsBuddy(s.App)){
-                if(type is "acp-terminal-state" or "abort" or "cancelled"){s.End(time);return;}
+                if(type is "acp-terminal-state" or "abort" or "cancelled"){
+                    s.End(time,s.Running && type=="acp-terminal-state" && Str(j,"state") is "completed" or "success" or "done");return;
+                }
                 bool start=type=="message" && Str(j,"role")=="user";
                 if(start)s.Start(time);
+                if(type=="message" && Str(j,"role")=="assistant" && SuiteLink.Tasks)s.Preview=ResultPreview(Get(j,"content"));
                 if(s.Ended || type=="model-usage" && !s.Running ||
                    type is not ("message" or "reasoning" or "function_call" or "function_call_result" or "model-usage"))return;
                 s.Last=time;
@@ -333,7 +383,10 @@ internal sealed class AgentActivityFeed
             if(name!=""){if(s.Model!=name)s.Rate=-1;s.Model=name;}
             s.Running=Str(msg,"stop_reason") is not ("end_turn" or "stop_sequence" or "max_tokens" or "refusal");
             s.Count(time,Num(Get(msg,"usage"),"output_tokens"),Str(msg,"id"));
-            if(!s.Running)s.End(time);
+            if(!s.Running){
+                if(SuiteLink.Tasks)s.Preview=ResultPreview(Get(msg,"content"));
+                s.End(time,Str(msg,"stop_reason") is "end_turn" or "stop_sequence");
+            }
         }catch(Exception e) when(e is JsonException or InvalidOperationException or ArgumentException or FormatException){}
     }
 }

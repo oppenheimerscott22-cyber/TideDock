@@ -19,6 +19,7 @@ public sealed partial class DesktopPanel {
     Action? stopFiles,resumeFiles;
     Func<KeyEventArgs,bool>? filePreviewKey;
     ListBox? dragOrigin;
+    public Action<bool>? FileDragChanged {get;set;}
     static string SizeText(long bytes){
         double val=bytes;int i=0;while(val>=1024&&i<4){i++;val/=1024;}
         return val.ToString(i==0?"0":"0.#")+" "+new[]{"B","KB","MB","GB","TB"}[i];
@@ -28,6 +29,7 @@ public sealed partial class DesktopPanel {
         var opts=new EnumerationOptions{IgnoreInaccessible=true,AttributesToSkip=FileAttributes.System|FileAttributes.Hidden};
         foreach(var file in new DirectoryInfo(path).EnumerateFileSystemInfos("*",opts)){
             cancel.ThrowIfCancellationRequested();
+            if(!OrdinaryName(file.Name))continue;
             try{
                 var stamp=file.LastWriteTime;long length=file is FileInfo f?f.Length:-1;
                 var type=length<0?"文件夹":string.IsNullOrEmpty(file.Extension)?"文件":file.Extension.TrimStart('.').ToUpperInvariant()+" 文件";
@@ -73,9 +75,10 @@ public sealed partial class DesktopPanel {
                 // Copy only. Moving/deleting originals is not a panel operation.
                 var data=new DataObject(DataFormats.FileDrop,paths,false);
                 dragOrigin=list;
+                FileDragChanged?.Invoke(true);
                 DragDrop.DoDragDrop(list,data,DragDropEffects.Copy);
             }catch(COMException){Note("未能开始拖放，原文件未改动");}
-            finally{dragOrigin=null;}
+            finally{dragOrigin=null;FileDragChanged?.Invoke(false);}
         };
     }
     sealed class FileSide(Func<FolderTab> tab){
@@ -102,42 +105,147 @@ public sealed partial class DesktopPanel {
     FrameworkElement FilesPage(){
         var shell=Box();
         var root=Put(shell,Box("*","46 54 48 * 36"));
-        var first=Put(root,Box("a * 134"));
-        var strip=Put(first,Row());
+        const double tabInset=12;
+        var first=Put(root,Box("a * 222"));
+        var strip=Put(first,Pad(Row(),tabInset,0,0,0));
+        // Keep the layout selector and drag target reachable even with seven tabs.
+        strip.ClipToBounds=true;
+        void FitTabs(){
+            int count=strip.Children.Count-1;
+            if(count<1)return;
+            double available=Math.Max(0,first.ActualWidth-first.ColumnDefinitions[2].Width.Value-32-tabInset);
+            strip.MaxWidth=available;
+            double width=Math.Clamp((available-38)/count-4,0,206);
+            for(int i=0;i<count;i++)((FrameworkElement)strip.Children[i]).Width=width;
+        }
+        first.SizeChanged+=(_,e)=>{if(e.WidthChanged)FitTabs();};
         DragGrip(first,1);
-        var frame=Put(root,Box("186 1 * 0 0"),0,3);
+        var frame=Put(root,Box("186 1 *"),0,3);
+        var panes=Put(frame,Box("* 0 0","* 0 0"),2);
         var shortcuts=new StackPanel();
         Put(frame,Pad(Scroll(shortcuts),8,6,8,6));
         Put(frame,new Border{Background=Line},1);
-        Put(frame,new Border{Background=Line},3);
         var rules=book.Get("Explorer","Grid#CommandBarControlRootGrid");
         Put(root,new Border{Background=B(rules["BorderBrush"]),Height=1,VerticalAlignment=VerticalAlignment.Bottom},0,2);
         var other=new FolderTab(DownloadsFolder());
         if(!Directory.Exists(other.Path))other.Path=Folder(Environment.SpecialFolder.UserProfile);
         var leftSide=new FileSide(()=>tabs[current]);
         var rightSide=new FileSide(()=>other);
+        var third=new FolderTab(leftSide.Path);
+        var fourth=new FolderTab(other.Path);
+        FileSide[] sides=[leftSide,rightSide,new(()=>third),new(()=>fourth)];
         var active=leftSide;
+        var follow=FollowSources(root,sides);
+        var channelRail=new StackPanel{Visibility=Visibility.Collapsed};
+        var edit=Put(root,Pad(Box("148 8 * 8 80 72"),12,0,12,0),0,2);
+        edit.Visibility=Visibility.Collapsed;
+        var appName=Field(edit,"软件名称",0);
+        var folderName=Field(edit,"接收文件夹路径（可粘贴）",2);
+        TextBlock CenterCaption(string name,double size,Brush color,bool bold=false){
+            var text=Txt(name,size,color,bold);
+            text.TextAlignment=TextAlignment.Center;
+            text.HorizontalAlignment=HorizontalAlignment.Center;
+            return text;
+        }
+        void Channels(){
+            channelRail.Children.Clear();
+            Put(channelRail,Btn(Label("\uE710","新增来源"),"添加软件或接收目录",EditSource));
+            Put(channelRail,Btn(Label("\uE8B7","管理目录"),InboxRoots,()=>active.Go(InboxRoots)));
+            foreach(var name in InboxNames())
+                Put(channelRail,Btn(Pad(Txt(name,13.5,Ink),36,0,4,0),name,()=>active.Go(ChannelPrefix+name),0,32));
+        }
+        void ShowChannels()=>channelRail.Visibility=active.Path is Inbox or InboxRoots||IsChannel(active.Path)?Visibility.Visible:Visibility.Collapsed;
+        void EditSource(){
+            appName.Text=IsChannel(active.Path)?active.Path[ChannelPrefix.Length..]:"";
+            var path=(active.List.SelectedItem as Item)?.Path??active.Path;
+            folderName.Text=Virtual(path)?"":File.Exists(path)?Path.GetDirectoryName(path)??"":ValidSource(path)?path:"";
+            active.Tools.Visibility=Visibility.Collapsed;
+            edit.Visibility=Visibility.Visible;FileReveal(edit);
+            (appName.Text.Length==0?appName:folderName).Focus();
+        }
+        void EndEdit(){
+            edit.Visibility=Visibility.Collapsed;active.Tools.Visibility=Visibility.Visible;
+        }
+        void RefreshInbox(){
+            foreach(var pane in sides)
+                if(pane.Body.Visibility==Visibility.Visible&&FollowView(pane.Path))pane.Refresh();
+        }
+        void BindSource(){
+            var name=appName.Text.Trim();
+            if(name.Length is 0 or >24||name.Contains('|')||name.Any(char.IsControl)){Note("请输入 1–24 字的软件名，不含 |");return;}
+            name=InboxNames().FirstOrDefault(n=>PathOrder.Equals(n,name))??name;
+            var path=folderName.Text.Trim().Trim('"');
+            try{
+                if(!ValidSource(path))throw new ArgumentException();
+                path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                if(!ValidSource(path)||new DriveInfo(path).DriveType==DriveType.Network||!Directory.Exists(path))throw new ArgumentException();
+            }catch(Exception ex) when(ex is ArgumentException or IOException or NotSupportedException){Note("请输入现有的本地文件夹，不要选整个盘");return;}
+            var prior=InboxSources.FirstOrDefault(x=>PathOrder.Equals(ReadInboxSource(x).Path,path));
+            if(prior!=null){Note("该目录已绑定至 "+ReadInboxSource(prior).Name+"，请先从收件来源移除");return;}
+            InboxSources=[..InboxSources,name+"|"+path];InboxChanged?.Invoke(InboxSources);
+            EndEdit();RefreshInbox();active.Search.Clear();active.Go(ChannelPrefix+name);Note("已绑定至 "+name+"，不移动原件");
+        }
+        Put(edit,Btn(CenterCaption("保存",14,Ink,true),"保存来源",BindSource),4);
+        Put(edit,Btn(CenterCaption("取消",14,Soft),"取消",EndEdit),5);
+        edit.PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.Enter){e.Handled=true;BindSource();}
+            else if(e.Key==Key.Escape){e.Handled=true;EndEdit();}
+        };
+        int mode=1;
+        double fractionX=.5,fractionY=.5;
         bool split=false;
-        var splitText=Txt("双栏  F6",13.5,Ink,true);
-        var label=Box("32 *");Put(label,Glyph("\uE89F",16));Put(label,splitText,1);
-        Put(first,Btn(label,"切换双栏 · F6",ToggleSplit,126,34),2);
+        string? movingTab=null;
+        GridSplitter vertical=null!,horizontal=null!;
+        var modes=Put(first,Row(),2);
+        modes.VerticalAlignment=VerticalAlignment.Center;
+        var choices=new List<Border>();
         void Activate(FileSide side){
             active=side;
-            foreach(var s in new[]{leftSide,rightSide}){
+            ShowChannels();
+            foreach(var s in sides){
                 s.Nav.Visibility=s.Tools.Visibility=s.Status.Visibility=s==side?Visibility.Visible:Visibility.Collapsed;
                 s.Header.Background=s==side?selectedTab:Clear;
             }
+            if(edit.Visibility==Visibility.Visible)active.Tools.Visibility=Visibility.Collapsed;
         }
-        void ToggleSplit(){
-            split=!split;
-            splitText.Text=split?"单栏  F6":"双栏  F6";
-            frame.ColumnDefinitions[3].Width=new GridLength(split?1:0);
-            frame.ColumnDefinitions[4].Width=split?new GridLength(1,GridUnitType.Star):new GridLength(0);
-            rightSide.Body.Visibility=leftSide.Header.Visibility=split?Visibility.Visible:Visibility.Collapsed;
+        GridSplitter Splitter(bool across){
+            var bar=Put(panes,new GridSplitter{Background=Line,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,
+                ResizeDirection=across?GridResizeDirection.Columns:GridResizeDirection.Rows,ResizeBehavior=GridResizeBehavior.PreviousAndNext,
+                ToolTip="拖动调整比例，双击平分"},across?1:0,across?0:1);
+            if(across)Grid.SetRowSpan(bar,3);else Grid.SetColumnSpan(bar,3);
+            bar.MouseDoubleClick+=(_,e)=>{if(across)fractionX=.5;else fractionY=.5;Resize();e.Handled=true;};
+            bar.DragCompleted+=(_,_)=>{
+                if(across)fractionX=Math.Clamp(panes.ColumnDefinitions[0].ActualWidth/Math.Max(1,panes.ActualWidth-6),.26,.74);
+                else fractionY=Math.Clamp(panes.RowDefinitions[0].ActualHeight/Math.Max(1,panes.ActualHeight-6),.32,.68);
+            };
+            return bar;
+        }
+        vertical=Splitter(true);horizontal=Splitter(false);
+        void Resize(){
+            bool x=mode is 2 or 4,y=mode is 3 or 4;
+            vertical.Visibility=x?Visibility.Visible:Visibility.Collapsed;
+            horizontal.Visibility=y?Visibility.Visible:Visibility.Collapsed;
+            var c=panes.ColumnDefinitions;var r=panes.RowDefinitions;
+            c[0].MinWidth=c[2].MinWidth=x?220:0;r[0].MinHeight=r[2].MinHeight=y?145:0;
+            c[0].Width=new(x?fractionX:1,GridUnitType.Star);c[1].Width=new(x?6:0);c[2].Width=new(x?1-fractionX:0,GridUnitType.Star);
+            r[0].Height=new(y?fractionY:1,GridUnitType.Star);r[1].Height=new(y?6:0);r[2].Height=new(y?1-fractionY:0,GridUnitType.Star);
+        }
+        void Layout(int next){
+            mode=next;split=mode!=1;Resize();
+            for(int i=0;i<choices.Count;i++)choices[i].Background=i+1==mode?selectedTab:Clear;
+            for(int i=0;i<4;i++){
+                var side=sides[i];bool visible=i==0 || i==1&&split || mode==4;
+                Grid.SetColumn(side.Body,i%2==1&&mode!=3?2:0);Grid.SetRow(side.Body,i>=2||i==1&&mode==3?2:0);
+                side.Header.Visibility=split?Visibility.Visible:Visibility.Collapsed;
+                bool was=side.Body.Visibility==Visibility.Visible;
+                side.Body.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+                if(!visible){side.Cancel();side.List.ItemsSource=null;}
+                else if(!was){side.Refresh();FileReveal(side.Body);}
+            }
             Activate(leftSide);
-            if(split){rightSide.Refresh();FileReveal(rightSide.Body);}
-            else rightSide.Cancel();
+            follow();
         }
+        void ToggleSplit()=>Layout(split?1:2);
         void AddTab(){
             if(tabs.Count==7){Note("最多同时打开 7 个标签页");return;}
             tabs.Add(new(active.Path){Query=active.Tab.Query});current=tabs.Count-1;
@@ -149,23 +257,53 @@ public sealed partial class DesktopPanel {
             Activate(leftSide);leftSide.Refresh();
         }
         void DrawTabs(){
-            strip.Children.Clear();strip.Margin=new(10,2,0,0);
+            strip.Children.Clear();
             for(int j=0;j<tabs.Count;j++){
                 int k=j;string dir=tabs[k].Path,title=Virtual(dir)?dir:new DirectoryInfo(dir).Name;
                 var tab=Box("* 32");
-                Put(tab,Btn(Label("\uE8B7",title),dir,()=>{current=k;Activate(leftSide);leftSide.Refresh();},0,34));
+                Point? from=null;
+                tab.PreviewMouseLeftButtonDown+=(_,e)=>from=e.GetPosition(tab);
+                tab.PreviewMouseMove+=(_,e)=>{
+                    if(e.LeftButton!=MouseButtonState.Pressed){from=null;return;}
+                    if(from is not {} start||(e.GetPosition(tab)-start).Length<8)return;
+                    from=null;e.Handled=true;Mouse.Capture(null);
+                    if(!split)Layout(2);
+                    movingTab=dir;
+                    try{DragDrop.DoDragDrop(tab,new DataObject("TideDock.Tab",dir),DragDropEffects.Link);}
+                    catch(COMException){Note("未能拖放标签");}
+                    finally{movingTab=null;}
+                };
+                tab.PreviewMouseDown+=(_,e)=>{if(e.ChangedButton==MouseButton.Middle){e.Handled=true;RemoveTab(k);}};
+                Put(tab,Btn(Label("\uE8B7",title),dir,()=>{current=k;Activate(leftSide);leftSide.Refresh();},0,36));
                 Put(tab,Tool("\uE711","关闭标签页",()=>RemoveTab(k),30),1);
-                var wrap=Put(strip,Pad(Tile(tab,k==current?selectedTab:Clear,8),0,0,4,0));wrap.Width=Math.Min(206,822d/tabs.Count-4);
+                Put(strip,Pad(Tile(tab,k==current?selectedTab:Clear,8),0,0,4,0));
             }
             Put(strip,Tool("\uE710","新标签页",AddTab));
+            FitTabs();
         }
-        SetupSide(leftSide,false);
-        SetupSide(rightSide,true);
-        Activate(leftSide);
-        rightSide.Body.Visibility=leftSide.Header.Visibility=Visibility.Collapsed;
+        for(int i=0;i<sides.Length;i++)SetupSide(sides[i],i);
+        foreach(var (id,name) in new[]{(1,"单"),(2,"左右"),(3,"上下"),(4,"四格")}){
+            var button=Btn(CenterCaption(id==1?"单栏":name,13,Ink,true),name+"布局",()=>Layout(id),52,36);
+            AutomationProperties.SetAutomationId(button,"FileLayout"+id);
+            var option=Tile(button,Clear,8);
+            choices.Add(Put(modes,option));
+        }
+        Layout(1);
         reload=()=>leftSide.Refresh();
-        stopFiles=()=>{leftSide.Cancel();rightSide.Cancel();closePreview?.Invoke();};
-        resumeFiles=()=>{leftSide.Refresh();if(split)rightSide.Refresh();};
+        setQuery=q=>{active.Search.Text=q;active.Search.Focus();active.Search.SelectAll();};
+        void SaveDesk(){
+            if(workHome!=null)SaveWorkspace(workHome,new(tabs.Select(t=>t.Path).ToArray(),current,
+                sides.Skip(1).Select(side=>side.Path).ToArray(),mode,fractionX,fractionY,Array.IndexOf(sides,active)));
+        }
+        restoreWorkspace=state=>{
+            tabs.Clear();tabs.AddRange(state.Paths.Select(p=>new FolderTab(p)));current=state.Selected;
+            for(int i=1;i<4;i++)sides[i].Tab.Path=state.Extra[i-1];
+            fractionX=state.X;fractionY=state.Y;Layout(state.Mode);leftSide.Refresh();
+            if(sides[state.Active].Body.Visibility==Visibility.Visible)Activate(sides[state.Active]);
+        };
+        stopFiles=()=>{SaveDesk();foreach(var s in sides)s.Cancel();closePreview?.Invoke();};
+        resumeFiles=()=>{foreach(var s in sides)if(s.Body.Visibility==Visibility.Visible)s.Refresh();};
+        openOmni=()=>ShowOmni(shell,root,p=>active.Go(p),()=>ShowSpace(shell,root,active.Path,p=>active.Go(p)));
         fileKey=key=>{
             switch(key){
                 case Key.F5:active.Refresh();break;
@@ -181,11 +319,23 @@ public sealed partial class DesktopPanel {
         void Place(string icon,string name,string p){
             if(!string.IsNullOrEmpty(p))Put(shortcuts,Btn(Label(icon,name),name,()=>active.Go(p),0,36));
         }
-        Place("\uE721","全局搜索   Ctrl+K",Global);
+        Put(shortcuts,Btn(Label("\uE721","超级搜索"),"应用、设置、文件 · Ctrl+P",()=>openOmni(),0,36));
+        Put(shortcuts,Btn(Label("\uE9D2","空间分析"),"分析选中目录或当前路径",()=>{
+            string path=active.List.SelectedItem is Item {Folder:true} folder?folder.Path:active.Path;
+            ShowSpace(shell,root,path,p=>active.Go(p));
+        },0,36));
+        Put(shortcuts,Btn(Label("\uE8B1","文件索引"),"管理本地索引",()=>ShowCatalog(shell,root),0,36));
+        var globalLabel=Label("\uE721","全局搜索");
+        globalLabel.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        Put(globalLabel,Pad(Txt("Ctrl+K",12.5,Soft),2,0,5,0),2);
+        Put(shortcuts,Btn(globalLabel,"全局搜索   Ctrl+K",()=>active.Go(Global),0,36));
+        Put(shortcuts,Btn(Label("\uE74D","智能回收站"),"智能回收站",()=>ShowSmartBin(shell,root),0,36));
         Place("\uE715",Inbox,Inbox);
+        Put(shortcuts,channelRail);updateChannels=Channels;Channels();
         Place("\uE770",Computer,Computer);
         Place("\uE80F","主页",Folder(Environment.SpecialFolder.UserProfile));
         Place("\uE7F4","桌面",Folder(Environment.SpecialFolder.DesktopDirectory));
+        Put(shortcuts,Btn(Label("\uE8B7","桌面收纳"),"桌面收纳",()=>ShowOrganizers(shell,root,p=>active.Go(p)),0,36));
         Place("\uE896","下载",DownloadsFolder());Place("\uE8A5","文档",Folder(Environment.SpecialFolder.MyDocuments));
         Place("\uEB9F",Pictures,Pictures);Place("\uE8D6","音乐",Folder(Environment.SpecialFolder.MyMusic));Place("\uE714",Videos,Videos);
         Place("\uE8B7",Sources,Sources);Place("\uE8B7",InboxRoots,InboxRoots);
@@ -194,13 +344,24 @@ public sealed partial class DesktopPanel {
         leftSide.Refresh();
         return Pane(shell,book.ExplorerGlass());
 
-        void SetupSide(FileSide side,bool right){
+        void SetupSide(FileSide side,int number){
+            bool right=number!=0;
             var address=side.Nav=Put(root,Pad(Box("38 38 38 38 * 12 290"),12,0,14,0),0,1);
             var location=side.Location=Field(address,"文件夹路径",4);
             var search=side.Search=Field(address,"筛选当前列表 · Ctrl+K 全局搜索",6);
             var toolbar=side.Tools=Put(root,Pad(Row(),12,0,12,0),0,2);
             var status=side.Status=Put(root,Pad(Txt("",12,Soft),18,0,458,0),0,4);
-            var body=side.Body=Put(frame,Box("*","a 36 *"),right?4:2);
+            var body=side.Body=Put(panes,Box("*","a 36 *"));
+            body.AllowDrop=true;
+            body.PreviewDragOver+=(_,e)=>{
+                if(movingTab==null)return;
+                e.Effects=DragDropEffects.Link;e.Handled=true;
+            };
+            body.PreviewDrop+=(_,e)=>{
+                if(movingTab is not {} path)return;
+                e.Handled=true;e.Effects=DragDropEffects.Link;
+                Activate(side);side.Go(path);
+            };
             var badge=Box("38 38 *");
             var caption=Put(badge,Pad(Txt("",13,Ink,true),4,0,4,0),2);
             side.Header=Put(body,Pad(Tile(badge,Clear,8),6,0,6,0));
@@ -208,20 +369,33 @@ public sealed partial class DesktopPanel {
             body.GotKeyboardFocus+=(_,_)=>{if(active!=side)Activate(side);};
             var head=Put(body,Box("* 182 125 90"),0,1);
             var list=side.List=Put(body,new ListBox{Background=hit,BorderThickness=new(0),HorizontalContentAlignment=HorizontalAlignment.Stretch,Foreground=Ink},0,2);
-            AutomationProperties.SetName(list,right?"右栏内容":"当前文件夹内容");
+            AutomationProperties.SetName(list,number>1?$"第{number+1}栏内容":right?"右栏内容":"当前文件夹内容");
             side.DropCue=Put(body,new Border{BorderBrush=Accent,BorderThickness=new(1.5),CornerRadius=new(10),Margin=new(3),
                 IsHitTestVisible=false,Visibility=Visibility.Collapsed},0,2);
             EnableFileDrag(list);EnableTransfer(side,()=>split);
+            WireFileMenu(shell,root,side,()=>{
+                foreach(var pane in sides)if(pane.Body.Visibility==Visibility.Visible)pane.Refresh();
+            });
+            list.PreviewMouseDown+=(_,e)=>{
+                if(e.ChangedButton==MouseButton.Middle && e.OriginalSource is DependencyObject obj &&
+                    ItemsControl.ContainerFromElement(list,obj) is ListBoxItem {Content:Item {Folder:true} dir}){
+                    e.Handled=true;
+                    if(tabs.Count>=7){Note("最多同时打开 7 个标签页");return;}
+                    tabs.Add(new(dir.Path));current=tabs.Count-1;Activate(leftSide);leftSide.Refresh();
+                }
+            };
             ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
             VirtualizingPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
             var hint=Put(body,Txt("",14,Soft),0,2);
             hint.HorizontalAlignment=HorizontalAlignment.Center;hint.IsHitTestVisible=false;
-            static void Fit(Grid row,bool narrow){
-                row.ColumnDefinitions[1].Width=new(narrow?0:182);
-                row.ColumnDefinitions[2].Width=new(narrow?100:125);
-                row.ColumnDefinitions[3].Width=new(narrow?0:90);
-            }
-            head.SizeChanged+=(_,_)=>Fit(head,head.ActualWidth<620);
+            // Follow the actual list viewport, including the theme's padding and scrollbar.
+            head.SizeChanged+=(_,_)=>FitFileColumns(head);
+            list.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{
+                if(e.ViewportWidthChange==0 || e.OriginalSource is not ScrollViewer viewer ||
+                    viewer.Template?.FindName("PART_ScrollContentPresenter",viewer) is not ScrollContentPresenter view)return;
+                double inset=view.TranslatePoint(new Point(0,0),list).X;
+                head.Margin=new(Math.Max(0,inset),0,Math.Max(0,list.ActualWidth-inset-view.ActualWidth),0);
+            }));
             MakeRows(list);
             var headings=new List<TextBlock>();
             string[] columns=["名称","修改日期","类型","大小"];
@@ -233,10 +407,11 @@ public sealed partial class DesktopPanel {
             Put(badge,Tool("\uE74A","向上",Up),1);
             for(int i=0;i<4;i++){
                 int col=i;var text=Txt(columns[i],13,Ink,true);headings.Add(text);
-                Put(head,Btn(Pad(text,8,0,0,0),columns[i],()=>{reverse=sort==col&&!reverse;sort=col;Paint();},0,32),i);
+                Put(head,Btn(Pad(text,i==0?33:4,0,4,0),columns[i],()=>{reverse=sort==col&&!reverse;sort=col;Paint();},0,32),i);
             }
             void Cancel(){
                 reading?.Cancel();reading=null;
+                if(!side.Body.IsVisible){data=[];list.ItemsSource=null;}
                 side.DropCue.Visibility=Visibility.Collapsed;
             }
             side.Cancel=Cancel;
@@ -261,7 +436,7 @@ public sealed partial class DesktopPanel {
                 foreach(var prior in selected)if(rows.Contains(prior))list.SelectedItems.Add(prior);
                 hint.Text=rows.Count==0?(complete?"未找到匹配项":"正在搜索…"):"";
                 status.Text=(complete?"":"搜索中   ·   ")+(rows.Count>=SearchLimit?"已显示前 500 项，请细化关键词":$"{rows.Count} 项")+
-                    (deep?"   ·   本地固定磁盘":"   ·   系统索引和常用目录   ·   按 Enter 深搜本地磁盘");
+                    (deep?"   ·   本地固定磁盘":"   ·   本地快照 / 系统索引 / 常用目录   ·   Enter 实时深搜");
             }
             async void Find(bool deep){
                 Cancel();
@@ -269,7 +444,7 @@ public sealed partial class DesktopPanel {
                 data=[];list.ItemsSource=null;sort=-1;
                 if(query.Length==0){
                     hint.Text="输入文件名、拼音或首字母";
-                    status.Text="即时搜索常用目录和系统索引    ·    Enter 深搜本地磁盘";
+                    status.Text="优先匹配本地快照    ·    Enter 实时深搜本地磁盘";
                     return;
                 }
                 var read=reading=new CancellationTokenSource();
@@ -283,7 +458,8 @@ public sealed partial class DesktopPanel {
                             if(!dead&&reading==read)ShowResults(rows,false,deep);
                         });
                     }
-                    var rows=await Task.Run(()=>Discover(query,deep,sources,inbox,token,Publish),token);
+                    var home=workHome;
+                    var rows=await Task.Run(()=>Discover(query,deep,sources,inbox,token,Publish,home),token);
                     if(!dead&&reading==read)ShowResults(rows,true,deep);
                 }catch(OperationCanceledException){}
                 catch{if(reading==read){hint.Text="搜索暂不可用";status.Text="请刷新重试";}}
@@ -292,12 +468,15 @@ public sealed partial class DesktopPanel {
             async void Load(){
                 ++folderGeneration;Cancel();
                 var dir=side.Path;
-                if(loaded!=dir){loaded=dir;reverse=dir is Pictures or Videos or Inbox;sort=reverse?1:0;}
+                follow();
+                if(side==active)ShowChannels();
+                if(loaded!=dir){loaded=dir;reverse=dir is Pictures or Videos or Inbox||IsChannel(dir);sort=reverse?1:0;}
                 string[] names=dir switch{
                     Computer=>["驱动器","可用空间","格式","总容量"],
                     Sources or InboxRoots=>["文件夹路径","状态","来源",""],
                     Pictures or Videos or Global=>["名称","修改日期","所在目录","大小"],
                     Inbox=>["名称","修改日期","来源","大小"],
+                    _ when IsChannel(dir)=>["名称","修改日期","来源","大小"],
                     _=>["名称","修改日期","类型","大小"]
                 };
                 for(int i=0;i<headings.Count;i++){
@@ -308,7 +487,7 @@ public sealed partial class DesktopPanel {
                     button.Visibility=names[i]==""?Visibility.Hidden:Visibility.Visible;
                 }
                 changing=true;
-                location.Text=dir;caption.Text=(right?"右   /   ":"左   /   ")+(Virtual(dir)?dir:new DirectoryInfo(dir).Name);
+                location.Text=dir;caption.Text=($"{number+1}   /   ")+(Virtual(dir)?dir:new DirectoryInfo(dir).Name);
                 if(search.Tag is TextBlock placeholder)placeholder.Text=dir==Global?"拼音或文件名 · Enter 全盘":"筛选当前列表 · Ctrl+K 全局搜索";
                 search.Text=dir==Global?side.Tab.Query:"";changing=false;
                 if(!right)DrawTabs();
@@ -319,12 +498,14 @@ public sealed partial class DesktopPanel {
                 try{
                     var items=await Task.Run(()=>dir switch{
                         Computer=>Drives(),
-                        Inbox or InboxRoots=>Incoming(ReceiveFolders(inbox),dir==InboxRoots,token),
-                        Pictures or Videos or Sources=>Library(dir,AutoFolders(),sources,token),
+                        Inbox or InboxRoots=>Incoming(PanelInbox(inbox,token),dir==InboxRoots,token),
+                        _ when IsChannel(dir)=>ReadChannel(PanelInbox(inbox,token),false,token,dir[ChannelPrefix.Length..]),
+                        Pictures or Videos or Sources=>MediaWithInbox(dir,AutoFolders(),sources,PanelInbox(inbox,token),token),
                         _=>Items(dir,token)
                     },token);
                     if(dead||reading!=read||page!=0)return;
                     data=items;Paint();
+                    if(IsChannel(dir)&&items.Count==0)hint.Text="暂无收件 · 点「新增来源」绑定接收文件夹";
                     if(dir==Inbox)status.Text=$"{items.Count} 项   ·   按文件修改时间排序   ·   F5 刷新   ·   可按来源筛选";
                 }catch(OperationCanceledException){}
                 catch{if(reading==read){hint.Text="当前目录不可用，请返回上一级。";status.Text="未能读取";}}
@@ -363,9 +544,15 @@ public sealed partial class DesktopPanel {
                 else return;
                 e.Handled=true;
             };
-            void Command(string icon,string text,Action action,double width)=>Put(toolbar,Btn(Label(icon,text),text,action,width,34));
+            void Command(string icon,string text,Action action,double width){
+                var group=Box("a 8 a");
+                group.HorizontalAlignment=HorizontalAlignment.Center;
+                Put(group,Glyph(icon));
+                Put(group,Txt(text,13.5),2);
+                Put(toolbar,Btn(group,text,action,width,36));
+            }
             Command("\uE8E5","打开",()=>Launch(list.SelectedItem as Item),84);
-            Command("\uE890","预览",Preview,82);
+            Command("\uE890","预览",Preview,84);
             string? Target()=> (list.SelectedItem as Item)?.Path??(Virtual(side.Path)?null:side.Path);
             Command("\uE8C8","复制路径",()=>{if(Target() is not {} path){Note("请先选中项目");return;}Clipboard.SetText(path);Note("路径已复制");},112);
             Command("\uE838","所在文件夹",()=>{
@@ -380,17 +567,19 @@ public sealed partial class DesktopPanel {
             },145);
             Put(toolbar,Pad(new Border{Width=1,Height=19,Background=Line},4,0,8,0));
             void Source(bool inbox,bool remove){
+                if(inbox&&!remove){EditSource();return;}
                 var path=Target();
                 if(path!=null && File.Exists(path))path=Path.GetDirectoryName(path);
                 var sources=inbox?InboxSources:MediaSources;
                 if(path==null||!ValidSource(path)||(!remove&&!Directory.Exists(path))){Note("请选择本地文件夹，不要选整个盘");return;}
-                if(remove!=sources.Contains(path,PathOrder)){Note(remove?"只能移除手动添加的来源":"该来源已添加");return;}
-                string[] next=remove?sources.Where(x=>!PathOrder.Equals(x,path)).ToArray():[..sources,path];
-                if(inbox){InboxSources=next;InboxChanged?.Invoke(next);}
+                bool Same(string x)=>PathOrder.Equals(inbox?ReadInboxSource(x).Path:x,path);
+                if(remove!=sources.Any(Same)){Note(remove?"只能移除手动添加的来源":"该来源已添加");return;}
+                string[] next=remove?sources.Where(x=>!Same(x)).ToArray():[..sources,path];
+                if(inbox){InboxSources=next;InboxChanged?.Invoke(next);RefreshInbox();Note("已解除绑定，原件未改动");return;}
                 else{MediaSources=next;SourcesChanged?.Invoke(next);}
                 Note(remove?"已移除手动来源，原件未改动":"已添加来源，不移动原件");
-                foreach(var pane in new[]{leftSide,rightSide})
-                    if((split||pane==leftSide)&&pane.Path is Inbox or InboxRoots or Sources or Videos or Pictures)pane.Refresh();
+                foreach(var pane in sides)
+                    if(pane.Body.Visibility==Visibility.Visible&&pane.Path is Inbox or InboxRoots or Sources or Videos or Pictures)pane.Refresh();
             }
             void SourceButtons(bool inbox,string caption){
                 Put(toolbar,Pad(Txt(caption,13,Soft,true),15,0,4,0));
@@ -399,6 +588,12 @@ public sealed partial class DesktopPanel {
             }
             SourceButtons(false,Sources);SourceButtons(true,InboxRoots);
         }
+    }
+    static void FitFileColumns(Grid row){
+        bool narrow=row.ActualWidth<600;
+        row.ColumnDefinitions[1].Width=new(narrow?0:182);
+        row.ColumnDefinitions[2].Width=new(narrow?100:125);
+        row.ColumnDefinitions[3].Width=new(narrow?0:90);
     }
     void MakeRows(ListBox list){
         var rowTemplate=new DataTemplate(typeof(Item));
@@ -415,17 +610,13 @@ public sealed partial class DesktopPanel {
                     cell.ToolTip=new ToolTip{Content=text,HasDropShadow=false};
                 }
                 var line=Put(cell,Box("* 182 125 90"));
-                void Size(){
-                    bool narrow=cell.ActualWidth<600;
-                    line.ColumnDefinitions[1].Width=new(narrow?0:182);
-                    line.ColumnDefinitions[2].Width=new(narrow?100:125);
-                    line.ColumnDefinitions[3].Width=new(narrow?0:90);
-                }
-                Size();line.SizeChanged+=(_,_)=>Size();
+                line.SizeChanged+=(_,_)=>FitFileColumns(line);
                 var title=Put(line,Box("34 *"));
                 Put(title,Glyph(data.Folder?"\uE8B7":"\uE8A5",17,data.Folder?folderInk:Accent));
                 Put(title,Pad(Txt(data.Name,13.5),0,0,10,0),1);
-                Put(line,Txt(data.Stamp,13,Soft),1);Put(line,Txt(data.Type,13,Soft),2);Put(line,Txt(data.Size,13,Soft),3);
+                Put(line,Pad(Txt(data.Stamp,13,Soft),5,0,5,0),1);
+                Put(line,Pad(Txt(data.Type,13,Soft),5,0,5,0),2);
+                Put(line,Pad(Txt(data.Size,13,Soft),5,0,5,0),3);
             }
             if(cell.Tag==null){cell.Tag=true;cell.DataContextChanged+=(_,_)=>Render();}Render();
         }));
@@ -436,7 +627,10 @@ public sealed partial class DesktopPanel {
         itemStyle.Setters.Add(new Setter(TemplateProperty,new ControlTemplate(typeof(ListBoxItem)){VisualTree=border}));
         itemStyle.Setters.Add(new Setter(BackgroundProperty,Clear));
         foreach(var pair in new[]{(IsMouseOverProperty,Hover),(ListBoxItem.IsSelectedProperty,Line)}){
-            var tr=new Trigger{Property=pair.Item1,Value=true};tr.Setters.Add(new Setter(BackgroundProperty,pair.Item2));itemStyle.Triggers.Add(tr);
+            // Sealing the row style must not freeze the shared live theme.
+            var tr=new Trigger{Property=pair.Item1,Value=true};
+            tr.Setters.Add(new Setter(BackgroundProperty,new System.Windows.Data.Binding{Source=pair.Item2,Mode=System.Windows.Data.BindingMode.OneWay}));
+            itemStyle.Triggers.Add(tr);
         }
         list.ItemContainerStyle=itemStyle;
     }

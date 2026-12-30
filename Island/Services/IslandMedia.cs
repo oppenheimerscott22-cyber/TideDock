@@ -53,10 +53,15 @@ internal static partial class IslandMedia {
             _ when key.Contains("aimp")=>"AIMP",
             _ when key.Contains("zunemusic")=>"媒体播放器",
             _ when key.Contains("potplayer")=>"PotPlayer",
-            _ when key.Contains("bilibili")=>"哔哩哔哩",
+            _ when key.Contains("bilibili")||key=="哔哩哔哩"=>"哔哩哔哩",
             _ when key.Contains("msedge")||key.Contains("microsoftedge")=>"Microsoft Edge",
             _ when key.Contains("chrome")=>"Chrome",
             _ when key.Contains("firefox")=>"Firefox",
+            _ when key.Contains("microsoft.media.player")||key=="music.ui"=>"媒体播放器",
+            _ when key.Contains("video.ui")||key.Contains("zunevideo")=>"电影和电视",
+            _ when key.Contains("qqlive")||key=="videomanagerentry"=>"腾讯视频",
+            _ when key.Contains("iqiyi")||key.Contains("qyclient")=>"爱奇艺",
+            _ when key.Contains("youku")=>"优酷",
             _ when key.Contains("vlc")=>"VLC",
             _=>"媒体播放"
         };
@@ -64,8 +69,9 @@ internal static partial class IslandMedia {
     internal static void Configure(bool on){
         if(on==enabled)return;
         enabled=on;++revision;
-        WatchPlayers(on);
-        if(on){Queue();return;}
+        WatchPlayers(on);WatchVideo(on);
+        if(on){ScanWindows();Queue();return;}
+        ResetCatalog();
         manual=false;again=false;last=null;target=null;
         Unwatch();
         if(manager!=null){
@@ -84,6 +90,7 @@ internal static partial class IslandMedia {
     static void Selected(Manager s,CurrentSessionChangedEventArgs e)=>Queue();
     static void PlaybackChanged(Session s,PlaybackInfoChangedEventArgs e)=>Queue();
     static void MetadataChanged(Session s,MediaPropertiesChangedEventArgs e)=>Queue();
+    internal static void LyricRosterChanged(){if(enabled && manager!=null)Queue();}
     static void Queue(){
         var ui=Application.Current?.Dispatcher;
         if(ui==null||ui.HasShutdownStarted||Interlocked.Exchange(ref queued,1)!=0)return;
@@ -122,8 +129,16 @@ internal static partial class IslandMedia {
     static bool Playing(Session s){
         try{return s.GetPlaybackInfo()?.PlaybackStatus==Playback.Playing;}catch{return false;}
     }
+    static bool MusicPlaying(Session s)=>Playing(s) && PlayerWords.Player(s.SourceAppUserModelId??"")!="";
+    internal static bool PreferLocal(bool held,bool localPlaying,string? active,bool activePlaying)=>
+        localPlaying && (!activePlaying || (held && PlayerWords.Player(active??"")==""));
     static bool Available(Session s){
-        try{return s.GetPlaybackInfo() is {} info && info.PlaybackStatus!=Playback.Closed;}catch{return false;}
+        try{
+            if(s.GetPlaybackInfo() is not {} info || info.PlaybackStatus==Playback.Closed)return false;
+            // Bilibili keeps a paused transport alive in the tray after its local player closes.
+            return info.PlaybackStatus==Playback.Playing || Key(s.SourceAppUserModelId)!="哔哩哔哩" ||
+                windows.Any(w=>Key(w.Card.Source)=="哔哩哔哩");
+        }catch{return false;}
     }
     static async void Refresh(){
         if(refreshing){again=true;return;}
@@ -131,7 +146,7 @@ internal static partial class IslandMedia {
         long ticket=revision;
         bool requested=false;
         try{
-            await Task.Delay(70);
+            await Task.Delay(18);
             if(!enabled || ticket!=revision)return;
             again=false;requested=manual;manual=false;
             if(manager==null){
@@ -151,15 +166,24 @@ internal static partial class IslandMedia {
                 try{session.MediaPropertiesChanged+=MetadataChanged;session.PlaybackInfoChanged+=PlaybackChanged;}catch{}
             }
             var current=manager.GetCurrentSession();
-            if(current!=null && !Available(current))current=null;
+            if(sessions.Any(DouyinSession)||videoSession!=null)ReadVideo();
+            sessions=sessions.Where(s=>!DouyinSession(s)&&Available(s)).ToArray();
+            if(current!=null && (DouyinSession(current)||!Available(current)))current=null;
             var active=current!=null && Playing(current)?current:sessions.FirstOrDefault(Playing)??current??sessions.FirstOrDefault(Available);
+            // Windows makes the last video the current session. Keep real
+            // music on the lyric transport; the video keeps its own controls.
+            if(LyricConductor.HasStrips && (active==null || !MusicPlaying(active)))
+                active=sessions.FirstOrDefault(MusicPlaying)??active;
+            bool keepLocal=PreferLocal(LyricConductor.HasStrips,localPlayer is {Playing:true},
+                active?.SourceAppUserModelId,active!=null && Playing(active));
+            UpdateCatalog(sessions,keepLocal?null:active);
             if(active==null){
                 target=null;
                 if(localPlayer==null && last!=null){last=null;ChangedSong?.Invoke(null);MsgPopupWindow.Forget("media");}
                 SampleOutput(requested);
                 return;
             }
-            if(!Playing(active) && localPlayer is {Playing:true}){if(requested && last!=null)LyricConductor.OpenControls(true);return;}
+            if(keepLocal){if(requested && last!=null)LyricConductor.OpenControls(true);return;}
             var props=await active.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
             if(ticket!=revision || !enabled)return;
             var info=active.GetPlaybackInfo();
@@ -173,7 +197,7 @@ internal static partial class IslandMedia {
             bool same=last!=null && last.Source==id && last.Title==title && last.Artist==artist;
             bool announce=requested || (playing && (!same || last?.Playing!=true)) || (!playing && last?.Playing==true && last.Source==id);
             var art=same?last?.Cover:null;
-            if(art==null && (announce || playing))art=await Image(props.Thumbnail);
+
             if(ticket!=revision || !enabled)return;
             if(again){manual|=requested;return;}
             var song=new MediaCard(id,title,artist,playing,controls.IsPreviousEnabled,
@@ -183,6 +207,7 @@ internal static partial class IslandMedia {
             localPlayer=null;last=song;target=active;
             if(changed)ChangedSong?.Invoke(song);
             if(requested)LyricConductor.OpenControls(true);
+            if(art==null && (announce||playing))LoadCover(song,active,props.Thumbnail,ticket);
         }catch(Exception ex){
             if(ticket==revision && requested)Empty("当前播放器未提供媒体信息。");
             App.Log("media status "+ex.GetType().Name);
@@ -190,13 +215,24 @@ internal static partial class IslandMedia {
             refreshing=false;if(enabled && (again||manual))Queue();
         }
     }
+    static async void LoadCover(MediaCard song,Session session,IRandomAccessStreamReference? thumb,long ticket){
+        var art=await Image(thumb);
+        if(art==null||!enabled||ticket!=revision||target!=session||!ReferenceEquals(last,song))return;
+        last=song with {Cover=art};ChangedSong?.Invoke(last);
+    }
     internal static async Task<bool> Control(MediaCard card,int direction){
-        if(!enabled || busy || card!=last)return false;
+        if(!enabled || busy)return false;
+        if(!CurrentTrack(card))return await ControlExtra(card,direction);
         if(localPlayer is {} app){
             busy=true;
             try{
-                if(manager?.GetSessions().Any(Playing)==true)return false;
-                return await Task.Run(()=>PlayerActivity.Control(app,direction));
+                var sessions=manager?.GetSessions();
+                // Other sessions rule out global media keys, not a command
+                // addressed to the selected player's verified window.
+                bool exclusive=sessions is {Count:0} && Video==null && !MsgPopupWindow.Locked;
+                bool sent=await Task.Run(()=>PlayerActivity.Control(app,direction,exclusive));
+                if(sent && direction==0)ReflectToggle(app,card);
+                return sent;
             }catch{return false;}
             finally{busy=false;SampleOutput(false);}
         }

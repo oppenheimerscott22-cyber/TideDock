@@ -1,7 +1,8 @@
 #requires -Version 7.6
 # Synthetic tests by default. -Player checks the local lyric bridge without logging any text.
-param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[switch]$Player,[string]$RenderTo,[switch]$Handover,[switch]$Minimized)
+param([string]$Dll=(Join-Path $PSScriptRoot '..\app\Island\AI-Island.dll'),[switch]$Player,[string]$RenderTo,[switch]$Handover,[switch]$Minimized,[switch]$CheckRepark)
 $ErrorActionPreference='Stop'
+if($CheckRepark -and !$Handover){throw 'CheckRepark requires a verified live handover'}
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){ throw 'Run pwsh -STA' }
 Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,UIAutomationClient,UIAutomationTypes
 $lib=[Reflection.Assembly]::LoadFrom((Get-Item $Dll).FullName)
@@ -82,6 +83,16 @@ $w=$type.GetConstructors($inst)[0].Invoke(@($hostWin))
 try{
     $type.GetMethod('Caption',$inst).Invoke($w,@('海面收拢了夜色','一滴月光，落在掌心'))
     Check (!$w.ShowInTaskbar -and !$w.ShowActivated -and $w.FindName('MainText').Text -eq '海面收拢了夜色') 'Lyric view'
+    $media=$lib.GetType('AI_Island.Services.MediaCard',$true)
+    foreach($playing in @($true,$false,$true)){
+        $mock=$media.GetConstructors()[0].Invoke(@('TestPlayer','sample','artist',$playing,$true,$true,$true,$null))
+        $type.GetField('active',$inst).SetValue($w,$media.GetConstructors()[0].Invoke(@('TestPlayer','sample','artist',(!$playing),$true,$true,$true,$null)))
+        $type.GetMethod('SetTools',$inst).Invoke($w,@($mock))
+        $expected=if($playing){'pause'}else{'start'}
+        Check ([object]::ReferenceEquals($w.FindName('PlayMark').Data,$type.GetField($expected,$stat).GetValue($null))) "Toggle geometry: $expected"
+    }
+    $type.GetField('active',$inst).SetValue($w,$null)
+    'PASS: same song pause -> play -> pause geometry'
     foreach($name in 'Plate','Lines','MainText','NextText','Glyphs','Tools','LikeText'){
         Check ($null -eq $w.FindName($name).Effect) "Text layer blurred: $name"
     }
@@ -122,7 +133,7 @@ try{
         $test.Measure([Windows.Size]::new(540,100));$test.Arrange([Windows.Rect]::new(0,0,540,100))
         $sample=[Windows.Media.Imaging.RenderTargetBitmap]::new(540,100,96,96,[Windows.Media.PixelFormats]::Pbgra32)
         $sample.Render($test);$data=[byte[]]::new(540*100*4);$sample.CopyPixels($data,2160,0)
-        $ink=$inkType.GetMethod('Extract',$stat).Invoke($null,@($data,540,100))
+        $ink=$inkType.GetMethod('Extract',$stat).Invoke($null,@($data,540,100,[IntPtr]::Zero))
         Check ($ink.Mask.IsFrozen -and $ink.Mask.PixelWidth -gt 30) 'Native multilingual mask'
         $type.GetMethod('ShowInk',$inst).Invoke($w,@($ink))
         Check ($w.FindName('Glyphs').Visibility -eq 'Visible' -and $w.FindName('Words').Visibility -eq 'Collapsed') 'Duplicate captions'
@@ -149,6 +160,7 @@ try{
 "PASS: local LRC, strip scope, $n placements, 30/60/144 Hz, spring settling, glass and reveal"
 if($Player -or $Handover -or $Minimized){
     $read=$playerType.GetMethod('Read',$stat)
+    $hostId=0
     $changes=0;$count=0;$last='';$name='';$parked=0;$masks=0;$times=@()
     for($i=0;$i -lt 8;$i++){
         if($i){Start-Sleep -Milliseconds 810}
@@ -165,8 +177,15 @@ if($Player -or $Handover -or $Minimized){
         if($Handover -and $pair.Handle){
             $owner=$lease.GetMethod('GetPropW',$stat).Invoke($null,@($pair.Handle,'TideDesktop.Lyrics.Island.v1'))
             $saved=$lease.GetMethod('GetPropW',$stat).Invoke($null,@($pair.Handle,'TideDesktop.Lyrics.Origin.v2'))
-            if($owner -and $saved -and $lease.GetMethod('Parked',$stat).Invoke($null,@($pair.Handle)) -and
-              (Get-Process -Id $owner.ToInt32() -ea SilentlyContinue).Name -eq 'AI-Island'){$parked++}
+            if($owner -and $saved -and $lease.GetMethod('Parked',$stat).Invoke($null,@($pair.Handle))){
+                if(!$hostId){
+                    $proc=Get-Process -Id $owner.ToInt32() -ErrorAction Stop
+                    Check ($proc.Name -in 'TideDock','AI-Island' -and
+                      $lib.Location -in $proc.Modules.FileName) 'Unexpected lyric host or DLL'
+                    $hostId=$proc.Id
+                }
+                if($owner.ToInt32() -eq $hostId){$parked++}
+            }
         }
         if($i){$times+=$watch.Elapsed.TotalMilliseconds}
         $ink=$pair.GetType().GetProperty('Ink',$inst).GetValue($pair)
@@ -186,5 +205,35 @@ if($Player -or $Handover -or $Minimized){
     if($Handover){
         "HANDOVER: original strip outside desktop=$parked/8"
         Check ($parked -eq 8 -and $count -gt 0) 'Live handover not verified'
+    }
+    if($CheckRepark){
+        # Opt-in: emulate a layout change on the verified desktop-lyrics HWND
+        # only. Expose one pixel, never activate, resize or touch playback.
+        $hw=$pair.Handle
+        function SameLease{
+            $playerType.GetMethod('Match',$stat).Invoke($null,@($hw,$pair.Pid)) -and
+                $lease.GetMethod('GetPropW',$stat).Invoke($null,@($hw,'TideDesktop.Lyrics.Island.v1')) -eq $owner -and
+                $lease.GetMethod('GetPropW',$stat).Invoke($null,@($hw,'TideDesktop.Lyrics.Origin.v2')) -eq $saved
+        }
+        function IsParked{$lease.GetMethod('Parked',$stat).Invoke($null,@($hw))}
+        $boxArgs=[object[]]@($hw,$null)
+        Check ((SameLease) -and (IsParked) -and $lease.GetMethod('GetWindowRect',$stat).Invoke($null,$boxArgs)) 'Lease changed'
+        $box=$boxArgs[1]
+        $y=$lease.GetMethod('GetSystemMetrics',$stat).Invoke($null,@(77))-($box.Bottom-$box.Top)+1
+        function ShiftStrip([int]$top){
+            $lease.GetMethod('SetWindowPos',$stat).Invoke($null,@($hw,[IntPtr]::Zero,$box.Left,$top,0,0,[uint32]1557))
+        }
+        try{
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            Check (ShiftStrip $y) 'Could not displace leased strip'
+            while(!(IsParked) -and $timer.ElapsedMilliseconds -lt 2500){Start-Sleep -Milliseconds 12}
+            $elapsed=$timer.ElapsedMilliseconds
+            Check ((SameLease) -and (IsParked)) 'Did not repark or lost original coordinates'
+            Start-Sleep -Milliseconds 380
+            Check ((SameLease) -and (IsParked)) 'Lease not stable after repair'
+            "PASS: reparked in $elapsed ms without replacing owner or original coordinates"
+        }finally{
+            if((SameLease) -and !(IsParked)){$null=ShiftStrip $box.Top}
+        }
     }
 }

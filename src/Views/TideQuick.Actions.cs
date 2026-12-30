@@ -20,6 +20,7 @@ internal sealed partial class TideQuick {
         if(!Live)return;
         long now=Environment.TickCount64;
         if(now>=showUntil)toast.Visibility=Visibility.Collapsed;
+        UpdateRadio();UpdateOutputs();
         if(now>=nextRefresh && !sampling)_=Sample(now);
     }
     static bool CaptionRunning(){
@@ -61,6 +62,8 @@ internal sealed partial class TideQuick {
                 nextRadios=now+2400;
                 var state=await Task.Run(QuickDevices.Read).WaitAsync(TimeSpan.FromSeconds(3));
                 if(closed || (!prime && !Live) || changing)return;
+                bool radioChanged=radioPage==0?(wifi!=state.Wifi||network!=state.Network):radioPage==1&&(bt!=state.Bluetooth||device!=state.Device);
+                if(radioChanged&&!radioPending){rescan=0;expanded=null;}
                 wifi=state.Wifi;bt=state.Bluetooth;network=state.Network;device=state.Device;
                 States();
             }
@@ -110,7 +113,8 @@ internal sealed partial class TideQuick {
         if(changing)return;
         bool? before=id==0?wifi:id==1?bt:flight;
         if(before==null){
-            Settings(id==0?"network-wifi":id==1?"bluetooth":"network-airplanemode");return;
+            if(id==0)Wireless();else if(id==1)Bluetooth();else Settings("network-airplanemode");
+            return;
         }
         changing=true;States();
         try{
@@ -121,8 +125,8 @@ internal sealed partial class TideQuick {
                 if(flight!=desired)Note("飞行模式未更改，请右键打开系统设置");
             }else{
                 bool ok=await QuickDevices.RadioSwitch(id==0?RadioKind.WiFi:RadioKind.Bluetooth,desired);
-                if(ok){if(id==0)wifi=desired;else bt=desired;}
-                else Note("系统未切换无线设备，请右键打开设置");
+                if(ok){TideDock.Services.NetworkLink.Invalidate();if(id==0)wifi=desired;else bt=desired;}
+                else Note("切换未完成，请从详情页打开 Windows 设置");
             }
         }catch{Note("本次切换未完成");}
         finally{changing=false;nextRefresh=nextRadios=0;if(Live)States();}
@@ -161,6 +165,7 @@ internal sealed partial class TideQuick {
         Chord(0x4C,true);
     }
     void BackHome(){
+        ResetRadio();outputs=null;
         if(detail!=null)root.Children.Remove(detail);
         home.Visibility=Visibility.Visible;detail=null;
     }
@@ -197,23 +202,5 @@ internal sealed partial class TideQuick {
         Item(body,"\uE7E6","颜色筛选器",()=>Settings("easeofaccess-colorfilter"),3);
         Item(body,"\uE790","对比度主题",()=>Settings("easeofaccess-highcontrast"),4);
         Item(body,"\uE713","更多辅助功能设置",()=>Settings("easeofaccess"),5);
-    }
-    async void Bluetooth(){
-        var body=Subpage("蓝牙设备");
-        var currentPage=detail;
-        Item(body,"\uE702",bt==true?"蓝牙已开启 · 点击关闭":"蓝牙 · 点击开启",()=>{BackHome();Switch(1);},0);
-        var devices=new StackPanel();
-        var list=new ScrollViewer{Height=210,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=devices};
-        body.Children.Add(list);
-        Item(body,"\uE713","添加或管理蓝牙设备",()=>Settings("bluetooth"),5);
-        var waiting=Text(bt==true?"正在读取已配对设备…":"蓝牙已关闭");
-        waiting.Foreground=tone[10];waiting.Margin=new(0,24,0,0);devices.Children.Add(waiting);
-        if(bt!=true)return;
-        var paired=await QuickDevices.Paired();
-        if(!Live || currentPage!=detail)return;
-        if(paired.Length==0){waiting.Text="暂无可列出的已配对设备";return;}
-        devices.Children.Clear();
-        int n=1;
-        foreach(var label in paired)Item(devices,"\uE702",label+(label==device?" · 已连接":" · 已配对"),()=>Settings("bluetooth"),n++);
     }
 }

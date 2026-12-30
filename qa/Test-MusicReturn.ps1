@@ -69,7 +69,12 @@ function Open{$controller.GetMethod('OpenControls',$s).Invoke($null,@($true))}
 function Field($name){$t.GetField($name,$i).GetValue($w)}
 function ShowDrawer{
     Song $song;Tick 580
-    $cell=$w.FindName('AgentRail').Children[0]
+    # After a merge an agent may own slot zero. Target the active music cell.
+    $found=@($w.FindName('AgentRail').Children | Where-Object {
+        $_.IsHitTestVisible -and $_.Content.App -eq '媒体' -and $_.Content.Song.Source -eq 'offline'
+    })
+    Test ($found.Count -eq 1) 'Missing or duplicate player after a merge'
+    $cell=$found[0]
     Test (!$cell.ToolTip) 'Hover tooltip still present'
     $enter=[Windows.Input.MouseEventArgs]::new([Windows.Input.Mouse]::PrimaryDevice,0)
     $enter.RoutedEvent=[Windows.UIElement]::MouseEnterEvent
@@ -106,12 +111,17 @@ try{
     $controller.GetField('song',$s).SetValue($null,$song)
     Song $paused
     $controller.GetMethod('OverLyrics',$s).Invoke($null,@($false));Tick 840
-    Test ($view.IsVisible -and $view.FindName('Plate').ActualHeight -eq 78 -and (IsMusic)) 'Pause grace or collapse failed'
+    Test (!$controller.GetProperty('ControlsOpen',$s).GetValue($null) -and $view.FindName('Plate').Height -eq 78 -and (IsMusic)) 'Paused player controls did not fold'
+    # Each open player keeps its own capsule when paused. Only a close recalls it.
     Tick 1570
-    Test ((IsReturning) -and (IsMusic)) 'Pause grace skipped reverse'
+    Test (!(IsReturning) -and (IsMusic) -and (Field '_count') -eq 2 -and !(Field '_song').Playing) 'Pause removed the player or agent'
+    Open;Tick 270
+    Test ($view.IsVisible -and $view.FindName('Plate').ActualHeight -eq 136) 'Cannot reopen paused player controls'
+    Song $null;Tick 225
+    Test ((IsReturning) -and (IsMusic)) 'Close after pause skipped reverse'
     Tick 1450
-    Test (!$view.IsVisible -and !(IsMusic) -and (Field '_count') -eq 1) 'Paused capsule remained'
-    'PASS: capsule hover, inline collapse, pause grace and reverse before agent-safe merge'
+    Test (!$view.IsVisible -and !(IsMusic) -and (Field '_count') -eq 1) 'Closed player remained or took agent with it'
+    'PASS: capsule hover, inline collapse, paused player retained, close and reverse before agent-safe merge'
 }finally{
     $media.GetField('enabled',$s).SetValue($null,$false)
     $t.GetField('_allowClose',$i).SetValue($w,$true)

@@ -38,7 +38,10 @@ internal static partial class DshJournal
     }
     static readonly Lazy<Codec> Decoder=new(()=>new());
     internal static bool Gzip(string path)=>Path.GetExtension(path).ToLowerInvariant() is ".gz" or ".gzip";
-    internal static long Read(FileStream file,long offset,long end,Action<Entry> consume,Action? problem=null){
+    internal static long Read(FileStream file,long offset,long end,Action<Entry> consume,Action? problem=null)=>
+        ReadLive(file,offset,end,consume,null,problem);
+    internal static long ReadLive(FileStream file,long offset,long end,Action<Entry> consume,
+        Action<JsonElement,JsonElement,DateTime>? assistant,Action? problem=null){
         Codec? z=null;
         if(Path.GetExtension(file.Name).ToLowerInvariant() is ".zstd" or ".zst"){
             try{z=Decoder.Value;}
@@ -58,7 +61,7 @@ internal static partial class DshJournal
             for(int start=0;start<length;){
                 int nl=Array.IndexOf(buffer,(byte)10,start,length-start);
                 int n=(nl<0?length:nl)-start;
-                if(!skip && buffered==0 && nl>=0)Parse(buffer.AsMemory(start,n),consume,problem);
+                if(!skip && buffered==0 && nl>=0)Parse(buffer.AsMemory(start,n),consume,problem,assistant);
                 else if(!skip){
                     if(n>8*1024*1024-buffered){skip=true;problem?.Invoke();}
                     else{
@@ -68,7 +71,7 @@ internal static partial class DshJournal
                             ArrayPool<byte>.Shared.Return(tail,true);tail=larger;
                         }
                         Buffer.BlockCopy(buffer,start,tail,buffered,n);buffered+=n;
-                        if(nl>=0)Parse(tail.AsMemory(0,buffered),consume,problem);
+                        if(nl>=0)Parse(tail.AsMemory(0,buffered),consume,problem,assistant);
                     }
                 }
                 if(nl<0)break;
@@ -84,7 +87,7 @@ internal static partial class DshJournal
                 using var gz=new System.IO.Compression.GZipStream(file,System.IO.Compression.CompressionMode.Decompress,true);
                 int count;
                 while((count=gz.Read(src,0,Chunk))>0)Lines(src,count);
-                if(buffered>0 && !skip)Parse(tail.AsMemory(0,buffered),consume,problem);
+                if(buffered>0 && !skip)Parse(tail.AsMemory(0,buffered),consume,problem,assistant);
                 return end;
             }
             if(z!=null){
@@ -115,7 +118,7 @@ internal static partial class DshJournal
                 }while(true);
             }
             // Accept a complete final JSON value without LF, but retry from the safe boundary on append.
-            if(buffered>0 && !skip && tail[buffered-1]==(byte)'}')Parse(tail.AsMemory(0,buffered),consume,null);
+            if(buffered>0 && !skip && tail[buffered-1]==(byte)'}')Parse(tail.AsMemory(0,buffered),consume,null,assistant);
             return safe;
         }finally{
             if(stream!=0)z!.Close(stream);

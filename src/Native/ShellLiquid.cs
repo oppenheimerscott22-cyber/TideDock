@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using System.Windows.Media;
 using TideDock.Views;
 using static TideDock.Native.Win32;
 
@@ -38,7 +39,24 @@ internal sealed class ShellLiquid:IDisposable {
     internal bool Attached=>window!=0 && watch.IsEnabled;
     double dpi;
     RECT last;
-    internal ShellLiquid(){watch.Tick+=(_,_)=>Follow();}
+    bool tracking;
+    long followUntil,lastFollow;
+    internal ShellLiquid(){
+        watch.Tick+=(_,_)=>{
+            // HWNDs can move when WPF is occluded. Keep a low-rate fallback,
+            // without running a second animation beside the compositor.
+            if(!tracking || Environment.TickCount64-lastFollow>=45)Follow();
+        };
+    }
+    void Track(bool enable){
+        if(tracking==enable)return;
+        tracking=enable;
+        if(enable)CompositionTarget.Rendering+=FollowFrame;
+        else CompositionTarget.Rendering-=FollowFrame;
+    }
+    void FollowFrame(object? sender,EventArgs args){
+        if(tracking)Follow();
+    }
 
     // ControlCenterWindow extends to the top of the screen. Its region, not
     // its HWND or the desktop, is the card including the native drop shadow.
@@ -106,8 +124,9 @@ internal sealed class ShellLiquid:IDisposable {
             if(!SameMix() || !backdrop.Intact)return false;
             settleUntil=Environment.TickCount64+1900;
             nextZCheck=0;retried=false;
-            watch.Interval=TimeSpan.FromMilliseconds(16);
-            watch.Start();
+            watch.Interval=TimeSpan.FromMilliseconds(quick?32:65);
+            followUntil=Environment.TickCount64+350;
+            watch.Start();Track(true);
             started=true;
             return true;
         }finally{if(!started)Dispose();}
@@ -115,8 +134,9 @@ internal sealed class ShellLiquid:IDisposable {
     void Follow(){
         if(!Ours() || !SameMix() || !Bounds(out var frame) || plate==null ||
            GetDpiForWindow(window)!=Math.Round(dpi*96)){Dispose();return;}
-        bool moved=!frame.Equals(last);
-        long now=Environment.TickCount64;
+        bool moved=frame.Left!=last.Left || frame.Top!=last.Top ||
+                   frame.Right!=last.Right || frame.Bottom!=last.Bottom;
+        long now=lastFollow=Environment.TickCount64;
         if(now>=nextZCheck && !backdrop.Intact){
             if(retried || now>settleUntil || !backdrop.RecoverLaunch()){
                 var previous=window;Dispose();yielded=previous;return;
@@ -127,12 +147,11 @@ internal sealed class ShellLiquid:IDisposable {
             if(!Place(frame)){Dispose();return;}
         }
         if(now>=nextZCheck)nextZCheck=now+220;
-        // No compositor updates on an idle surface. Only track fast during a
-        // drag or a dock slide; the card must not leave a rectangle behind.
-        var next=TimeSpan.FromMilliseconds(moved || GetAsyncKeyState(1)<0 || quick?16:65);
-        if(next!=watch.Interval)watch.Interval=next;
+        if(moved || GetAsyncKeyState(1)<0)followUntil=now+200;
+        Track(now<followUntil);
     }
     public void Dispose(){
+        Track(false);
         watch.Stop();
         yielded=0;
         if(Ours()){

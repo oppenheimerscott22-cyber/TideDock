@@ -86,10 +86,9 @@
     <Grid Grid.Column="1" Margin="11,0,0,0">
      <Grid.RowDefinitions><RowDefinition Height="27"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="TxtTitle" FontSize="12" FontWeight="SemiBold" Opacity=".94" Margin="0,0,6,0"/>
       <TextBlock x:Name="TxtTime" Grid.Column="1" FontSize="11" FontFamily="Segoe UI" Opacity=".86"/>
-      <Button x:Name="Dismiss" Grid.Column="2" FontSize="11" Content="&#xE711;" AutomationProperties.Name="收起" Click="Dismiss_Click"/>
      </Grid>
      <TextBlock Grid.Row="1" x:Name="TxtBody" Margin="0,0,9,2" FontSize="14" FontWeight="Medium" TextWrapping="Wrap" LineHeight="20" MaxHeight="40"/>
      <Grid Grid.Row="1" x:Name="NowPlaying" Visibility="Collapsed">

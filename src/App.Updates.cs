@@ -17,7 +17,7 @@ internal sealed partial class App {
     static bool LocalChannel=>false;
 #endif
     CancellationTokenSource? downloadCancel;
-    string updateStatus="可手动检查 GitHub 正式版本。";
+    string updateStatus="可手动检查正式版本。";
     string announced="";
     bool checking,installing,showIgnored;
     int updatePercent=-1;
@@ -25,7 +25,7 @@ internal sealed partial class App {
     object UpdateFrame()=>new {
         version=offer?.Number.ToString()??"",
         notes=offer?.Notes??"",
-        status=updateStatus,progress=updatePercent,
+        channel=prefs.ReleaseChannel,status=updateStatus,progress=updatePercent,
         busy=checking || installing,cancel=downloadCancel!=null,
         ignored=Skipped,canInstall=offer!=null && (!Skipped || showIgnored) && !checking && !installing
     };
@@ -64,7 +64,7 @@ internal sealed partial class App {
         checking=true;hasChecked=true;retryCheck=false;
         updateStatus="正在检查正式版本…";SyncPanel();
         try{
-            var latest=await ReleaseFeed.Check(updateLifetime.Token);
+            var latest=await ReleaseFeed.CheckChannel(prefs.ReleaseChannel,updateLifetime.Token);
             if(updateLifetime.IsCancellationRequested)return;
             offer=latest;
             showIgnored=manual;
@@ -77,6 +77,7 @@ internal sealed partial class App {
                 updateStatus=Skipped?"已忽略此版本，仍可手动安装。":"发现正式版 "+offer.Number+"。";
                 if(!manual)NotifyRelease();
             }
+            if(offer!=null)updateStatus+=offer.Domestic?" · 国内 CNB":" · GitHub";
             Log("release check "+ReleaseFeed.Current+" "+(offer?.Number.ToString()??"current"));
         }catch(Exception ex){
             if(updateLifetime.IsCancellationRequested)return;
@@ -115,7 +116,7 @@ internal sealed partial class App {
            !ReleaseFeed.Offer(release.Number,ReleaseFeed.Current,prefs.IgnoredRelease,showIgnored))return;
         using var session=CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
         installing=true;downloadCancel=session;updatePercent=0;
-        updateStatus="正在连接 GitHub…";island?.Send("release:");SyncPanel();
+        updateStatus=release.Domestic?"正在连接国内镜像…":"正在连接 GitHub…";island?.Send("release:");SyncPanel();
         string? exe=null;
         bool handedOff=false;
         try{

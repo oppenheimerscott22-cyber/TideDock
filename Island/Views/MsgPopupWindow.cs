@@ -14,7 +14,7 @@ namespace AI_Island.Views;
 public partial class MsgPopupWindow : Window {
     static readonly BubbleQueue queue=new();
     static IslandWindow? island;
-    static MsgPopupWindow? current;
+    static MsgPopupWindow? current,lower;
     static bool locked;
     static string pendingRelease="";
     internal static void ReleaseNotice(string notice){
@@ -30,20 +30,28 @@ public partial class MsgPopupWindow : Window {
         Post(new("update","潮汐桌面 "+version.ToString(3)+" 可更新",parts[1]+"\n点击查看更新内容和安装选项",
             "\uE895",SuiteLink.OpenUpdates,Key:"update",Duration:11000));
     }
-    internal static bool Showing=>current!=null;
+    internal static bool Showing=>current!=null || lower!=null;
     internal static bool Locked=>locked;
     internal static void YieldAutomaticSong(){
         queue.Remove(i=>i.AutomaticSong);
-        if(current is {closing:false} visible && visible.item.AutomaticSong && !visible.IsMouseOver)
-            visible.Retract();
+        if(lower is {closing:false} b && b.item.AutomaticSong && !b.IsMouseOver)b.Retract();
+        if(current is {closing:false} a && a.item.AutomaticSong && !a.IsMouseOver)a.Retract();
     }
-    internal static bool HasMedia=>current?.item.Kind=="media" || queue.Has("media");
-    internal static bool HasKey(string key)=>current?.item.Key==key || queue.HasKey(key);
+    internal static bool HasMedia=>current?.item.Kind=="media" || lower?.item.Kind=="media" || queue.Has("media");
+    internal static bool HasKey(string key)=>current?.item.Key==key || lower?.item.Key==key || queue.HasKey(key);
     internal static void RemoveKey(string key){
         queue.Remove(i=>i.Key==key);
+        if(inbox.RemoveAll(e=>e.Value.Key==key)>0)PublishInbox();
+        if(lower?.item.Key==key)lower.Retract();
         if(current?.item.Key==key)current.Retract();
+        ScheduleStack();
     }
-    internal static void YieldToUser()=>current?.Retract();
+    internal static void YieldToUser(){
+        lower?.PreserveUnread();
+        current?.PreserveUnread();
+        lower?.Retract();
+        current?.Retract();
+    }
     readonly DispatcherTimer timer=new(DispatcherPriority.Normal);
     Bubble item;
     long shownAt;
@@ -57,22 +65,24 @@ public partial class MsgPopupWindow : Window {
         // Post can first be called by an IM worker. Create the timer here,
         // after dispatch to the same UI thread as the two pendants.
         if(admission==null){
-            admission=new(DispatcherPriority.Background);
+            admission=new(DispatcherPriority.Normal);
             admission.Tick+=(_,_)=>{admission.Stop();Pump();};
         }
         admission.Stop();admission.Interval=TimeSpan.FromMilliseconds(ms);admission.Start();
     }
     internal static int WaitForLyrics(long elapsed,bool forming,bool probing){
         if(elapsed<180)return (int)(180-elapsed);
-        if(forming)return 35;
+        if(forming && elapsed<1850)return 35;
         return probing && elapsed<650?50:0;
     }
-    static bool Quiet=>App.ShuttingDown || locked || SystemUiTracker.IsFullscreen || island is not { IsVisible:true };
+    static bool Quiet=>App.ShuttingDown || locked || quietSession || SuiteLink.Parked || SystemUiTracker.IsFullscreen || island is not { IsVisible:true };
     internal static bool CanTakeBanners=>!Quiet && island?.WaitingForEntrance!=true && queue.Count<28;
+    internal static bool CanShowReset=>CanTakeBanners && !PopupPageWindow.IsOpen && current?.item.Kind!="reset" && lower?.item.Kind!="reset";
 
     internal static void Attach(IslandWindow host){
         island=host;
-        host.IsVisibleChanged+=(_,_)=>{NoticeRelay.Surface();if(host.IsVisible)ShowPendingRelease();};
+        AttachInbox(host);
+        host.IsVisibleChanged+=(_,_)=>{NoticeRelay.Surface();if(host.IsVisible){ShowPendingRelease();OfferAccounts();}};
         SystemEvents.SessionSwitch+=Session;
         host.Closed+=(_,_)=>{
             SystemEvents.SessionSwitch-=Session;
@@ -85,18 +95,30 @@ public partial class MsgPopupWindow : Window {
             locked=e.Reason==SessionSwitchReason.SessionLock;
             NoticeRelay.Surface();
             LyricConductor.Surfaces();
-            if(locked)StopAll();else ShowPendingRelease();
+            PublishInbox();
+            if(locked)StopAll();else{ShowPendingRelease();OfferAccounts();LeaveQuiet();}
         });
     }
     internal static void StopAll(){
         admission?.Stop();queuedAt=0;
+        monitor?.Stop();
+        if(quietSession && !locked && !SuiteLink.Parked)
+            foreach(var pending in queue.Pending)CountQuiet(pending);
+        if(SuiteLink.Parked){
+            inbox.Clear();missed=0;missedApps.Clear();quietSession=false;PublishInbox();
+        }
         queue.Clear();
-        if(current is {} win){current=null;win.closing=true;win.Close();}
+        var a=current;var b=lower;current=lower=null;
+        if(b!=null){b.closing=true;b.Close();}
+        if(a!=null){a.closing=true;a.Close();}
+        NoticeRelay.Surface();
     }
     internal static void Forget(string kind){
+        RemoveHistory(kind);
         queue.Remove(i=>i.Kind==kind);
+        if(lower?.item.Kind==kind)lower.Retract();
         if(current?.item.Kind==kind)current.Retract();
-        else current?.Schedule();
+        ScheduleStack();
     }
     public static void Show(string label,string text,int seconds=10,bool alert=false,Action? onOpen=null)=>
         Post(new("balance",label,text,alert?"\uE7BA":"\uE8C7",onOpen,Duration:seconds*1000,Alert:alert));
@@ -104,7 +126,7 @@ public partial class MsgPopupWindow : Window {
         int split=text.IndexOf('：');
         bool named=split is >0 and <=36 && split+1<text.Length;
         Post(new("im",named?label+" · "+text[..split]:label,named?text[(split+1)..].TrimStart():text,
-            "\uE8BD",()=>ImMonitorService.Restore(label),Duration:seconds*1000));
+            "\uE8BD",()=>ImMonitorService.Restore(label),Duration:seconds*1000){Origin=label,Sender=named?text[..split]:""});
     }
     internal static void Preview(){
         Post(new("preview","潮汐桌面 · 应用联动","鼠标悬停可暂停轮播，右键可收起。","\uE7F4",Duration:4500),true);
@@ -115,43 +137,78 @@ public partial class MsgPopupWindow : Window {
         var ui=Application.Current?.Dispatcher;
         if(ui==null || ui.HasShutdownStarted)return;
         if(!ui.CheckAccess()){ui.InvokeAsync(()=>Post(notice,immediate));return;}
-        if(Quiet || !queue.Accept(notice,Environment.TickCount64))return;
-        if(current is {closing:false} active && notice.Key!="" && active.item.Key==notice.Key){
+        if(Quiet){
+            if(!locked && !App.ShuttingDown && !SuiteLink.Parked && (quietSession || SystemUiTracker.IsFullscreen)
+                && queue.Accept(notice,Environment.TickCount64)){
+                quietSession=true;CountQuiet(Remember(notice));
+            }
+            return;
+        }
+        if(!queue.Accept(notice,Environment.TickCount64))return;
+        notice=Remember(notice);
+        var active=current?.item.Key==notice.Key?current:lower?.item.Key==notice.Key?lower:null;
+        if(active is {closing:true} && notice.Kind=="progress" && notice.Key!="" &&
+            notice.Progress<1 && (int)(active.item.Progress*4)==(int)(notice.Progress*4))return;
+        if(active is {closing:false} && notice.Key!=""){
+            bool completed=notice.Kind=="progress" && notice.Progress>=1 && active.item.Progress<1;
             active.Bind(notice);
-            if((queue.Count==0 && (notice.Kind!="progress" || notice.Progress==1)) || immediate)active.shownAt=Environment.TickCount64;
+            if(completed || (queue.Count==0 && notice.Kind!="progress") || immediate)
+                active.shownAt=Environment.TickCount64;
             active.Schedule();return;
         }
+        if(immediate)YieldToUser();
         if(queue.Count==0)queuedAt=Environment.TickCount64;
         queue.Add(notice,immediate);
+        if(notice.Alert)AdmitPriority();
         if(queue.Count>=28)NoticeRelay.Surface();
-        if(current==null)Pump();
-        else if(immediate)current.Retract();
-        else current.Schedule();
+        ScheduleStack();
+        Pump();
     }
     internal static void Pump(){
-        if(current!=null || PopupPageWindow.IsOpen || island?.WaitingForEntrance==true)return;
+        if(lower!=null || current is {closing:true} || current is {landed:false})return;
+        if(Quiet){admission?.Stop();queue.Clear();NoticeRelay.Surface();return;}
+        if(current!=null && (queue.Count==0 || !current.SpaceBelow()))return;
+        if(PopupPageWindow.IsOpen || island?.WaitingForEntrance==true){
+            if(queue.Count>0)Later(300);
+            return;
+        }
         admission?.Stop();
-        if(Quiet){queue.Clear();return;}
         long now=Environment.TickCount64;
         if(queue.Count>0){
-            int wait=WaitForLyrics(now-queuedAt,LyricConductor.Arriving,LyricConductor.Probing);
+            int wait=WaitForLyrics(now-queuedAt,island?.PendantArriving==true,LyricConductor.Probing);
             if(wait>0){Later(wait);return;}
         }
         var next=queue.Next(now);
-        if(next==null){LyricConductor.Surfaces();return;}
+        if(next?.Kind=="accounts" && !TideAccounts.AccountGuide.ShouldOffer(TideAccounts.AccountGuide.Folder,SuiteLink.Balances)){
+            guideDone=true;
+            next=queue.Next(now);
+        }
+        NoticeRelay.Surface();
+        if(next==null){
+            if(current==null)LyricConductor.Surfaces();else ScheduleStack();
+            return;
+        }
+        MsgPopupWindow? win=null;
         try{
-            var win=new MsgPopupWindow(next);
-            current=win;
+            win=new MsgPopupWindow(next);
+            if(current==null)current=win;
+            else if(next.Alert && !current.item.Alert && !current.pinned && !StackHeld && current.item.Song==null){
+                // Keep the existing HWND, hover target, progress and remaining
+                // time. Its clasps glide down with the new priority pendant.
+                lower=current;current=win;
+            }else lower=win;
             win.ArrangeAtIsland();
             win.Show();
             if(win.PrivateNotice)InkTheme.ExcludeSelfFromCapture(win);
             win.Animate();
-            if(next.Kind=="toast" && win.IsVisible)SuiteLink.ToastShown();
+            ScheduleStack();
         }catch(Exception ex){
             NoticeRelay.PresentationFailed();
             App.Log("bubble show "+ex.GetType().Name);
-            var failed=current;current=null;
-            try{failed?.Close();}catch{}
+            if(current==win){current=lower;lower=null;current?.ArrangeAtIsland();}
+            if(lower==win)lower=null;
+            try{win?.Close();}catch{}
+            ScheduleStack();
             island?.Dispatcher.InvokeAsync(Pump,DispatcherPriority.Background);
         }
     }
@@ -164,16 +221,19 @@ public partial class MsgPopupWindow : Window {
         // Restrict the sample to the straight portion between the rounded ends.
         detailSample=new VisualBrush(Glass){AutoLayoutContent=false,Stretch=Stretch.Fill,
             ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Viewbox=new Rect(.12,0,.76,1)};
-        foreach(var button in new[]{Dismiss,Prev,Play,Next})
+        foreach(var button in new[]{Prev,Play,Next})
             button.ToolTip=GlassTip(System.Windows.Automation.AutomationProperties.GetName(button));
         GlassDrag.SnapText(this);
+        TxtTitle.SizeChanged+=(_,_)=>TextTip(TxtTitle,false);
+        TxtBody.SizeChanged+=(_,_)=>TextTip(TxtBody,true);
         IslandScreen.OwnSurface(this);
         SetupPendant();
+        SetupInbox();
         Bind(notice);
-        timer.Tick+=(_,_)=>{timer.Stop();if(!Card.IsMouseOver && !Card.IsMouseCaptured)Retract();};
-        Card.MouseEnter+=(_,_)=>timer.Stop();
-        Card.MouseLeave+=(_,_)=>{shownAt=Environment.TickCount64;Schedule();};
-        LostMouseCapture+=(_,_)=>Schedule();
+        timer.Tick+=(_,_)=>{timer.Stop();if(!StackHeld)Retract();};
+        Card.MouseEnter+=(_,_)=>ScheduleStack();
+        Card.MouseLeave+=(_,_)=>{if(!closing)ScheduleStack(true);};
+        LostMouseCapture+=(_,_)=>ScheduleStack();
         SourceInitialized+=(_,_)=>{
             var src=(HwndSource)PresentationSource.FromVisual(this);
             src.AddHook(NoActivate);
@@ -184,9 +244,7 @@ public partial class MsgPopupWindow : Window {
         Closed+=(_,_)=>{
             closing=true;timer.Stop();CloseTips();Rest();
             if(island!=null){island.LocationChanged-=Follow;island.SizeChanged-=Follow;island.Card.SizeChanged-=Follow;}
-            if(current!=this)return;
-            current=null;
-            if(!Dispatcher.HasShutdownStarted)Dispatcher.InvokeAsync(Pump,DispatcherPriority.Background);
+            SlotClosed();
         };
     }
     void Follow(object? s,EventArgs e){if(!closing)ArrangeAtIsland();}
@@ -199,7 +257,7 @@ public partial class MsgPopupWindow : Window {
             Math.Clamp(up?top-height:bottom,minY,Math.Max(minY,maxY-height)),up);
     }
     readonly VisualBrush detailSample;
-    bool PrivateNotice=>item.Kind is "im" or "toast" or "balance" or "agent";
+    bool PrivateNotice=>item.Kind is "im" or "toast" or "balance" or "agent" or "reset";
     ToolTip GlassTip(string text){
         // ToolTip opens in its own HWND and doesn't inherit the window's ink.
         var tip=new ToolTip{Content=text,HasDropShadow=false,
@@ -215,19 +273,31 @@ public partial class MsgPopupWindow : Window {
         return tip;
     }
     void CloseTips(){
-        foreach(var element in new FrameworkElement[]{TxtBody,Dismiss,Prev,Play,Next})
+        foreach(var element in new FrameworkElement[]{TxtTitle,TxtBody,TxtTime,Prev,Play,Next})
             if(element.ToolTip is ToolTip {IsOpen:true} tip)tip.IsOpen=false;
+    }
+    void TextTip(TextBlock block,bool wrap){
+        string text=block.Text;
+        double width=block.ActualWidth>0?block.ActualWidth:wrap?276:200;
+        bool clipped=text.Length>56 || text.Contains('\n') || text.Contains('\r');
+        if(!clipped && text.Length!=0){
+            var measure=new FormattedText(text,System.Globalization.CultureInfo.CurrentUICulture,
+                block.FlowDirection,new Typeface(block.FontFamily,block.FontStyle,block.FontWeight,block.FontStretch),
+                block.FontSize,Brushes.Black,null,TextFormattingMode.Display,VisualTreeHelper.GetDpi(block).PixelsPerDip);
+            if(wrap){measure.MaxTextWidth=width;measure.LineHeight=block.LineHeight;}
+            clipped=wrap?measure.Height>block.MaxHeight:measure.Width>width;
+        }
+        if(clipped){
+            if(block.ToolTip is ToolTip tip)tip.Content=text;
+            else block.ToolTip=GlassTip(text);
+        }else if(block.ToolTip is ToolTip old){old.IsOpen=false;block.ToolTip=null;}
     }
     void Bind(Bubble notice){
         item=notice;
         Symbol.Style=(Style)Resources[notice.Alert?(object)"AlertGlyph":typeof(TextBlock)];
         Symbol.Text=notice.Glyph;
-        TxtTitle.Text=notice.Title;
-        TxtBody.Text=notice.Body;
-        if(notice.Body.Length>44){
-            if(TxtBody.ToolTip is ToolTip tip)tip.Content=notice.Body;
-            else TxtBody.ToolTip=GlassTip(notice.Body);
-        }else if(TxtBody.ToolTip is ToolTip old){old.IsOpen=false;TxtBody.ToolTip=null;}
+        if(!Card.IsMouseOver)cursor=0;
+        PresentText();
         Card.Cursor=notice.Open!=null?Cursors.Hand:Cursors.Arrow;
         Rail.Visibility=notice.Progress>=0?Visibility.Visible:Visibility.Collapsed;
         ProgressScale.ScaleX=Math.Clamp(notice.Progress,0,1);
@@ -242,14 +312,17 @@ public partial class MsgPopupWindow : Window {
             Play.Content=song.Playing?"\uE769":"\uE768";
             ((ToolTip)Play.ToolTip).Content=song.Playing?"暂停":"播放";
         }
-        System.Windows.Automation.AutomationProperties.SetName(Card,notice.Title);
     }
     void Schedule(){
         if(closing)return;
-        TxtTime.Text=queue.Count>0?"还有 "+queue.Count+" 条":item.Clock;
-        if(!landed || Card.IsMouseOver || Card.IsMouseCaptured)return;
-        long remaining=BubbleQueue.Dwell(item.Duration,queue.Count)-(Environment.TickCount64-shownAt);
-        timer.Stop();timer.Interval=TimeSpan.FromMilliseconds(Math.Max(60,remaining));timer.Start();
+        TxtTime.Text=(pinned?"已固定 · ":"")+(queue.Count>0 && (lower??current)==this?"还有 "+queue.Count+" 条":item.Clock);
+        timer.Stop();
+        if(pinned || !landed || StackHeld || current is {closing:true} or {landed:false} || lower is {landed:false,closing:false})return;
+        long now=Environment.TickCount64;
+        long remaining=BubbleQueue.ReadingTime(item,queue.Count)-(now-shownAt);
+        if(this==current && lower is {landed:true,closing:false} b)
+            remaining=Math.Max(remaining,700-(now-b.landedAt));
+        timer.Interval=TimeSpan.FromMilliseconds(Math.Max(60,remaining));timer.Start();
     }
     async void Control_Click(object sender,RoutedEventArgs e){
         e.Handled=true;
@@ -257,10 +330,11 @@ public partial class MsgPopupWindow : Window {
         bool ok=await IslandMedia.Control(song,sender==Prev?-1:sender==Next?1:0);
         if(!ok && !closing && item.Song==song)Artist.Text="该播放器暂未响应";
     }
-    void Dismiss_Click(object sender,RoutedEventArgs e){e.Handled=true;Retract();}
+    void Dismiss_Click(object sender,RoutedEventArgs e){e.Handled=true;Dismiss();}
     void Card_Click(object sender,MouseButtonEventArgs e){
+        if(!closing && TxtTime.IsMouseOver){e.Handled=true;ShowInbox();return;}
         if(closing || item.Song!=null)return;
-        try{item.Open?.Invoke();}catch(Exception ex){App.Log("bubble open "+ex.GetType().Name);}
-        Retract();
+        Dismiss();
+        OpenSource(item);
     }
 }

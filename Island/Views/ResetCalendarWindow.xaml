@@ -15,9 +15,6 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Right" Style="{StaticResource MacButtonStyle}"
-                        Content="×" FontSize="16" Padding="10,2" Click="Close_Click"
-                        AutomationProperties.Name="关闭重置日历"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                             Margin="4,0,7,0">
                     <Button x:Name="CodexPageButton" Style="{StaticResource MacButtonStyle}"
@@ -26,9 +23,11 @@
                             Content="反重力 ›" FontSize="12" Padding="8,4" Margin="5,0,0,0"
                             Click="AntigravityPage_Click"
                             AutomationProperties.Name="反重力重置日历（下一页）"/>
+                    <Button x:Name="MorePage" Content="更多 ▾" FontSize="12" Padding="8,4" Margin="5,0,0,0"
+                            Style="{StaticResource MacButtonStyle}" Click="MoreAgents" AutomationProperties.Name="其他智能体重置日历"/>
                 </StackPanel>
                 <StackPanel Background="Transparent" Cursor="SizeAll">
-                    <TextBlock x:Name="CalendarTitle" Text="Codex 重置日历" FontSize="18" FontWeight="SemiBold"
+                    <TextBlock x:Name="CalendarTitle" TextTrimming="CharacterEllipsis" Text="Codex 重置日历" FontSize="18" FontWeight="SemiBold"
                                Foreground="{DynamicResource InkText}"/>
                     <TextBlock x:Name="SyncStatus" Text="正在同步…" FontSize="11" Margin="0,3,0,0"
                                TextTrimming="CharacterEllipsis"
@@ -44,6 +43,7 @@
                 </Border>
                 <StackPanel x:Name="AccountCard" Margin="0,9,0,0">
                     <DockPanel Margin="3,0,3,5">
+                        <TextBlock DockPanel.Dock="Right" FontSize="11" Margin="7,0,0,0"><Hyperlink Foreground="{DynamicResource InkText}" Click="ManagePlans">＋ 账号管理</Hyperlink></TextBlock>
                         <TextBlock x:Name="CodexUsage" DockPanel.Dock="Right" FontSize="11">
                             <Hyperlink Foreground="{DynamicResource InkText}" Click="AccountUsage_Click">Codex 用量 ›</Hyperlink>
                         </TextBlock>
@@ -78,9 +78,9 @@
                                         </DockPanel>
                                         <StackPanel x:Name="Metrics" Grid.Row="1" Margin="0,4,0,0">
                                             <DockPanel>
-                                                <TextBlock Text="{Binding Balance}" DockPanel.Dock="Left" FontSize="14"
+                                                <TextBlock Text="{Binding Balance}" DockPanel.Dock="Left" FontSize="13" MaxWidth="146" TextTrimming="CharacterEllipsis" ToolTip="{Binding Balance}"
                                                            FontWeight="SemiBold" Foreground="{DynamicResource InkText}"/>
-                                                <TextBlock Text="{Binding Expiry}" FontSize="11" TextAlignment="Right"
+                                                <TextBlock Text="{Binding Expiry}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Expiry}" FontSize="11" TextAlignment="Right"
                                                            VerticalAlignment="Center" Foreground="{DynamicResource InkDim}"/>
                                             </DockPanel>
                                             <TextBlock Text="{Binding Quota}" Margin="0,3,0,0" FontSize="11" ToolTip="{Binding Quota}"

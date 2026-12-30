@@ -14,6 +14,7 @@ internal static class TaskWindow
     // foreground window minimizes it. Never launch a second copy on failure.
     internal static WindowCue.Kind? Switch(nint target,bool toggle){
         if(!IsWindowVisible(target))return null;
+        if(ModalRecovery.Reveal(target))return null;
         bool restore=IsIconic(target);
         if(!restore && (!toggle || GetForegroundWindow()!=target)){
             SetForegroundWindow(target);

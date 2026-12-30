@@ -10,30 +10,53 @@ internal static partial class IslandMedia {
     static DispatcherTimer? localClock;
     static PlayerActivity.Found? localPlayer;
     static bool localReading,requestedLocal;
+    static long toggleUntil;
+    static int toggleVersion;
+    static void ReflectToggle(PlayerActivity.Found owner,MediaCard before){
+        if(!enabled || target!=null || localPlayer?.Pid!=owner.Pid ||
+           !CurrentTrack(before) || last is not {} current || current.Playing!=before.Playing)return;
+        toggleVersion++;
+        // The peak meter retains sound for 1850 ms after a pause.
+        toggleUntil=Environment.TickCount64+(before.Playing?2200:1100);
+        localPlayer=owner with {Playing=!before.Playing};
+        last=current with {Playing=!before.Playing};
+        ChangedSong?.Invoke(last);
+    }
     static void WatchPlayers(bool on){
         if(!on){
-            localClock?.Stop();localPlayer=null;requestedLocal=false;
+            localClock?.Stop();localPlayer=null;requestedLocal=false;toggleUntil=0;toggleVersion++;
             if(!localReading)_=Task.Run(PlayerActivity.Clear);
             return;
         }
         if(localClock==null){
             localClock=new(DispatcherPriority.Background);
-            localClock.Tick+=(_,_)=>SampleOutput(false);
+            localClock.Tick+=(_,_)=>{LyricConductor.CheckLease();ScanWindows();SampleOutput(false);};
         }
-        localClock.Interval=TimeSpan.FromMilliseconds(600);localClock.Start();
+        localClock.Interval=TimeSpan.FromMilliseconds(400);localClock.Start();
     }
     static async void SampleOutput(bool requested){
         if(!enabled || localClock==null || App.ShuttingDown)return;
         requestedLocal|=requested;
-        if(localReading || (target!=null && last is {Playing:true}))return;
+        bool OtherPlaying()=>target!=null && last is {Playing:true};
+        if(localReading || (OtherPlaying() && !PreferLocal(LyricConductor.HasStrips,true,last?.Source,true)))return;
         localReading=true;
         var token=revision;
         uint previous=localPlayer?.Pid??0;
+        int sampledVersion=toggleVersion;
         try{
             var output=await Task.Run(()=>PlayerActivity.Probe(previous));
-            if(!enabled || token!=revision || App.ShuttingDown || (target!=null && last is {Playing:true}))return;
+            if(sampledVersion!=toggleVersion)return;
+            if(output is {} measured && localPlayer is {} held && held.Pid==measured.Pid &&
+                held.Title==measured.Title && held.Artist==measured.Artist && Environment.TickCount64<toggleUntil){
+                if(measured.Playing==held.Playing)toggleUntil=0;
+                else output=measured with {Playing=held.Playing};
+            }else toggleUntil=0;
+            if(!enabled || token!=revision || App.ShuttingDown)return;
+            bool promoting=OtherPlaying();
+            if(promoting && (output is not {Playing:true} music || PlayerWords.Player(music.App)=="" ||
+                !PreferLocal(LyricConductor.HasStrips,true,last?.Source,true)))return;
             bool show=requestedLocal;requestedLocal=false;
-            localClock.Interval=TimeSpan.FromMilliseconds(output is {Playing:true}?480:output!=null?920:2150);
+            localClock.Interval=TimeSpan.FromMilliseconds(output is {Playing:true}?400:output!=null?500:950);
             if(output is not {} item){
                 if(localPlayer!=null){
                     localPlayer=null;last=null;ChangedSong?.Invoke(null);MsgPopupWindow.Forget("media");Queue();
@@ -43,9 +66,11 @@ internal static partial class IslandMedia {
             }
             bool control=item.Main!=0;
             var card=new MediaCard(item.App,item.Title,item.Artist,item.Playing,control,control,control,null);
+            bool wasPlaying=localPlayer is {Playing:true};
             localPlayer=item;target=null;
             bool changed=card!=last;
             if(changed){last=card;ChangedSong?.Invoke(card);}
+            if(promoting || (wasPlaying && !item.Playing))Queue();
             if(show)LyricConductor.OpenControls(true);
         }catch(Exception ex){App.Log("audio activity "+ex.GetType().Name);}
         finally{
@@ -188,9 +213,36 @@ internal static class PlayerActivity {
         }finally{Free(list);Free(devices);}
         return Owner(previous) is {} player?Describe(player,previous,false):null;
     }
-    // An explicit click goes to that same player's window, never a global key.
-    internal static bool Control(Found player,int direction){
+    [StructLayout(LayoutKind.Explicit,Size=40)]
+    struct MediaInput {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public ushort Key;
+        [FieldOffset(12)] public uint Flags;
+    }
+    [DllImport("user32.dll")]
+    static extern uint SendInput(uint count,MediaInput[] events,int size);
+    static bool Solo(Found player){
+        foreach(var name in Supported){
+            var processes=Process.GetProcessesByName(name);
+            try{
+                if(processes.Any(p=>p.Id!=player.Pid &&
+                    (!name.Equals(player.App,StringComparison.OrdinalIgnoreCase)||p.MainWindowHandle!=0)))return false;
+            }finally{foreach(var p in processes)p.Dispose();}
+        }
+        return true;
+    }
+    internal static bool Control(Found player,int direction,bool exclusive){
         if(player.Main==0 || Win32.GetWindowThreadProcessId(player.Main,out uint pid)==0 || pid!=player.Pid)return false;
+        // Local-only players may ignore WM_APPCOMMAND. Use a single media key pair,
+        // never a second toggle after an ambiguous response.
+        if(exclusive && IntPtr.Size==8 && Supported.Contains(player.App,StringComparer.OrdinalIgnoreCase)
+           && Solo(player) && Probe(player.Pid) is {} live && live.Pid==player.Pid && live.Main==player.Main){
+            ushort key=(ushort)(direction switch{-1=>0xB1,1=>0xB0,_=>0xB3});
+            MediaInput[] pair=[new(){Type=1,Key=key,Flags=1},new(){Type=1,Key=key,Flags=3}];
+            var sent=SendInput(2,pair,40);
+            if(sent==1)SendInput(1,[pair[1]],40);
+            return sent==2;
+        }
         int command=direction switch{-1=>12,1=>11,_=>14};
         return SendMessageTimeoutW(player.Main,0x319,player.Main,command<<16,2,350,out var accepted)!=0 && accepted!=0;
     }

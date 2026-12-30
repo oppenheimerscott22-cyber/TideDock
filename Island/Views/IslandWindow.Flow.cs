@@ -22,6 +22,10 @@ public partial class IslandWindow
     readonly DispatcherTimer _rateExpiry = new();
     readonly List<ContentControl> _cells = new();
     sealed record Caption(string App,string Tag,string Summary,string Rate,string Mark,Guid Thread,MediaCard? Song=null){
+        public MediaCard? Video {get;init;}
+        public string Usage {get;init;}="";
+        public string Status {get;init;}="";
+        public MediaCard? Media=>Song??Video;
         // Keep the region suffix visible; the full ID remains in details/tooltip/UIA.
         public string CapsuleSummary => (LocalTokenStats.IsBuddy(App) || App==DshJournal.App) &&
             Summary.Length>17 && Summary.StartsWith("deepseek-",StringComparison.OrdinalIgnoreCase)
@@ -29,56 +33,18 @@ public partial class IslandWindow
     }
     MediaCard? _song;
     internal bool MusicVisible=>_song!=null;
-    int _joining=-1;
-    double _zip;
-    bool _unzip;
-    readonly DispatcherTimer _foldMusic=new(){Interval=TimeSpan.FromMilliseconds(2150)};
     internal void SetMusic(MediaCard? song){
-        _foldMusic.Stop();
-        if(song==null || (!song.Playing && _song!=null && _song.Source!=song.Source)){
-            LyricConductor.Recall(MergeMusic);
-            return;
-        }
-        if(song.Playing){
-            LyricConductor.Resume();
-            if(_joining>=0)_unzip=true;
-        }else if(_song==null || LyricConductor.Returning || _joining>=0)return;
-        else _foldMusic.Start();
+        if(song==null){LyricConductor.Recall(MergeMusic);return;}
+        if(song.Playing)LyricConductor.Resume();
         LyricConductor.TrackChanged();
         if(_song==song)return;
         _song=song;
         RefreshFlow();
     }
     void MergeMusic(){
-        if(_joining>=0){_unzip=false;return;}
         if(_song==null || _glassClosed)return;
-        var slot=_cells.FindIndex(x=>x.IsHitTestVisible && x.Content is Caption{Song:not null});
-        if(slot>=0 && _count>1 && _phase>=1 && _morph>=1 && _span>=_pitch &&
-           IsVisible && SystemParameters.ClientAreaAnimation){
-            // Pin the other agents to their own cells until the music slot
-            // has closed. Rebinding up front would briefly duplicate an agent.
-            _joining=slot;_unzip=false;_zip=0;
-            _cells[slot].IsHitTestVisible=false;
-            _frame=Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering-=FlowFrame;
-            CompositionTarget.Rendering+=FlowFrame;
-            return;
-        }
         _song=null;
         RefreshFlow();
-    }
-    void ZipMusic(double dt){
-        _zip=Math.Clamp(_zip+(_unzip?-dt/.24:dt/.38),0,1);
-        DrawSplit(1);
-        if(_zip!=(_unzip?0:1))return;
-        CompositionTarget.Rendering-=FlowFrame;
-        if(!_unzip){
-            _song=null;_span=Math.Max(0,_span-_pitch);
-            // Clear the old tail before rebinding the survivors.
-            _cells[_count-1].Content=null;
-        }
-        _joining=-1;_zip=0;
-        RefreshFlow();DrawSplit(1);
     }
     void WaveLoaded(object sender,RoutedEventArgs e){
         var bar=(Border)sender;
@@ -86,10 +52,10 @@ public partial class IslandWindow
         var s=new ScaleTransform(1,1);
         bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=s;
         void Sync(){
-            bool play=bar.IsVisible && SystemParameters.ClientAreaAnimation && bar.DataContext is Caption{Song.Playing:true};
+            bool play=bar.IsVisible && SystemParameters.ClientAreaAnimation && bar.DataContext is Caption{Media.Playing:true};
             s.BeginAnimation(ScaleTransform.ScaleYProperty,play?new DoubleAnimation(.34,1.1,
                 TimeSpan.FromMilliseconds(150+bar.Height*7)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever}:null);
-            s.ScaleY=bar.DataContext is Caption{Song.Playing:false}?.24:1;
+            s.ScaleY=bar.DataContext is Caption{Media.Playing:false}?.24:1;
         }
         bar.IsVisibleChanged+=(_,_)=>Sync();bar.DataContextChanged+=(_,_)=>Sync();Sync();
     }
@@ -97,6 +63,13 @@ public partial class IslandWindow
     bool _tracking, _split, _cycling;
     double _phase, _span, _startSpan, _goalSpan, _morph=1, _pitch=314;
     long _frame, _rotateAt;
+    bool _flowListening;
+    void ListenFlow(bool on){
+        if(_flowListening==on)return;
+        _flowListening=on;
+        if(on)CompositionTarget.Rendering+=FlowFrame;
+        else CompositionTarget.Rendering-=FlowFrame;
+    }
     int _round, _count;
     bool IsResult(ContentControl c)=>c.Content is Caption {App:"Codex"} && _shown!=null;
 
@@ -116,10 +89,21 @@ public partial class IslandWindow
             });
         },token),token);
         var feed=new AgentActivityFeed();
+        feed.Completed=(app,result,id)=>{
+            if(token.IsCancellationRequested || Dispatcher.HasShutdownStarted)return;
+            Dispatcher.InvokeAsync(()=>{
+                if(token.IsCancellationRequested || !SuiteLink.Tasks || !SuiteLink.Agents)return;
+                string tag=app=="Antigravity"?"任务结束":"任务完成";
+                MsgPopupWindow.Post(new("agent",app+" · "+tag,result,"\uE73E",
+                    ()=>OpenAgentNotice(app)){Origin=app,EventId=id});
+            });
+        };
         _=Task.Run(()=>feed.Listen(token),token);
         _=Task.Run(()=>feed.Watch(data=>{
             if(!token.IsCancellationRequested)Dispatcher.InvokeAsync(()=>{
                 if(!token.IsCancellationRequested){
+                    if(_other.Any(v=>v.App=="Antigravity") && !data.Any(v=>v.App=="Antigravity"))
+                        AccountResetService.Antigravity.Completed();
                     _other=data;RefreshFlow();
                     SuiteLink.Publish(_working.Length>0,false,_other);
                 }
@@ -128,12 +112,8 @@ public partial class IslandWindow
     }
     void SetupFlow()
     {
-        _foldMusic.Tick+=(_,_)=>{
-            if(LyricConductor.ControlsOpen || LyricConductor.Holding)return;
-            _foldMusic.Stop();
-            LyricConductor.Recall(MergeMusic);
-        };
-        SetupRecord();
+        IslandMedia.CatalogChanged=RefreshFlow;
+        SetupRecord();SetupVideo();
         _rateExpiry.Tick += (_,_)=>RefreshFlow();
         void SyncSweep()
         {
@@ -145,14 +125,16 @@ public partial class IslandWindow
         FlowLane.IsVisibleChanged += (_,_) => SyncSweep();
         Loaded += (_,_) => SetAgentFeed(SuiteLink.Agents);
         Closed += (_,_) => {
-            _foldMusic.Stop();IslandMedia.ChangedSong=null;
+            IslandMedia.ChangedSong=null;IslandMedia.CatalogChanged=null;
             _flowStop.Cancel();
             _rateExpiry.Stop();
             FlowShift.BeginAnimation(TranslateTransform.XProperty,null);
             _flowTimer.Stop();
-            CompositionTarget.Rendering -= FlowFrame;
+            ListenFlow(false);
         };
         AgentRail.MouseWheel+=(_,e)=>{
+            if(_drag!=null)return;
+            if(_overflow>0){PageDots(e.Delta<0?1:-1);e.Handled=true;return;}
             if(!_cycling)return;
             _round=(_round+(e.Delta<0?1:-1)+120000)%120000;
             _rotateAt=Environment.TickCount64+5000;
@@ -174,8 +156,11 @@ public partial class IslandWindow
             Focusable=false,ClipToBounds=true};
         c.SetBinding(Control.ForegroundProperty,new Binding("Foreground"){Source=TxtTime});
         c.MouseEnter+=(_,_)=>{
+            if(IsDot(c) || _drag!=null || _sending || _landing || _morph<1 || Mouse.LeftButton==MouseButtonState.Pressed)return;
+            if(c.Content is Caption {App:"抖音"}){OpenVideo(c);return;}
             if(c.Content is Caption file && IsFileCell(file)){HoverShelf(c);return;}
-            if(c.Content is Caption {Song:not null})LyricConductor.EnterMusic(c);
+            if(c.Content is Caption {App:"媒体",Song:not null})LyricConductor.EnterMusic(c);
+            else if(c.Content is Caption {App:"其他播放器",Song:{} other})IslandMedia.OpenExtra(other);
         };
         c.MouseLeave+=(_,_)=>LyricConductor.LeaveMusic(c);
         Caption? down=null;
@@ -184,37 +169,68 @@ public partial class IslandWindow
         c.PreviewMouseLeftButtonDown+=(_,e)=>{
             e.Handled=true;
             if(c.Content is Caption label && c.CaptureMouse()){
-                down=label;origin=e.GetPosition(c);
-                bundle=IsFileCell(label)?Bundle(label.App):null;
+                down=label;origin=e.GetPosition(AgentRail);
+                bundle=!IsDot(c) && IsFileCell(label)?Bundle(label.App):null;
             }
         };
         c.PreviewMouseMove+=(_,e)=>{
-            if(bundle is not {Length:>0} paths || !c.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed ||
-                !FileDrawer.Moved(origin,e.GetPosition(c)))return;
+            if(down==null || !c.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed)return;
+            var point=e.GetPosition(AgentRail);
+            if(_drag==null && !FileDrawer.Moved(origin,point))return;
             e.Handled=true;
-            c.ReleaseMouseCapture();
-            DragFiles(c,paths);
+            var delta=point-origin;
+            if(_drag==null && bundle is {Length:>0} paths &&
+               (down.App==ShelfApp || _cells.Count<2 || Math.Abs(delta.Y)>=Math.Abs(delta.X))){
+                down=null;bundle=null;
+                c.ReleaseMouseCapture();
+                if(FileDrawer.StillDragging(e))DragFiles(c,paths);
+                return;
+            }
+            PullCell(c,origin,point.X);
         };
-        c.LostMouseCapture+=(_,_)=>{down=null;bundle=null;};
+        c.LostMouseCapture+=(_,_)=>{
+            down=null;bundle=null;
+            if(_drag?.Cell==c)DropCell(false);
+        };
         c.PreviewMouseLeftButtonUp+=(_,e)=>{
             e.Handled=true;
+            if(_drag?.Cell==c){
+                down=null;DropCell(true);
+                if(c.IsMouseCaptured)c.ReleaseMouseCapture();
+                return;
+            }
             var item=down;down=null;
             bool inside=new Rect(c.RenderSize).Contains(e.GetPosition(c));
             if(c.IsMouseCaptured)c.ReleaseMouseCapture();
             if(item==null || !inside || c.Content is not Caption current ||
                item.App!=current.App || item.Thread!=current.Thread || !c.IsHitTestVisible)return;
+            // On a one-slot display the shelf stays pinned. Open other dots
+            // directly instead of swapping out the only file handle.
+            if(c.Tag is Lobe{Dot:true} dot && CanExpand(dot)){
+                ActivateDot(dot);return;
+            }
+            if(item.App=="抖音"){OpenVideo(c);return;}
+            if(item.App=="潮汐互联"){PhonePulse.Selected=item.Thread==Guid.Empty?null:item.Thread.ToString("N").ToUpperInvariant();OpenLink();return;}
             if(IsFileCell(item)){OpenShelf(c);return;}
-            if(item.Song!=null){LyricConductor.OpenControls(true);return;}
+            if(item.Song!=null){
+                if(item.Song.Source!=current.Song?.Source)return;
+                if(item.App=="其他播放器")IslandMedia.OpenExtra(current.Song);
+                else LyricConductor.OpenControls(true);
+                return;
+            }
             if(VisitAgent(c,item) && item.App=="Codex" && _shown?.Thread==item.Thread)NextResult();
         };
         c.MouseRightButtonUp+=(_,e)=>{
             e.Handled=true;
+            if(_drag!=null)return;
+            if(c.Tag is Lobe{Dot:true} dot && CanExpand(dot)){ActivateDot(dot);return;}
+            if(c.Content is Caption {App:"抖音"}){OpenVideo(c);return;}
             if(c.Content is Caption file && IsFileCell(file)){OpenShelf(c);return;}
             if(c.Content is Caption {Song:{} song}){_=IslandMedia.Control(song,0);return;}
             if(IsResult(c))NextResult();
             else if(c.Content is Caption item)AgentDetails(c,item);
         };
-        AgentRail.Children.Add(c);_cells.Add(c);return c;
+        AgentRail.Children.Add(c);return c;
     }
 
     void NotifyFlow()
@@ -226,6 +242,7 @@ public partial class IslandWindow
 
     void ApplyActivity(IslandActivity state)
     {
+        if(state.Finished.Length>0)AccountResetService.Codex.Completed();
         _working = state.Running;
         SuiteLink.Publish(_working.Length>0,state.Finished.Length>0,_other);
         _rates = state.Samples;
@@ -233,7 +250,7 @@ public partial class IslandWindow
             if(SuiteLink.Tasks && item.Thread!=Guid.Empty)
                 MsgPopupWindow.Post(new("agent","Codex · 任务完成",item.Summary,"\uE73E",()=>{
                     using var open=Process.Start(new ProcessStartInfo($"codex://threads/{item.Thread:D}"){UseShellExecute=true});
-                }));
+                }){EventId=item.Thread.GetHashCode()});
             if (_waiting.Count >= 5) _waiting.Dequeue();
             _waiting.Enqueue(item);
         }
@@ -251,8 +268,7 @@ public partial class IslandWindow
         RefreshFlow();
     }
 
-    // Keep a stable number of slots. Each model gets a full pass over the pages
-    // before rotation; otherwise 2 pages and 2 models can hide a model forever.
+    // Legacy page calculation retained for the old QA compatibility matrix only.
     internal static (int Offset,int Pinned,int ModelRound) Page(int total,int capacity,bool result,int round)
     {
         if(total<=capacity)return (0,0,round);
@@ -264,7 +280,7 @@ public partial class IslandWindow
         return (offset,pinned,round/pages);
     }
 
-    // Preserve normal-size text; first shed empty margins, then paginate.
+    // Preserve normal-size text; first shed empty margins, then use dots.
     // On very high-DPI portrait displays the entire work area can be <600 DIPs.
     internal static (double Limit,double Core,int Capacity) RailSize(double work,bool record){
         work=Math.Max(1,Math.Floor(work));
@@ -275,41 +291,31 @@ public partial class IslandWindow
     double _coreWidth=600;
     void RefreshFlow()
     {
-        if(_glassClosed || _joining>=0)return;
+        if(_glassClosed || _drag!=null)return;
+        if(_sending){_pendingFlow=true;return;}
         bool busy=_working.Length!=0||_other.Length!=0;
         FlowLane.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         var items=new List<Caption>(4);
         var now=DateTime.UtcNow;
         long clock=Environment.TickCount64;
         if(_cycling && clock>=_rotateAt){
-            if(!AgentRail.IsMouseOver && _drawer==null && !_sending && !_landing)_round=(_round+1)%120000;
+            if(!AgentRail.IsMouseOver && _drawer==null && _videoDrawer==null && !_sending && !_landing)_round=(_round+1)%120000;
             _rotateAt=clock+5000;
         }
-        var (limit,core,capacity)=RailSize(IslandScreen.Primary().Width,_recordEnabled && _recordSong!=null);
         var others=_other.GroupBy(x=>x.App).OrderBy(x=>x.Key switch{
             LocalTokenStats.BuddyCN=>0,LocalTokenStats.BuddyAI=>1,DshJournal.App=>2,"Antigravity"=>3,_=>4}).ToArray();
         // The first active root task gets a capsule, even before token data arrives.
         bool codex=_shown!=null || _working.Length!=0;
-        int total=others.Length+(codex?1:0)+(_song==null?0:1);
-        // Reserve space without changing the existing agent/music page math.
-        // On a one-slot screen rotate with the active apps instead of starving them.
+        var extra=IslandMedia.Others(_song,_video);
         var transfers=TransferCells();
-        bool shared=transfers.Count>0 && total>0 && capacity==1;
-        if(shared && !_landing && _drawer==null && !_sending && _round%2!=0)transfers.Clear();
-        int reserve=Math.Min(transfers.Count,Math.Max(1,capacity-(total>0?1:0)));
-        capacity=Math.Max(1,capacity-reserve);
-        bool pair=total>capacity && others.Any(g=>g.Key==LocalTokenStats.BuddyCN) &&
-            others.Any(g=>g.Key==LocalTokenStats.BuddyAI);
-        int fixedPair=pair && capacity>=(_shown==null?3:4)?2:0;
-        var page=Page(total-fixedPair,capacity-fixedPair,_shown!=null && capacity>1,shared?_round/2:_round);
         double next=double.PositiveInfinity;
-        bool cycle=total>capacity || shared;
+        bool cycle=false; // Rotate models within an app, never rotate the apps.
         // A rate is for the displayed software/model pair only. No stale or fabricated zeros.
         void Add(string app, AgentSample[] rows)
         {
             var groups=rows.GroupBy(x=>x.Model,StringComparer.OrdinalIgnoreCase).OrderBy(x=>x.Key,StringComparer.OrdinalIgnoreCase).ToArray();
             if(groups.Length==0)return;
-            int index=page.ModelRound%groups.Length;
+            int index=_round%groups.Length;
             cycle|=groups.Length>1;
             var selected=groups[index];
             string tag=app switch {
@@ -334,28 +340,30 @@ public partial class IslandWindow
                 thread=row>=0 && row<_working.Length?_working[row]:_working.LastOrDefault();
             }
             var unknown=ByteClients.IsClient(app)?"工作中 · 未提供模型":"等待模型信息";
-            items.Add(new Caption(app,tag,selected.Key==""?unknown:selected.Key,rate,"↗",thread));
+            long output=selected.Sum(s=>s.Output);
+            int steps=selected.Sum(s=>s.Steps);
+            string amount=output switch{
+                >=1000000=>(output/1000000d).ToString("0.#")+"M",
+                >=10000=>(output/1000d).ToString("0.#")+"k",_=>output.ToString("N0")
+            };
+            string scope=app=="Codex"?"会话":"本轮";
+            string stage=steps>0?$"已收到 {steps} 次用量回执":n>0?"正在输出":"处理中 · 等待用量回执";
+            items.Add(new Caption(app,tag,selected.Key==""?unknown:selected.Key,rate,"↗",thread){
+                Usage=output>0?scope+" ↑"+amount:n>0?"正在输出":"处理中",
+                Status=stage+(output>0?$" · {scope}输出 {output:N0} tok":"")
+            });
         }
-        if(_shown!=null)items.Add(new Caption("Codex","CODEX   /   已完成",_shown.Summary,"","↗",_shown.Thread));
+        if(_shown!=null)items.Add(new Caption("Codex","CODEX   /   已完成",MsgPopupWindow.PrivateCards?"点击查看结果":_shown.Summary,"","↗",_shown.Thread));
+        Caption VideoLabel(MediaCard video)=>new("抖音",video.Playing?"抖音  ·  "+video.Artist:"抖音  ·  已暂停",video.Title,"","♪",Guid.Empty){Video=video};
+        if(_video is {} video)items.Insert(0,VideoLabel(video));
         if(_song is {} music)items.Add(new Caption("媒体",music.Playing?music.Artist:"已暂停",music.Title,"","",Guid.Empty,music));
+        foreach(var player in extra)items.Add(new Caption("其他播放器",IslandMedia.PlayerName(player.Source)+(player.Playing?" · 播放中":""),player.Title,"","",Guid.Empty,player));
         if(_shown==null && codex)
             Add("Codex",_rates.Length>0?_rates:[new AgentSample("Codex","",default,-1)]);
         foreach(var group in others)
             Add(group.Key,group.ToArray());
 
-        if(items.Count>capacity) {
-            // Keep the two editions together when space is tight. Leave one
-            // rotating slot for other clients and don't displace a result.
-            if(pair){
-                var editions=items.Where(x=>LocalTokenStats.IsBuddy(x.App)).ToArray();
-                items.RemoveAll(x=>LocalTokenStats.IsBuddy(x.App));
-                items.InsertRange(page.Pinned,editions);
-            }
-            items.RemoveRange(page.Pinned+fixedPair,page.Offset);
-            items.RemoveRange(capacity,items.Count-capacity);
-        }
-        if(shared && reserve>0)items.Clear();
-        if(reserve>0)items.InsertRange(0,transfers.Take(reserve));
+        items.InsertRange(0,transfers);
         _rateExpiry.Stop();
         if(cycle){
             if(!_cycling)_rotateAt=clock+5000;
@@ -367,52 +375,7 @@ public partial class IslandWindow
             _rateExpiry.Interval=TimeSpan.FromSeconds(Math.Max(.12,next));
             _rateExpiry.Start();
         }
-        for(int i=0;i<items.Count;i++){
-            var c=i<_cells.Count?_cells[i]:MakeCell();
-            var label=items[i];
-            if(!Equals(c.Content,label)){
-                c.ContentTemplate=(DataTemplate)AgentRail.FindResource(label.Song!=null?"MusicCell":"AgentCell");
-                c.Content=label;
-                c.Cursor=Cursors.Hand;
-                c.ToolTip=label.Song!=null || IsFileCell(label)?null:"打开 "+label.App+(IsResult(c)?"  ·  右键收起":
-                    "\n"+label.Summary+"  ·  "+label.Rate+"  ·  右键查看详情");
-                if(c.IsMouseOver){
-                    if(label.Song!=null)LyricConductor.EnterMusic(c);
-                    else LyricConductor.LeaveMusic(c);
-                }
-                System.Windows.Automation.AutomationProperties.SetName(c,label.Tag+" "+label.Summary+" "+label.Rate);
-            }
-            c.IsHitTestVisible=true;
-        }
-        for(int i=items.Count;i<_cells.Count;i++){
-            LyricConductor.LeaveMusic(_cells[i]);
-            _cells[i].IsHitTestVisible=false;
-        }
-        LyricConductor.Reanchor();
-        PopupPageWindow.Reanchor();
-        MsgPopupWindow.Reanchor();
-        int count=items.Count;
-        double first=core/2+14;
-        double pitch=Math.Min(first,Math.Floor((limit-core+first)/Math.Max(1,count)));
-        double span=Math.Max(0,count*pitch-first);
-        if(count==_count && _coreWidth==core && _pitch==pitch && (_morph<1 || Math.Abs(_span-span)<.01))return;
-        _coreWidth=core;
-        _count=count;
-        _split=count>0;
-        _span=Math.Min(_span,limit-core);
-        _startSpan=_span;
-        _goalSpan=span;
-        _pitch=pitch;
-        _morph=0;
-        SetHostWidth(core+Math.Max(_goalSpan,_span));
-        CompositionTarget.Rendering -= FlowFrame;
-        if (!SystemParameters.ClientAreaAnimation || !IsVisible) {
-            _phase=_split?1:0; _span=_goalSpan; _morph=1;
-            DrawSplit(_phase); EndMorph();
-            return;
-        }
-        _frame=Stopwatch.GetTimestamp();
-        CompositionTarget.Rendering+=FlowFrame;
+        UpdateRail(items,IslandScreen.Primary().Width);
     }
 
     // Keep the layout's DIP extent outside Window.Width/Height. WPF may rewrite
@@ -425,28 +388,30 @@ public partial class IslandWindow
         CenterOnPrimaryScreen();
     }
     void EndMorph(){
-        CompositionTarget.Rendering-=FlowFrame;
+        ListenFlow(false);
         SetHostWidth(_coreWidth+_goalSpan);
         _drawer?.Reanchor();
+        _videoDrawer?.Reanchor();
         LyricConductor.Reanchor();
         PopupPageWindow.Reanchor();
         MsgPopupWindow.Reanchor();
-        for(int i=_count;i<_cells.Count;i++){
-            _cells[i].Visibility=Visibility.Collapsed;
-            _cells[i].Content=null;
-        }
+        RetireLobes();
     }
     void FlowFrame(object? sender, EventArgs e)
     {
         long now = Stopwatch.GetTimestamp();
         double dt = Stopwatch.GetElapsedTime(_frame, now).TotalSeconds;
         _frame = now;
-        if(_joining>=0){ZipMusic(dt);return;}
         _phase=Math.Clamp(_phase+(_split?dt/.43:-dt/.36),0,1);
-        _morph=Math.Min(1,_morph+dt/(_goalSpan>=_startSpan ? .43 : .36));
-        _span=_startSpan+(_goalSpan-_startSpan)*_morph*_morph*(3-2*_morph);
+        double duration=_drag!=null ? .19 : _reflow ? .34 : _goalSpan>=_startSpan ? .43 : .36;
+        _morph=Math.Min(1,_morph+dt/duration);
+        _span=_startSpan+(_goalSpan-_startSpan)*(_reflow?1-Math.Pow(1-_morph,3):Smooth(_morph));
         DrawSplit(_phase*_phase*(3-2*_phase));
         if (_phase == (_split ? 1 : 0) && _morph>=1) EndMorph();
+        else if(_reflow){
+            _videoDrawer?.Reanchor();
+            LyricConductor.Reanchor();MsgPopupWindow.Reanchor();
+        }
     }
 
     // Offsets from the centre of the native window, not from the invisible
@@ -455,33 +420,66 @@ public partial class IslandWindow
     internal int MainCenter(Win32.RECT rect,IslandScreen area)=>
         rect.Left+(rect.Right-rect.Left)/2+area.Pixels(_mainOffset);
     // Every slot cuts into a single, continuous sample of the original glass.
+    bool _silverOnMain;
+    internal void SetLyricWrap(double? center){
+        bool attached=center.HasValue && Math.Abs(center.Value-_mainOffset)<1;
+        if(_silverOnMain==attached)return;
+        _silverOnMain=attached;
+        if(InboxChip.Visibility==Visibility.Visible)FitInbox();
+    }
+    internal void FitInbox(){
+        if(InboxChip==null)return;
+        var gap=Math.Max(0,-2*_mainOffset);
+        bool show=InboxChip.Visibility==Visibility.Visible;
+        // The silver link loops 30 DIP inside the right rim. Gold clasps
+        // sit below the text; only the silver wrap needs a reserved lane.
+        double reserve=show && _silverOnMain?36:0;
+        var m=new Thickness(0,0,gap+12+reserve,0);
+        if(InboxChip.Margin!=m)InboxChip.Margin=m;
+        var inset=gap>1?new Thickness(76,0,gap+(show?64+reserve:15),0):
+            new Thickness(64+reserve,0,64+reserve,0);
+        if(TxtCenter.Margin!=inset)TxtCenter.Margin=inset;
+    }
     void DrawSplit(double p)
     {
-        double closed=_pitch*LyricMotion.Ease(_zip);
         double rest=Math.Min(360,_coreWidth);
-        double core=rest+(_coreWidth-rest)*p,width=core+_span-closed;
+        double core=rest+(_coreWidth-rest)*p,width=core+_span;
         double seam=core/2-8;
         double open=Math.Clamp((p-.68)/.32,0,1);
         double gap=open*open*(3-2*open)*6;
         double l=seam-gap,r=seam+gap;
         _mainOffset=(l-width)*.5*LyricMotion.Ease(p);
-        Card.Width=width;
+        if(Card.Width!=width)Card.Width=width;
+        FitSample(width);
+        var railVisibility=p==0?Visibility.Collapsed:Visibility.Visible;
+        if(AgentRail.Visibility!=railVisibility)AgentRail.Visibility=railVisibility;
+        double railAlpha=Math.Clamp((p-.5)*2,0,1);
+        if(AgentRail.Opacity!=railAlpha)AgentRail.Opacity=railAlpha;
+        if(_count>0 && (p>=1 || _count>1)){
+            DrawLiquid(width);
+            return;
+        }
+        // DrawLiquid owns both margins in the multi-capsule path. Setting
+        // interim values first invalidated the text layout twice per tick.
         double slide=1-Math.Pow(Math.Max(0,1-p/.54),2);
-        TxtCenter.Margin=new Thickness(64+12*slide,0,64+(width-l+15-64)*slide,0);
+        if(InboxChip.Visibility==Visibility.Visible)FitInbox();
+        else TxtCenter.Margin=new Thickness(64+12*slide,0,64+(width-l+15-64)*slide,0);
         FlowLane.Margin=new Thickness(14,0,14+(width-l)*slide,3);
-        AgentRail.Visibility=p==0?Visibility.Collapsed:Visibility.Visible;
-        AgentRail.Opacity=Math.Clamp((p-.5)*2,0,1);
+        _mainDraw=p==0?rest:l;
+        FitFileCue();
         for(int i=0;i<_cells.Count;i++){
             var cell=_cells[i];
-            double pos=r+i*_pitch-(_joining>=0 && i>_joining?closed:0);
+            double pos=r+i*_pitch;
             double available=width-pos;
             bool visible=available>0 && cell.Content!=null;
             cell.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
             if(!visible)continue;
+            if(cell.Tag is Lobe part)part.Current=new(pos,Math.Max(1,Math.Min(available,_pitch-12)));
             Canvas.SetLeft(cell,pos);
-            cell.Width=Math.Max(1,_pitch-12-(i==_joining?closed:0));
-            cell.Opacity=i==_joining?1-LyricMotion.Ease(_zip*1.65):Math.Clamp((available/cell.Width-.46)*2.2,0,1);
+            cell.Width=Math.Max(1,_pitch-12);
+            cell.Opacity=Math.Clamp((available/cell.Width-.46)*2.2,0,1);
         }
+        if(_count==0)foreach(var part in _lobes.Values)part.Cell.Visibility=Visibility.Collapsed;
         if(p<=0){
             Card.Child.Clip=rest==360?CardClip:new RectangleGeometry(new Rect(0,0,rest,44),22,22);
             InnerRim.Data=null;return;
@@ -517,12 +515,11 @@ public partial class IslandWindow
             }
             // The notch for the next app widens only after there is enough glass on both sides.
             double startX=r;
-            for(int i=0;gap>0 && i<_cells.Count;i++){
-                double slot=_pitch-(i==_joining?closed:0);
+            for(int i=0;gap>0 && _pitch>=57 && startX<width;i++){
+                double slot=_pitch;
                 if(width-startX<=slot+44)break;
                 if(slot<57){startX+=slot;continue;}
                 double t=Math.Min(1,(width-startX-slot-44)/70);
-                if(i==_joining)t*=LyricMotion.Ease((slot-57)/68);
                 double dx=6*t*t*(3-2*t);
                 double end=startX+slot-6-dx;
                 To(end-22,0);Bend(end,0,1,1);Bend(end,44,1,-1);

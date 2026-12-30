@@ -13,7 +13,7 @@ using Forms=System.Windows.Forms;
 namespace TideDock.Views;
 
 // One transparent visual and one GPU-only backdrop per monitor. No capture of the wallpaper.
-internal sealed class TideBar:IDisposable
+internal sealed partial class TideBar:IDisposable
 {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
@@ -38,7 +38,10 @@ internal sealed class TideBar:IDisposable
         if(fromIsland==kinds || disposed)return;
         fromIsland=kinds;dirty=true;wake();
     }
-    readonly DrawingVisual paint=new(),tray=new();
+    readonly DrawingVisual paint=new(),effects=new(),tray=new();
+    Point[] signalCenters=[];
+    string playingSource="",playingKey="";
+    bool signalsDrawn,hadLinks;
     readonly ContainerVisual root=new();
     readonly GlassTip tooltip=new();
     readonly Desk d;
@@ -152,6 +155,7 @@ internal sealed class TideBar:IDisposable
         dot=Frozen(new SolidColorBrush(Color.FromArgb(156,255,255,255))),
         startBrush=Frozen(new LinearGradientBrush(Color.FromRgb(121,226,255),Color.FromRgb(0,142,242),70));
     static readonly Pen rim=Frozen(new Pen(Panels.CapsuleGlass.Rim,1));
+    static readonly Pen focusPen=Frozen(new Pen(Brushes.White,1)),pulsePen=Frozen(new Pen(Brushes.LightCyan,1.4));
     static readonly Pen fileEdge=Frozen(new Pen(live,1.35));
     static readonly Brush fileTint=Frozen(new SolidColorBrush(Color.FromArgb(38,94,205,253)));
     static T Frozen<T>(T item)where T:Freezable{item.Freeze();return item;}
@@ -159,7 +163,7 @@ internal sealed class TideBar:IDisposable
         d=display;s=d.Scale;catalog=data;openMenu=menu;wake=animate;
         system=new(menu,OpenTray);
         h=d.Px(H);top=d.Bottom-d.Px(64);
-        root.Children.Add(paint);root.Children.Add(tray);
+        root.Children.Add(paint);root.Children.Add(effects);root.Children.Add(tray);
         // Draw text directly on the glass. A shadow on the whole tray also
         // outlines every glyph in the input indicator, clock and battery.
         TextOptions.SetTextRenderingMode(tray,TextRenderingMode.Grayscale);
@@ -423,15 +427,24 @@ internal sealed class TideBar:IDisposable
             system.Draw(panel,sys,0,tw,H,selected==-2?mouse-sys:-100,s);
             sysDirty=false;
         }
-        string player=Links?DockLayout.Canon(signals.PlayingProcess):"";
-        if(cue.Active && !AnimateIcons)cue.Clear();
-        bool moving=cue.Active || layoutStart>0 || (Links && (completed>0|| stamp-signals.WeChatAt<950||
-            apps.Any(a=>busy.Contains(a.Key)||a.Key==player && player!="")));
-        if(dirty||moving||wasMoving){
-            Draw(now,busy,signals,player);
-            dirty=false;
+        if(Links){
+            var source=signals.PlayingProcess;
+            if(playingSource!=source){playingSource=source;playingKey=DockLayout.Canon(source);}
         }
-        wasMoving=moving;
+        if(stamp-completed>=900)completed=0;
+        if(cue.Active && !AnimateIcons)cue.Clear();
+        bool pose=cue.Active || layoutStart>0;
+        if(dirty || pose || wasMoving || hadLinks!=Links){
+            Draw(now,busy,signals,playingKey);
+            dirty=false;hadLinks=Links;
+        }
+        wasMoving=pose;
+        // Playback meters and agent activity run at compositor cadence without
+        // recording the glass, every icon, progress bar and label each frame.
+        bool activity=Links && !Arriving && DrawSignals(stamp,busy,signals,playingKey);
+        if(!activity && signalsDrawn){using var clear=effects.RenderOpen();}
+        signalsDrawn=activity;
+        bool moving=pose || activity;
         bool waiting=inside && (files.Active || !tooltip.IsOpen && !preview.IsOpen && now-hover<Math.Max(650,PreviewDelay+150));
         return waiting || selected!=-1 && !inside || preview.IsOpen || Math.Abs(target-power)>.001 ||
                hot && Math.Abs(mouse-focus)>.02 || moving;
@@ -443,9 +456,53 @@ internal sealed class TideBar:IDisposable
     }
     internal static void DrawFocus(DrawingContext dc,double cx,double cy,double pitch,double opacity,double ratio=1){
         dc.PushOpacity(Math.Clamp(opacity,0,1)*.17);
-        dc.DrawRoundedRectangle(null,new Pen(Brushes.White,1),
+        dc.DrawRoundedRectangle(null,focusPen,
             new Rect(cx-pitch*.43,cy-24*ratio,pitch*.86,48*ratio),17*ratio,17*ratio);
         dc.Pop();
+    }
+    bool Working(string key,ISet<string> busy){
+        if(busy.Contains(key))return true;
+        if(key!="terminal" || !busy.Contains("claude"))return false;
+        foreach(var item in apps)if(item.Key=="claude")return false;
+        return true;
+    }
+    bool DrawSignals(double stamp,ISet<string> busy,DockSignals signals,string player){
+        DrawingContext? frame=null;
+        long chatAt=signals.WeChatAt;
+        try{
+            for(int j=1;j<=slots;j++){
+                if(At(j) is not {} app)continue;
+                bool working=Working(app.Key,busy);
+                if(!working && !(app.Key=="codex" && completed>0) &&
+                    !(app.Key=="wechat" && chatAt>0 && stamp-chatAt is >=0 and <900) &&
+                    !(player!="" && app.Key==player))continue;
+                var p=signalCenters[j];
+                DrawSignal(frame??=effects.RenderOpen(),app,p.X,p.Y,stamp,working,chatAt,signals,player);
+            }
+            return frame!=null;
+        }finally{frame?.Close();}
+    }
+    void DrawSignal(DrawingContext dc,DockApp app,double cx,double cy,double stamp,bool working,long chatAt,DockSignals signals,string player){
+        if(working){
+            double t=stamp%1600/1600d;
+            double radius=Math.Min(18,pitch*.42);
+            dc.DrawRoundedRectangle(dot,null,new Rect(cx-radius,H-4,radius*2,1.25),1,1);
+            dc.DrawRoundedRectangle(live,null,new Rect(cx-radius+(radius*2-10)*t,H-4.6,10,2),1,1);
+        }
+        if(app.Key=="codex"&&completed>0){
+            double t=Math.Clamp((stamp-completed)/900d,0,1);
+            dc.PushOpacity(1-t);for(int dir=-1;dir<=1;dir+=2)dc.DrawEllipse(live,null,new Point(cx+dir*(1-t)*15,H-7),2,2);dc.Pop();
+        }
+        if(app.Key=="wechat" && chatAt>0 && stamp-chatAt is >=0 and <900){
+            double t=Math.Clamp((stamp-chatAt)/900d,0,1);
+            dc.PushOpacity(1-t);dc.DrawEllipse(null,pulsePen,new Point(cx,cy),12+15*t,12+15*t);dc.Pop();
+        }
+        if(player!="" && app.Key==player){
+            for(int q=0;q<5;q++){
+                double level=2+signals.Peak*(6+3*Math.Sin(stamp*.016+q*1.6));
+                dc.DrawRoundedRectangle(live,null,new Rect(cx-9+q*4,H-4-level,2,level),1,1);
+            }
+        }
     }
     void Draw(long now,ISet<string> busy,DockSignals signals,string player){
         using var dc=paint.RenderOpen();
@@ -455,7 +512,7 @@ internal sealed class TideBar:IDisposable
         if(growing)dc.PushClip(new RectangleGeometry(shell,shell.Height*.5,shell.Height*.5));
         double stamp=DockMotionClock.Milliseconds;
         if(layoutStart>0 && stamp-layoutStart>=240){layoutStart=0;oldPos.Clear();}
-        if(stamp-completed>=900)completed=0;
+        if(signalCenters.Length<=slots)signalCenters=new Point[slots+1];
         long iconTime=cue.Active?WindowCue.Now:0;
         for(int j=0;j<=slots;j++){
             double cx=Center(j),cy=H*.5-1;
@@ -518,26 +575,10 @@ internal sealed class TideBar:IDisposable
                 dc.DrawRoundedRectangle(dwell||app.Windows.Contains(active)?live:dot,null,new Rect(cx-a*.5,H-9,a,4.2),2.1,2.1);
             }
             if(!Links)continue;
-            if(busy.Contains(app.Key) || (app.Key=="terminal" && busy.Contains("claude") && !apps.Any(a=>a.Key=="claude"))){
-                double t=stamp%1600/1600d;
-                double radius=Math.Min(18,pitch*.42);
-                dc.DrawRoundedRectangle(dot,null,new Rect(cx-radius,H-4,radius*2,1.25),1,1);
-                dc.DrawRoundedRectangle(live,null,new Rect(cx-radius+(radius*2-10)*t,H-4.6,10,2),1,1);
-            }
-            if(app.Key=="codex"&&completed>0){
-                double t=Math.Max(0,stamp-completed)/900d;
-                dc.PushOpacity(1-t);foreach(int dir in new[]{-1,1})dc.DrawEllipse(live,null,new Point(cx+dir*(1-t)*15,H-7),2,2);dc.Pop();
-            }
-            if(app.Key=="wechat" && signals.WeChatAt>0 && stamp-signals.WeChatAt is >=0 and <900){
-                double t=Math.Clamp((stamp-signals.WeChatAt)/900d,0,1);
-                dc.PushOpacity(1-t);dc.DrawEllipse(null,new Pen(Brushes.LightCyan,1.4),new Point(cx,cy),12+15*t,12+15*t);dc.Pop();
-            }
-            if(player!="" && app.Key==player){
-                for(int q=0;q<5;q++){
-                    double level=2+signals.Peak*(6+3*Math.Sin(stamp*.016+q*1.6));
-                    dc.DrawRoundedRectangle(live,null,new Rect(cx-9+q*4,H-4-level,2,level),1,1);
-                }
-            }
+            DrawNotice(dc,app,x,y,size,pitch,s);
+            signalCenters[j]=new Point(cx,cy);
+            // The entrance clip and per-icon transforms belong to the base visual.
+            if(Arriving)DrawSignal(dc,app,cx,cy,stamp,Working(app.Key,busy),signals.WeChatAt,signals,player);
             if(app.Progress is double value && value>=0 && value<1){
                 double span=Math.Min(34,pitch-6);
                 dc.DrawRoundedRectangle(live,null,new Rect(cx-span/2,H-5,span*value,2.4),1,1);
@@ -560,8 +601,12 @@ internal sealed class TideBar:IDisposable
         if(toggle && GetCursorPos(out var point)){
             blockCard=true;blockedAt=point;
         }
-        if(TaskWindow.Switch(target,toggle) is {} action)
+        var result=TaskWindow.Switch(target,toggle);
+        if(result is {} action)
             WindowChanged(target,action==WindowCue.Kind.Restore,WindowCue.Now,toggle);
+        // Opening the group preview or minimizing a foreground window isn't a read.
+        if(result!=WindowCue.Kind.Minimize && (result==WindowCue.Kind.Restore || GetForegroundWindow()==target)
+            && Array.Find(apps,a=>a.Windows.Contains(target)) is {} opened)App.ReadNotices(opened);
     }
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(nint h);
     [DllImport("user32.dll")]static extern nint GetLastActivePopup(nint h);
@@ -605,13 +650,14 @@ internal sealed class TideBar:IDisposable
             menu.Items.Add(label,null,(_,_)=>Switch(target,false));
         }
         if(item.Windows.Length!=0)menu.Items.Add(new Forms.ToolStripSeparator());
+        TaskEndTarget.AddActions(menu,item.Windows);
         for(int i=0;i<item.Windows.Length;i++){
             nint target=item.Windows[i];GetWindowThreadProcessId(target,out uint pid);
             var chars=new char[65];int len=GetWindowTextW(target,chars,chars.Length);
             string label=item.Windows.Length==1?"关闭窗口":$"关闭 {i+1} · "+new string(chars,0,Math.Min(len,16));
             menu.Items.Add(label,null,(_,_)=>{
                 if(pid==0 || GetWindowThreadProcessId(target,out uint id)==0 || id!=pid || !IsWindowVisible(target))return;
-                if(!IsWindowEnabled(target)){SetForegroundWindow(GetLastActivePopup(target));return;}
+                if(!IsWindowEnabled(target)){if(!ModalRecovery.Reveal(target))SetForegroundWindow(GetLastActivePopup(target));return;}
                 if(!PostMessageW(target,0x112,0xF060,0))App.Log("close request declined by window");
             });
         }
@@ -659,6 +705,15 @@ internal sealed class TideBar:IDisposable
             pressed=-1;dirty=true;hover=now;wake();
             if(reorder){preview.Hide();previewed=false;MoveIcon(pressId,item!.Id);return 0;}
             if(msg==0x202 && !valid)return 0;
+            if(msg==0x202 && item!=null && item.Windows.Length>0){
+                var live=item.Windows.Where(DockCatalog.TaskSurface).ToArray();
+                if(live.Length!=item.Windows.Length){
+                    preview.Hide();previewed=false;
+                    // Never launch a replacement from a stale two-window click.
+                    if(live.Length==0)return 0;
+                    item=item with{Windows=live};
+                }
+            }
             preview.Hide();previewed=false;
             if(msg==0x202){
                 int panel=PanelFor(slot,item?.Key,pressId);

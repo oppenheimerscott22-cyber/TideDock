@@ -30,7 +30,6 @@
   <Grid>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel Margin="19,14" Background="Transparent" Cursor="SizeAll">
-   <Button DockPanel.Dock="Right" Content="×" FontSize="16" Padding="10,2" Click="ClosePanel" AutomationProperties.Name="关闭用量"/>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Name="Period" Click="ChooseTime" Content="全部时间 ▾"/>
     <Button Name="Mode" Click="Switch" Content="API 估算"/><Button Click="Price" Content="单价"/><Button Click="Refresh" Content="↻" FontSize="17" ToolTip="刷新本机数据"/></StackPanel>
    <StackPanel Orientation="Horizontal"><TextBlock Text="Token 用量" FontWeight="Bold" FontSize="20" VerticalAlignment="Center"/>

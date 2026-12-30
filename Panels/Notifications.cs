@@ -86,18 +86,13 @@ public sealed partial class DesktopPanel {
         }
         var alerts=Box("*","56 * 46");
         Put(right,Pane(alerts,book.Glass("Notifications","Grid#NotificationCenterGrid")));
-        var top=Put(alerts,Pad(Box("a * 66"),20,0,6,0));Put(top,Txt("通知",16,Ink,true));
+        var top=Put(alerts,Pad(Box("a * 88 56"),20,0,6,0));noticeTitle=Put(top,Txt("通知",16,Ink,true));
         DragGrip(top,1);
-        var messages=Put(alerts,new StackPanel(),0,1);
-        void Info(string title,string sub,string icon){
-            var row=Box("50 *");Put(row,Glyph(icon,18,Accent));
-            var texts=Put(row,Pad(new StackPanel(),0,9,10,9),1);
-            Put(texts,Txt(title,13.5,Ink,true));Put(texts,Pad(Txt(sub,12.5,Soft),0,4,0,0));
-            Put(messages,Pad(Tile(row,Card,8),14,1,14,5));
-        }
-        Info("系统通知","按 Win + N 查看 Windows 消息。","\uE7E7");
-        if(visited.Count>0)Info("本次打开的应用",visited[0].Name,"\uE8A7");
-        Put(top,Btn(Txt("清除",12),"清除本页消息",()=>{messages.Children.Clear();Put(messages,Pad(Txt("没有新消息",13,Soft),20,14,0,0));},52,28,Card),2);
+        noticeRows=new StackPanel();
+        Put(alerts,Scroll(noticeRows),0,1);
+        Put(top,Btn(Txt("全部已读",12),"标记普通通知已读，保留待确认提醒",()=>noticeAction?.Invoke(0,"read"),80,28,Card),2);
+        Put(top,Btn(Txt("清除",12),"清除已读与普通消息，保留待确认提醒",()=>noticeAction?.Invoke(0,"clear"),50,28,Card),3);
+        RenderNotices();
         Put(alerts,Pad(Btn(Label("\uE7E7","打开 Windows 通知中心"),"系统通知中心",()=>{Dismiss();openNotifications();},0,34),12,0,12,8),0,2);
         var cal=Box("*","72 46 31 * 48");Put(right,Pane(cal,book.Glass("Notifications","Grid#CalendarCenterGrid")),0,2);
         var line=Put(cal,Pad(Box("a *"),20,0,22,0));clock=Put(line,Txt(DateTime.Now.ToString("HH:mm"),30,Ink,true));

@@ -1,3 +1,4 @@
+using TideAccounts;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -37,7 +38,7 @@ public static class BalanceLedgerService
 
 	private static bool _started;
 
-	private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI-Island", "balance_ledger.json");
+	private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI-Island", "balance_ledger"+(book==""?"":"_"+book)+".json");
 
 	private static List<BalanceEntry> Load()
 	{
@@ -85,21 +86,20 @@ public static class BalanceLedgerService
 		try
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-			File.WriteAllText(FilePath, JsonSerializer.Serialize(new LedgerFile
+			File.WriteAllText(FilePath+".new", JsonSerializer.Serialize(new LedgerFile
 			{
 				Entries = Load()
 			}, new JsonSerializerOptions
 			{
 				WriteIndented = true
 			}));
+            File.Move(FilePath+".new",FilePath,true);
 			_lastWrite = DateTime.Now;
 		}
-		catch
-		{
-		}
-	}
+		catch { Status+=" · 账本保存失败"; }
+    }
 
-	public static void Start()
+    public static void Start()
 	{
 		if (!_started)
 		{
@@ -113,41 +113,50 @@ public static class BalanceLedgerService
 		}
 	}
 
-	private static void Loop()
-	{
-		while (!App.ShuttingDown)
-		{
-			try
-			{
-				PollOnce();
-			}
-			catch
-			{
-			}
-			for (int i = 0; i < 1; i++)
-			{
-				if (App.ShuttingDown)
-				{
-					break;
-				}
-				Thread.Sleep(60000);
-			}
-		}
-	}
-
-	private static void PollOnce()
-	{
+	private static string book="";
+    private static Entry Current(){
+        if(Vault.Safe(false) is {} stored)return stored;
+        return new Entry{Enabled=true,Secret=VisionService.ApiKey};
+    }
+    private static void SelectBook(string id){
+        if(book==id)return;
+        book=id;
+        _entries=null;
+    }
+    internal static volatile string Status="等待查询";
+    private static void Loop(){
+        using var changed=new EventWaitHandle(false,EventResetMode.AutoReset,Vault.Signal(false));
+        while(!App.ShuttingDown){
+            try{PollOnce();}catch{Status="查询失败 · 请检查权限或网络";}
+            if(SuiteLink.Balances)System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(()=>AI_Island.Views.PopupPageWindow.SyncOptions()));
+            if(changed.WaitOne(60000)){
+                UIBridge.BalanceChanged?.Invoke(double.NaN);
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(()=>AI_Island.Views.PopupPageWindow.SyncOptions()));
+            }
+        }
+    }
+    private static void PollOnce(){
         if(!SuiteLink.Balances)return;
-		double? num = QueryBalance();
-		if (!num.HasValue)
-		{
-
-			return;
-		}
-
-		List<BalanceEntry> list = Load();
-		lock (Lock)
-		{
+        var entry=Current();
+        if(!entry.Ready){Status="未配置或已停用";return;}
+        double? num=Vault.Verify(false,entry);
+        if(!num.HasValue||!SuiteLink.Balances){Status="查询失败 · 显示上次记录";return;}
+        
+        lock(Lock){
+            var latest=Current();
+            if(!latest.Ready||latest.Book!=entry.Book)return;
+            BalanceFeed.Alert("DeepSeek",entry.Book,num.Value);
+            SelectBook(entry.Book);
+            List<BalanceEntry> list=Load();
+            double change=list.Count>0?Math.Max(0,list[^1].Balance-num.Value):0;
+            BalanceFeed.Budget("DeepSeek",entry.Book,num.Value,SpendSince(list,new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds())+change);
+            var now=DateTimeOffset.Now;
+            Status="已查询 "+now.ToString("MM-dd HH:mm:ss");
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                File.WriteAllText(Path.ChangeExtension(FilePath,".last-ok"),now.ToString("O"));
+            } catch { Status+=" · 无法写入查询时间"; }
+            
 			double num2;
 			if (list.Count <= 0)
 			{
@@ -158,9 +167,16 @@ public static class BalanceLedgerService
 				num2 = list[list.Count - 1].Balance;
 			}
 			double num3 = num2;
-			if (Math.Abs(num3 - num.Value) < 0.005)
+			if (Math.Abs(num3 - num.Value) < 0.0000001)
 			{
-				return;
+                // Keep one fresh baseline per day, not one duplicate ledger entry per poll.
+                if(list.Count>0 && now.ToUnixTimeSeconds()-list[^1].Ts >= 86400){
+                    list.Add(new BalanceEntry{Ts=now.ToUnixTimeSeconds(),Balance=num.Value});
+                    SortAndPrune();
+                    Save();
+                }
+                UIBridge.BalanceChanged?.Invoke(num.Value);
+                return;
 			}
 			list.Add(new BalanceEntry
 			{
@@ -171,80 +187,17 @@ public static class BalanceLedgerService
 			Save();
 		}
 		UIBridge.BalanceChanged?.Invoke(num.Value);
-		bool flag = num.Value < 10.0;
-		long num4 = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-		if (flag)
-		{
-			if (num4 - _lastLowAlert >= 1800)
-			{
-				_lastLowAlert = num4;
-				UIBridge.BalanceNotice?.Invoke(num.Value, arg2: true);
-			}
-		}
-		else
-		{
-			UIBridge.BalanceNotice?.Invoke(num.Value, arg2: false);
-		}
-	}
-
-	private static double? QueryBalance()
-	{
-		try
-		{
-			string apiKey = VisionService.ApiKey;
-			if (string.IsNullOrEmpty(apiKey))
-			{
-
-				return null;
-			}
-
-			using HttpClient httpClient = new HttpClient(new HttpClientHandler
-			{
-				UseProxy = false,
-				Proxy = null
-			})
-			{
-				Timeout = TimeSpan.FromSeconds(20L)
-			};
-			httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-			using HttpResponseMessage httpResponseMessage = httpClient.GetAsync("https://api.deepseek.com/user/balance").Result;
-			string result = httpResponseMessage.Content.ReadAsStringAsync().Result;
-			if (!httpResponseMessage.IsSuccessStatusCode)
-			{
-
-				return null;
-			}
-			using JsonDocument jsonDocument = JsonDocument.Parse(result);
-			if (!jsonDocument.RootElement.TryGetProperty("balance_infos", out var value))
-			{
-				return null;
-			}
-			foreach (JsonElement item in value.EnumerateArray())
-			{
-				if (item.TryGetProperty("currency", out var value2) && value2.GetString() == "CNY" && item.TryGetProperty("total_balance", out var value3))
-				{
-					string s = ((value3.ValueKind == JsonValueKind.String) ? value3.GetString() : value3.GetRawText());
-					if (double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var result2))
-					{
-						return result2;
-					}
-				}
-			}
-			return null;
-		}
-		catch (Exception ex)
-		{
-
-			return null;
-		}
+		
 	}
 
 	public static (double? balance, double today, double d7, double d30) Summary()
 	{
         if(!SuiteLink.Balances)return (null,0,0,0);
-		List<BalanceEntry> list = Load();
-		lock (Lock)
-		{
+		lock(Lock){
+            var entry=Current();
+            if(!entry.Ready)return (null,0,0,0);
+            SelectBook(entry.Book);
+            var list=Load();
 			double? num;
 			if (list.Count <= 0)
 			{
@@ -269,7 +222,7 @@ public static class BalanceLedgerService
 	private static double SpendSince(List<BalanceEntry> list, long sinceSec)
 	{
 		double num = 0.0;
-		int val = ((list.Count > 0) ? 1 : 0);
+		int val = list.Count;
 		for (int i = 0; i < list.Count; i++)
 		{
 			if (list[i].Ts >= sinceSec)
@@ -286,6 +239,6 @@ public static class BalanceLedgerService
 				num += num2;
 			}
 		}
-		return Math.Round(num, 2);
+		return Math.Round(num, 4);
 	}
 }

@@ -42,7 +42,7 @@ foreach($row in @(@('下载 15.5%',0.155),@('Downloading 45%',0.45),@('正在复
     $result=$progress.Invoke($null,@([string]$row[0],$false))
     Check ($result -eq $row[1]) 'invalid progress'
 }
-foreach($app in @(@('OpenAI.Codex_123!App','codex'),@('WorkBuddyAI-app','workbuddy'),@('Antigravity','antigravity'),@('微信','wechat'),@('Claude Code','claude'),@('WindowsTerminal','terminal'))){
+foreach($app in @(@('OpenAI.Codex_123!App','codex'),@('WorkBuddyAI-app','workbuddyai'),@('WorkBuddy','workbuddy'),@('Antigravity','antigravity'),@('微信','wechat'),@('Claude Code','claude'),@('WindowsTerminal','terminal'))){
  Check ($map.GetMethod('Canon',$flags).Invoke($null,@([string]$app[0])) -eq $app[1]) 'app binding'
 }
 "PASS $script:tests checks"

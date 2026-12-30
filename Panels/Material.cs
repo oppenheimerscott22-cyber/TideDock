@@ -42,6 +42,17 @@ internal sealed class StyleBook {
 // The bar and panel backplates use the same GlassCreate shader, neutral
 // wash and edge stops. Keep the panel geometry independent of the bar.
 public static class CapsuleGlass {
+    // A DynamicResource resolved inside a WPF template can be frozen by
+    // StyleHelper. Never give it the mutable brush used by the text itself.
+    public static SolidColorBrush RailInk(SolidColorBrush ink){
+        if(ink.IsFrozen)return ink;
+        var rail=new SolidColorBrush(ink.Color);
+        System.Windows.Data.BindingOperations.SetBinding(rail,SolidColorBrush.ColorProperty,
+            new System.Windows.Data.Binding(nameof(SolidColorBrush.Color)){
+                Source=ink,Mode=System.Windows.Data.BindingMode.OneWay
+            });
+        return rail;
+    }
     public const uint TintArgb=0x14090909u;
     public const int BackdropAttribute=38,NoBackdrop=1;
     [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint window,int key,ref int value,int size);

@@ -7,7 +7,7 @@ using System.Windows.Threading;
 
 namespace AI_Island.Services;
 
-internal enum ResetStage { Announcement, Preview, Confirmed }
+internal enum ResetStage { Announcement, Preview, Confirmed, Tracker }
 
 internal sealed record ResetAnnouncement(
     string PostId, string SourceUrl, string Text, string Type, ResetStage Stage,
@@ -23,12 +23,17 @@ internal sealed record ResetAnnouncement(
         ((WindowEnd ?? ExpectedAt) is not { } end || end >= now);
 }
 
-internal sealed record ResetCalendarSnapshot(ResetAnnouncement[] Notices, DateTimeOffset? LastSynced);
+internal sealed record ResetCalendarSnapshot(ResetAnnouncement[] Notices, DateTimeOffset? LastSynced)
+{
+    public int HistoryPage { get; init; } = 2;
+    public DateTimeOffset? HistoryChecked { get; init; }
+}
 
 internal static class ResetCalendarService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(3);
-    private static readonly TimeSpan ManualInterval = TimeSpan.FromSeconds(125);
+    private static readonly TimeSpan ManualInterval = TimeSpan.FromSeconds(60);
+    internal const string TrackerUrl = "https://didcodexreset.com/openapi/v1/records?pageSize=10&lang=zh-CN";
     private static readonly TimeSpan BeijingOffset = TimeSpan.FromHours(8);
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(12) };
     private static readonly string CachePath = Path.Combine(
@@ -44,6 +49,8 @@ internal static class ResetCalendarService
     private static DispatcherTimer? _timer;
     private static CancellationTokenSource? _lifetime;
     private static DateTimeOffset _lastAttempt;
+    private static DateTimeOffset _lastSchedule;
+    private static bool _backfilling;
 
     public static ResetCalendarSnapshot Snapshot { get; private set; } = new([], null);
     public static bool IsRefreshing { get; private set; }
@@ -59,6 +66,8 @@ internal static class ResetCalendarService
     {
         if (_timer != null) return;
         LoadCache();
+        _lastAttempt = default;
+        _lastSchedule = default;
         _lifetime = new CancellationTokenSource();
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
         _timer.Tick += async (_, _) => await RefreshAsync();
@@ -75,11 +84,13 @@ internal static class ResetCalendarService
         _lifetime = null;
     }
 
-    public static async Task<bool> RefreshAsync()
+    public static async Task<bool> RefreshAsync(bool manual = false)
     {
         var now = DateTimeOffset.UtcNow;
         if (_lifetime == null || IsRefreshing || now - _lastAttempt < ManualInterval) return false;
 
+        // A manual refresh needs only the live feed. Keep scheduled history on
+        // the regular timer so repeated clicks don't exhaust the hourly quota.
         _lastAttempt = now;
         var cancellation = _lifetime.Token;
         IsRefreshing = true;
@@ -88,9 +99,11 @@ internal static class ResetCalendarService
         {
             var archiveTask = ReadArchiveAsync(cancellation);
             var currentTask = ReadStructuredAsync("records?pageSize=10&lang=zh-CN", cancellation);
-            var scheduleTask = ReadStructuredAsync(
+            var scheduleTask = manual || now - _lastSchedule < TimeSpan.FromMinutes(8) ? null : ReadStructuredAsync(
                 "records?kind=reset_scheduled&pageSize=10&lang=zh-CN", cancellation);
-            var batches = await Task.WhenAll(archiveTask, currentTask, scheduleTask);
+            var batches = scheduleTask == null
+                ? await Task.WhenAll(archiveTask, currentTask)
+                : await Task.WhenAll(archiveTask, scheduleTask, currentTask);
             if (cancellation.IsCancellationRequested) return true;
 
             HasSyncError = batches.Any(batch => batch == null);
@@ -98,7 +111,7 @@ internal static class ResetCalendarService
 
             var notices = Snapshot.Notices.ToDictionary(item => (item.PostId, item.Stage));
             // Apply the schedule history first so current notices take precedence.
-            foreach (var batch in new[] { batches[0], batches[2], batches[1] })
+            foreach (var batch in batches)
             {
                 if (batch == null) continue;
                 foreach (var notice in batch)
@@ -107,8 +120,9 @@ internal static class ResetCalendarService
             foreach (var notice in notices.Values.Where(item => item.Stage != ResetStage.Announcement).ToArray())
                 notices.Remove((notice.PostId, ResetStage.Announcement));
 
-            if (batches[1] != null && batches[2] != null)
+            if (scheduleTask != null && batches[1] != null && batches[2] != null)
             {
+                _lastSchedule = now;
                 var currentIds = batches[1]!.Concat(batches[2]!)
                     .Where(item => item.Stage == ResetStage.Preview && item.ScheduleState == "pending")
                     .Select(item => item.PostId).ToHashSet();
@@ -122,9 +136,14 @@ internal static class ResetCalendarService
 
             var ordered = notices.Values.OrderByDescending(item => item.PublishedAt)
                 .ThenBy(item => item.PostId, StringComparer.Ordinal).ThenBy(item => item.Stage).ToArray();
-            Snapshot = new(ordered.SequenceEqual(Snapshot.Notices) ? Snapshot.Notices : ordered,
-                DateTimeOffset.UtcNow);
+            Snapshot = Snapshot with {
+                Notices = ordered.SequenceEqual(Snapshot.Notices) ? Snapshot.Notices : ordered,
+                LastSynced = DateTimeOffset.UtcNow
+            };
             await SaveCacheAsync(CachePath, Snapshot, cancellation);
+            if (!cancellation.IsCancellationRequested && batches[^1] != null && !_backfilling &&
+                (Snapshot.HistoryChecked == null || now - Snapshot.HistoryChecked >= TimeSpan.FromHours(6)))
+                _ = BackfillAsync(cancellation);
             return true;
         }
         finally
@@ -132,6 +151,50 @@ internal static class ResetCalendarService
             IsRefreshing = false;
             if (!cancellation.IsCancellationRequested) Changed?.Invoke();
         }
+    }
+
+    // The tracker returns at most ten events per page. Publish page one
+    // immediately, then merge older pages without replacing newer statuses.
+    private static async Task BackfillAsync(CancellationToken ct)
+    {
+        _backfilling = true;
+        try
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                await Task.Delay(1800, ct);
+                var page = Math.Max(2, Snapshot.HistoryPage);
+                using var doc = await ReadAsync(TrackerUrl + "&page=" + page, ct);
+                if (doc == null || ct.IsCancellationRequested) return;
+                var data = Property(doc.RootElement, "data");
+                var hasNext = Property(data, "hasNext").ValueKind;
+                if (hasNext is not (JsonValueKind.True or JsonValueKind.False) ||
+                    !Property(data,"page").TryGetInt32(out int actual) || actual != page ||
+                    ParseStructured(data) is not {} more) return;
+                while (IsRefreshing) await Task.Delay(250, ct);
+                var known = Snapshot.Notices.ToDictionary(n => (n.PostId,n.Stage));
+                foreach (var n in more)
+                {
+                    if (known.TryAdd((n.PostId,n.Stage), n))
+                        known.Remove((n.PostId,ResetStage.Announcement));
+                }
+                var ordered = known.Values.OrderByDescending(n=>n.PublishedAt)
+                    .ThenBy(n=>n.PostId,StringComparer.Ordinal).ThenBy(n=>n.Stage).ToArray();
+                bool done = hasNext == JsonValueKind.False;
+                Snapshot = Snapshot with {
+                    Notices = ordered.SequenceEqual(Snapshot.Notices) ? Snapshot.Notices : ordered,
+                    HistoryPage = done ? 2 : page + 1,
+                    HistoryChecked = done ? DateTimeOffset.UtcNow : null
+                };
+                await SaveCacheAsync(CachePath, Snapshot, ct);
+                if (ct.IsCancellationRequested) return;
+                Changed?.Invoke();
+                if (done) return;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { App.Log("calendar backfill: " + ex.GetType().Name); }
+        finally { _backfilling = false; }
     }
 
     private static async Task<ResetAnnouncement[]?> ReadArchiveAsync(CancellationToken cancellation)
@@ -159,14 +222,28 @@ internal static class ResetCalendarService
     {
         using var document = await ReadAsync("https://didcodexreset.com/openapi/v1/" + path, cancellation);
         if (document is null) return null;
-        var items = Property(Property(document.RootElement, "data"), "items");
+        return ParseStructured(Property(document.RootElement, "data"));
+    }
+
+    private static ResetAnnouncement[]? ParseStructured(JsonElement data)
+    {
+        var items = Property(data, "items");
         if (items.ValueKind != JsonValueKind.Array) return null;
 
         return items.EnumerateArray().Select(item =>
         {
             var source = Property(item, "source");
-            if (String(source, "origin") != "x") return null;
             var kind = String(item, "kind");
+            if (String(source, "origin") == "operator" && kind == "reset_completed" &&
+                String(item, "fulfillmentOrigin") == "manual" &&
+                String(item, "id") is { } key && Regex.IsMatch(key, @"\Amanual:[0-9]{8,25}\z") &&
+                (Time(item, "completedAt") ?? Time(item, "effectiveAt")) is { } done)
+            {
+                return new ResetAnnouncement(key, TrackerUrl,
+                    "Did Codex Reset 手动补录了完成时间。未附官方原帖，个人额度以账号实际记录为准。",
+                    String(item, "resetType") ?? "unknown", ResetStage.Tracker, done);
+            }
+            if (String(source, "origin") != "x") return null;
             if (kind != "reset_scheduled" && kind != "reset_completed") return null;
             var notice = MakeNotice(String(source, "url"), Time(item, "announcedAt"),
                 String(item, "translatedText") ?? String(item, "text") ?? "",
@@ -255,8 +332,9 @@ internal static class ResetCalendarService
 
     private static void LoadCache()
     {
-        Snapshot = LoadCache(CachePath, item =>
-            TrySourcePost(item.SourceUrl, out var id, out _) && id == item.PostId);
+        Snapshot = LoadCache(CachePath, item => item.Stage == ResetStage.Tracker
+            ? item.SourceUrl == TrackerUrl && Regex.IsMatch(item.PostId ?? "", @"\Amanual:[0-9]{8,25}\z")
+            : TrySourcePost(item.SourceUrl, out var id, out _) && id == item.PostId);
     }
 
     internal static ResetCalendarSnapshot LoadCache(string path, Func<ResetAnnouncement, bool> allowNotice)

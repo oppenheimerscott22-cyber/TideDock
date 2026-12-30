@@ -3,9 +3,24 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Width="380" Height="620"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="性能监控"
-        MouseMove="Wnd_MouseMove" MouseLeftButtonUp="Wnd_MouseLeftButtonUp"
-        PreviewMouseLeftButtonUp="Wnd_PreviewMouseLeftButtonUp">
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" Title="性能监控">
+    <Window.Resources>
+        <Style TargetType="ProgressBar">
+            <Setter Property="Height" Value="6"/>
+            <Setter Property="Background" Value="{DynamicResource PaneFill}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid x:Name="PART_Track" SnapsToDevicePixels="True">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="3"/>
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}" CornerRadius="3"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Border x:Name="Card" CornerRadius="22" Background="Transparent"
             BorderThickness="1" Padding="18,16,18,12">
         <Grid>
@@ -16,9 +31,7 @@
             </Grid.RowDefinitions>
             <!-- 拖动区 + 标题 -->
             <Grid x:Name="DragArea" Background="Transparent"
-                  Cursor="SizeAll"
-                  MouseMove="Drag_MouseMove"
-                  MouseLeftButtonUp="Drag_MouseLeftButtonUp">
+                  Cursor="SizeAll">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="⚙" FontSize="15" Foreground="{DynamicResource InkText}" VerticalAlignment="Center"/>
                     <TextBlock Text="性能监控" FontSize="16" FontWeight="SemiBold"
@@ -28,12 +41,14 @@
                 </StackPanel>
                 <Border Background="{DynamicResource PaneFill}" CornerRadius="9" Padding="9,4"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="三击关闭" FontSize="11" Foreground="{DynamicResource InkFaint}"/>
+                    <TextBlock Text="点击外部收起" FontSize="11" Foreground="{DynamicResource InkFaint}"/>
                 </Border>
             </Grid>
 
             <!-- 数据区(滚动) -->
-            <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Row="1" Margin="0,10,-12,0" Padding="0,0,12,0"
+                          Template="{StaticResource IslandGlassScroll}" CanContentScroll="False"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <!-- 总览 -->
                     <Border Background="{DynamicResource PaneFill}" CornerRadius="14" Padding="14,10">

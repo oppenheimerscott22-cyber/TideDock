@@ -51,6 +51,22 @@ if(!(AcceptCard 'agent' 'Codex · 任务完成' '已完成本轮示例任务' 10
    !(AcceptCard 'toast' 'ChatGPT' '请确认新的操作请求' 150) -or
    !(AcceptCard 'toast' 'ChatGPT' '任务完成 · 已完成本轮示例任务' 4200)){throw 'cross-source GPT deduplication'}
 'PASS same Codex result deduplicated, distinct approval preserved, repeat after cooldown'
+function FromSource($kind,$title,$text,[int]$id,[long]$at){
+ $card=$ctor.Invoke(@($kind,$title,$text,'!',$null,'',5000,[double]-1,$null,$false))
+ $card.GetType().GetProperty('EventId',[Reflection.BindingFlags]'NonPublic,Instance').SetValue($card,$id)
+ $accept.Invoke($q,@($card,$at))
+}
+foreach($id in 1,2){
+ if(!(FromSource 'agent' 'Codex · 任务完成' '两个不同任务的相同摘要' $id (5000+$id))){throw 'distinct threads merged'}
+}
+foreach($id in 8,9){
+ if(FromSource 'toast' 'ChatGPT' '任务完成 · 两个不同任务的相同摘要' $id (5100+$id)){throw 'duplicate task pair'}
+ if(!(FromSource 'toast' '应用' '操作成功' $id (5200+$id))){throw 'independent toast dropped'}
+ if(FromSource 'toast' '应用' '操作成功' $id (5300+$id)){throw 'same OS event repeated'}
+}
+if(!(FromSource 'toast' 'Codex' '任务完成 · 完成另一项测试任务了' 121 6100) -or
+   (FromSource 'agent' 'Codex · 任务完成' '完成另一项测试任务了' 138 6240)){throw 'reverse order duplicate'}
+'PASS same-text distinct origins, one-to-one pairing and reversed delivery'
 $qa='Software\TideDock-QA-'+[guid]::NewGuid().ToString('N')
 $hive=[Microsoft.Win32.Registry]::CurrentUser
 $root=$hive.CreateSubKey($qa)

@@ -23,49 +23,13 @@ public partial class ScheduleWindow : Window
 
 	private string? _selectedId;
 
-	private int _taps;
-
-	private DateTime _lastTap;
-
 	private bool _closing;
-
-	private DateTime _lastClick = DateTime.MinValue;
-
-	private int _clickSeq;
-
-
-
-
-
-
-
-
 
 	private ScheduleWindow()
 	{
 		InitializeComponent();
-		GlassDrag.Attach(this);
-		AddHandler(Mouse.PreviewMouseDownEvent, (MouseButtonEventHandler)delegate(object s2, MouseButtonEventArgs e)
-		{
-			if (e.ChangedButton == MouseButton.Left)
-			{
-				DateTime now = DateTime.Now;
-				if ((now - _lastClick).TotalMilliseconds < 450.0)
-				{
-					_clickSeq++;
-				}
-				else
-				{
-					_clickSeq = 1;
-				}
-				_lastClick = now;
-				if (_clickSeq >= 3 || e.ClickCount >= 3)
-				{
-					_clickSeq = 0;
-					Retract();
-				}
-			}
-		}, handledEventsToo: true);
+		GlassDrag.Attach(this); GlassDrag.ClickAway(this,Retract);
+		GlassDrag.TitleTripleClick(DragArea,Retract);
 		InpDate.Text = DateTime.Now.ToString("yyyy-MM-dd");
 		base.Closed += delegate
 		{
