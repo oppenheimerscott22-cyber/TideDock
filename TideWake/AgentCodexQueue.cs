@@ -110,8 +110,7 @@ internal sealed partial class AgentCodex {
         if(S(meta,"id")!=id||!AgentBuddy.Same(cwd,S(meta,"cwd"))||
            Member(meta,"ephemeral").ValueKind==JsonValueKind.True||Member(meta,"canAcceptDirectInput").ValueKind==JsonValueKind.False)
             throw new AgentAcp.Problem("电脑未确认原会话和目录，消息未发送。");
-        if((j.Model!=""&&j.Model!=S(meta,"model"))||(j.Effort!=""&&j.Effort!=S(meta,"reasoningEffort")))
-            throw new AgentAcp.Problem("电脑已打开原会话。请选「跟随原会话」，或先在电脑修改模型和思考程度。消息未发送。");
+        // The existing writer owns inference settings; never override it with a cached phone selection.
         return meta;
     }
     async Task<AgentAcp.Reply> DesktopTurn(string cwd,string id,PhoneJob j,string image,DesktopAccess gate,CancellationToken token){
@@ -140,6 +139,9 @@ internal sealed partial class AgentCodex {
         try{
             gate.Progress("正在核对电脑原会话");
             var meta=await VerifyTarget(id,cwd,j,token);
+            bool followed=(j.Model!=""&&j.Model!=S(meta,"model"))||
+                          (j.Effort!=""&&j.Effort!=S(meta,"reasoningEffort"));
+            if(followed)gate.Progress("已自动跟随电脑原会话的模型和思考程度");
             // An authorization step may suspend while the desktop owner types.
             // Read both queues after it, and check the target again at commit.
             if(!await gate.Authorize(S(meta,"model"),S(meta,"reasoningEffort"),token))
@@ -198,7 +200,8 @@ internal sealed partial class AgentCodex {
                             var pending=Values(await Rpc(()=>PendingInputs(id,token)),"data").ToArray();
                             if(pending.Length==1&&S(pending[0],"id")==submitted&&SameSubmission(pending[0],cid,j.Prompt,image)){
                                 var latest=await Rpc(()=>VerifyTarget(id,cwd,j,token));
-                                if(S(Member(latest,"status"),"type")!="active"&&gate.Live()){
+                                if(S(latest,"model")==S(meta,"model")&&S(latest,"reasoningEffort")==S(meta,"reasoningEffort")&&
+                                   S(Member(latest,"status"),"type")!="active"&&gate.Live()){
                                     token.ThrowIfCancellationRequested();
                                     try{
                                         gate.Progress("正在请求电脑继续处理这条排队消息");
@@ -229,8 +232,9 @@ internal sealed partial class AgentCodex {
                 if(state=="completed"){
                     if(body=="")throw new AgentAcp.Problem("电脑已结束本轮，没有可显示的回复。请在原会话查看。");
                     string destination=desktopReroutes?.GetValueOrDefault(turnId)??"";
-                    var (model,level)=ConfirmedSelection(meta,j,destination);
-                    return new(id,body,"",model,level,destination==""?"":ReroutedNotice);
+                    var (model,level)=ConfirmedSelection(meta,j with{Model="",Effort=""},destination);
+                    return new(id,body,"",model,level,destination!=""?ReroutedNotice:
+                        followed?"已按电脑原会话的模型和思考程度回复":"");
                 }
                 if(state=="failed")throw Failure("turn/completed",Reason(Member(current,"error")));
                 // A second app-server rebuilds a live turn from the on-disk snapshot.

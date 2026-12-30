@@ -137,7 +137,8 @@ internal static partial class AgentJobs {
             Report(j);
         }
         AgentCodex.DesktopAccess? queueAccess=null;
-        bool FullAccess()=>trusted&&linked&&j.Project==""&&j.Agent=="codex"&&j.Existing&&
+        string aliasKey="";
+        bool FullAccess()=>trusted&&(linked||aliasKey!=""&&sync())&&j.Project==""&&j.Agent=="codex"&&j.Existing&&
             Active()&&AgentAccess.Native(Path.Combine(Home,"Link"),j.Owner,j.Epoch);
         void Abort(){
             if(queueAccess is {Submitted:true} q){
@@ -243,6 +244,7 @@ internal static partial class AgentJobs {
             }
             if(codex&&(source!=""||native!="")){
                 var target=source!=""?source:ConversationFeed.Hash(native);
+                if(!linked&&routes.IsDesktop(target)&&AgentRoutes.BoundCodex(j,native,prev))aliasKey=target;
                 var original=routes.Files?.Info.GetValueOrDefault(target);
                 if(original?.Archived==true){Set("failed","Codex 原会话已归档，请先在电脑取消归档。消息未发送。");return;}
                 var result=ConversationFeed.ResolveCodex(home,target,FullAccess());
@@ -370,7 +372,9 @@ internal static partial class AgentJobs {
                     }
                     Task<bool> Approve(string q)=>Confirm(j,q,Active,timeout.Token);
                     Set("running","",native==""?"正在建立原生会话":"正在续接原生会话");
-                    if(codex&&native!=""&&ConversationFeed.Hash(native)==j.Thread&&FullAccess()){
+                    var rpcJob=j;
+                    if(codex&&native!=""&&ConversationFeed.Hash(native)==(aliasKey==""?j.Thread:aliasKey)&&FullAccess()){
+                        if(aliasKey!="")rpcJob=j with{Thread=aliasKey};
                         queueAccess=new AgentCodex.DesktopAccess((_,_,ct)=>Task.FromResult(!ct.IsCancellationRequested&&FullAccess()),
                             FullAccess,()=>{
                                 if(Stopped()||!FullAccess())throw new OperationCanceledException();
@@ -383,7 +387,7 @@ internal static partial class AgentJobs {
                             },state=>Pulse("",state,""));
                     }
                     Steering? BeginSteering()=>trusted&&!j.FromPc?Steering.Open(j,()=>!timeout.IsCancellationRequested&&Active()&&!Stopped()):null;
-                    var work=codex?new AgentCodex(p.StandardOutput,p.StandardInput,Pulse,Approve,form=>AskUser(j,form,Active,timeout.Token),BeginSteering).Execute(cwd,native,j,workspace?.Write==true,image,timeout.Token,queueAccess)
+                    var work=codex?new AgentCodex(p.StandardOutput,p.StandardInput,Pulse,Approve,form=>AskUser(j,form,Active,timeout.Token),BeginSteering).Execute(cwd,native,rpcJob,workspace?.Write==true,image,timeout.Token,queueAccess)
                         :AgentClients.Sdk(agent)?new AgentStream(p.StandardOutput,p.StandardInput,Beat,form=>AskUser(j,form,Active,timeout.Token),label,AgentClients.Buddy(agent)?effectiveModel:"",AgentClients.Buddy(agent)&&workspace!=null?Approve:null,workspace?.Root??"",requireBuddyHistory:buddyMark is {Valid:true}).Execute(task,native,timeout.Token,image)
                         :new AgentAcp(p.StandardOutput,p.StandardInput,Pulse,Approve,agent=="agy"?"Antigravity":"DSH",agent=="agy"?form=>AskUser(j,form,Active,timeout.Token):null,verifyAgySource:agent=="agy"&&native!="").Execute(cwd,native,task,()=>Active()&&!Stopped(),timeout.Token,image,effectiveModel,effectiveEffort);
                     while(!work.IsCompleted){

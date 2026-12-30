@@ -45,6 +45,19 @@ internal sealed class AgentRoutes {
         }
         return rows.ToArray();
     }
+    // Keep the mobile key on disk. Only project a verified local binding at the desktop RPC boundary.
+    internal static bool BoundCodex(PhoneJob job,string native,IEnumerable<PhoneJob> previous){
+        if(job.Agent!="codex"||job.FromPc||!job.Existing||job.Origin!=""||job.Project!=""||
+           !Guid.TryParseExact(native,"D",out _)||!AgentLedger.Valid(job.Thread))return false;
+        bool done=false;
+        foreach(var old in previous){
+            if(old.Native=="")continue;
+            if(old.Thread!=job.Thread||old.Native!=native||old.Agent!=job.Agent||old.Owner!=job.Owner||
+               old.Origin!=""||old.Project!=""||old.FromPc)return false;
+            if(old.Status=="done"&&old.Epoch==job.Epoch)done=true;
+        }
+        return done;
+    }
     internal string Source(PhoneJob row,PhoneJob[] previous){
         // Old phones forgot origin on Codex/DSH selections. A matching desktop
         // key is authoritative even when that flag or the cached list is stale.

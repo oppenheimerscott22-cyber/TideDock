@@ -14,7 +14,7 @@ assert hashlib.sha256((src/'base.apk').read_bytes()).hexdigest()=='3b0e0b085ecba
 full=Path('full')
 if not full.exists():
     shutil.copytree(src/'full',full,ignore=shutil.ignore_patterns('build','dist','original','lib','assets','unknown'))
-y=re.sub(r'(?m)^  versionName: .*$','  versionName: 0.16.1',re.sub(r'(?m)^  versionCode: .*$','  versionCode: 161',(src/'full/apktool.yml').read_text('utf8')))
+y=re.sub(r'(?m)^  versionName: .*$','  versionName: 0.16.2',re.sub(r'(?m)^  versionCode: .*$','  versionCode: 162',(src/'full/apktool.yml').read_text('utf8')))
 (full/'apktool.yml').write_text(y,'utf8')
 m=(src/'full/AndroidManifest.xml').read_text('utf8').replace('io.oppen.tide.mobile','io.oppen.tide.mobile.release').replace('io.oppen.tide.mobile.release.Tide','io.oppen.tide.mobile.Tide')
 remove='READ_SMS SEND_SMS READ_CALL_LOG READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION REQUEST_INSTALL_PACKAGES MANAGE_EXTERNAL_STORAGE QUERY_ALL_PACKAGES WRITE_SETTINGS READ_CALENDAR WRITE_CALENDAR CHANGE_WIFI_STATE ACCESS_NOTIFICATION_POLICY SYSTEM_ALERT_WINDOW READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE BLUETOOTH_CONNECT'
@@ -35,5 +35,5 @@ with zipfile.ZipFile(src/'base.apk') as orig,zipfile.ZipFile('shell.apk') as she
         out.writestr(entry,(shell if name=='AndroidManifest.xml' else orig).read(name))
     out.write('dex/classes.dex','classes5.dex')
     out.write(next(src.glob('DSH-Android-*/LICENSE')),'assets/tide/LICENSE.txt')
-    out.writestr('assets/tide/NOTICE.txt','Tide Link 0.16.1, unofficial modification of DSH-Android 0.3.11 (jackwener/DSH-Android). Modified launcher, permissions, manifest, package and added Tide Link. ZXing core copyright ZXing authors. Both Apache License 2.0. Not endorsed by upstream.')
+    out.writestr('assets/tide/NOTICE.txt','Tide Link 0.16.2, unofficial modification of DSH-Android 0.3.11 (jackwener/DSH-Android). Modified launcher, permissions, manifest, package and added Tide Link. ZXing core copyright ZXing authors. Both Apache License 2.0. Not endorsed by upstream.')
 run(b/'zipalign.exe','-P','16','-f','4','unsigned.apk','aligned.apk')

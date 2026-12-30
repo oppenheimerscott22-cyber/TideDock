@@ -166,6 +166,18 @@ public class Tide extends Activity {
   row=row();syncButton=button(row,"立即同步",()->bridge.syncNow(this));light(syncButton,true);
   button(row,"查看会话",()->returnToChat(true));
   LinearLayout syncPanel=root;
+  card("任务执行中再次发送");
+  LinearLayout modes=row();
+  Button queue=button(modes,"排队消息",()->{}),guide=button(modes,"引导消息",()->{});
+  TextView modeHint=text("",13,dim);
+  java.util.function.Consumer<Boolean> paintMode=on->{
+   light(queue,!on);light(guide,on);queue.setSelected(!on);guide.setSelected(on);
+   modeHint.setText(on?"优先补充当前任务。电脑原会话或不支持引导时，输入框会提示改为排队。":"等当前任务结束后，按发送顺序逐条处理。");
+  };
+  SharedPreferences modePrefs=getSharedPreferences("tide-active-conversation",0);
+  paintMode.accept(modePrefs.getBoolean("prefer-steer",false));
+  queue.setOnClickListener(v->{modePrefs.edit().putBoolean("prefer-steer",false).apply();paintMode.accept(false);});
+  guide.setOnClickListener(v->{modePrefs.edit().putBoolean("prefer-steer",true).apply();paintMode.accept(true);});
   fold("文件互传");
   fileActions=row();
   connect=button(fileActions,"连接文件互传",()->{
@@ -1346,14 +1358,16 @@ public class Tide extends Activity {
   }
   void updateButton(){
    paintProgress();
-   if(sendButton==null||selectedIndex==0)return;
+   if(sendButton==null||selectedIndex==0||front==null)return;
    Flight f=flights.get(selectedIndex);
    boolean mine=f!=null&&current==f.dest;
    sendButton.setText(!mine&&f!=null?"↗":"↑");
    sendButton.setTextSize(23);
-   sendButton.setContentDescription(mine?"排队发送给"+labels[selectedIndex]:f!=null?"返回执行中的会话":"发送给"+labels[selectedIndex]);
+   boolean prefer=mine&&selection(front).getBoolean("prefer-steer",false);
+   boolean guiding=prefer&&canSupplement(f)&&!attachments.containsKey(f.dest.key);
+   sendButton.setContentDescription(guiding?"引导当前任务":mine?"排队发送给"+labels[selectedIndex]:f!=null?"返回执行中的会话":"发送给"+labels[selectedIndex]);
    if(activeInput!=null&&activeInput.getContext()==front)
-    activeInput.setHint(mine?"继续输入，按顺序发送":"发给 "+labels[selectedIndex].replace("电脑 ",""));
+    activeInput.setHint(guiding?"引导当前任务":mine?(prefer?"本轮暂不支持引导，将排队":"继续输入，按顺序发送"):"发给 "+labels[selectedIndex].replace("电脑 ",""));
    sendButton.setEnabled(!mine||!f.steering);
    int count=0;
    for(Flight other:flights.values())if(other!=f&&!other.ticket.isEmpty())count++;
@@ -1504,7 +1518,7 @@ public class Tide extends Activity {
       turn.put(12,f.supplements);
       if(current==dest&&activeScroll!=null){
        View prompt=activeScroll.findViewWithTag("prompt:"+f.rid);
-       if(prompt instanceof TextView)((TextView)prompt).setText(askedText(turn));
+       if(prompt instanceof TextView)compactMessage(a,(TextView)prompt,askedText(turn));
       }
      }
      if(terminal)turn.put(10,f.stamp>0?f.stamp:System.currentTimeMillis());
@@ -1515,7 +1529,7 @@ public class Tide extends Activity {
      boolean follow=f.inline==null&&h!=null&&!output.hasSelection()&&(!h.canScrollVertically(1)||output.getBottom()-h.getScrollY()-h.getHeight()<dp(a,90));
      output.setVisibility(t.isEmpty()?View.GONE:View.VISIBLE);
      if(terminal){liveIssue=issue(f.status)?f.rid:"";decorateResponse(a,output,f.status);}
-     output.setText(terminal?format(stateText(f.status,t),a):t);
+     compactMessage(a,output,terminal?stateText(f.status,t):t);
      if(terminal&&output.getParent() instanceof LinearLayout){
       LinearLayout stream=(LinearLayout)output.getParent();
       statusRow(a,stream,stream.indexOfChild(output)+1,turn,dest,f.n);
@@ -1720,6 +1734,16 @@ public class Tide extends Activity {
      f.receivedChars=answer.codePointCount(0,answer.length());f.previewDiff=r.optString("diff","");
      if(r.opt("supplements") instanceof String)f.supplements=r.optString("supplements","");
      f.status=st;f.appliedModel=r.optString("model");f.appliedEffort=r.optString("effort");f.elapsed=r.optLong("elapsedMs");
+     if(f.n==1&&!f.checkOnly&&r.optBoolean("desktopQueue")&&st.equals("done")&&!f.appliedModel.isEmpty()){
+      String requestedName=r.optString("requestedModel"),level=r.optString("requestedEffort");
+      ui.post(()->{
+       if(!scope(a,f.n).equals(f.prefix))return;
+       SharedPreferences prefs=selection(a);
+       String mk=modelKey(f.dest.key),ek=effortKey(f.dest.key);
+       if(requestedName.equals(prefs.getString(mk,""))&&level.equals(prefs.getString(ek,""))&&(!requestedName.isEmpty()||!level.isEmpty()))
+        prefs.edit().remove(mk).remove(ek).apply();
+      });
+     }
      JSONArray trace=r.optJSONArray("steps");if(trace!=null)f.steps=trace;
      String approval=r.optString("approval",""),question=r.optString("question",""),input=r.optString("input","");
      JSONArray questions=r.optJSONArray("questions");
@@ -1737,7 +1761,8 @@ public class Tide extends Activity {
      ui.post(()->{
       if(flights.get(f.n)!=f||f.finished)return;
       boolean changed=!ticket.equals(f.ticket);
-      if(changed){hideQuestion(f);f.responses.clear();f.ticket=ticket;f.questions=asking?questions:null;f.permission=question;updateButton();}
+      if(changed){hideQuestion(f);f.responses.clear();f.ticket=ticket;f.questions=asking?questions:null;f.permission=question;}
+      if(current==f.dest&&front==a)updateButton();
       if(!ticket.isEmpty())promptUser(f);
      });
      if(st.equals("waiting")||st.equals("running"))displayTask(a,f,answer,false,false);
@@ -1992,6 +2017,37 @@ public class Tide extends Activity {
    }
   }
   static final String FENCE="\u0060\u0060\u0060";
+  static String compactCode(String raw){
+   if(raw.indexOf(FENCE)<0&&raw.indexOf("~~~")<0)return raw;
+   StringBuilder b=new StringBuilder();String fence=null;int lines=0;
+   for(int start=0;start<raw.length();){
+    int end=raw.indexOf('\n',start);if(end<0)end=raw.length();
+    String line=raw.substring(start,end),trim=line.trim();
+    if(fence!=null){
+     if(trim.equals(fence)){b.append("〔代码 · ").append(lines).append(" 行〕");fence=null;}
+     else lines++;
+    }else if((trim.startsWith(FENCE)||trim.startsWith("~~~"))&&trim.indexOf(trim.substring(0,3),3)<0){
+     fence=trim.substring(0,3);lines=0;
+    }else b.append(line);
+    if(end<raw.length()&&fence==null)b.append('\n');
+    start=end+1;
+   }
+   if(fence!=null)b.append("〔代码 · ").append(lines).append(" 行〕");
+   return b.toString();
+  }
+  void compactMessage(Activity a,TextView view,CharSequence value){
+   String raw=value.toString(),shorter=compactCode(raw);
+   if(raw.equals(shorter)){
+    view.setOnClickListener(null);view.setClickable(false);view.setText(value);return;
+   }
+   view.setText(shorter+"\n查看完整消息 〉");
+   view.setOnClickListener(v->{
+    android.widget.ScrollView scroll=new android.widget.ScrollView(a);
+    TextView full=new TextView(a);full.setTextSize(15);full.setPadding(dp(a,20),dp(a,14),dp(a,20),dp(a,14));
+    full.setTextIsSelectable(true);full.setText(format(raw,a));scroll.addView(full);
+    new android.app.AlertDialog.Builder(a).setTitle("完整消息").setView(scroll).setPositiveButton("收起",null).show();
+   });
+  }
   CharSequence format(String s,Activity a){
    if(!s.contains(FENCE))return s;
    android.text.SpannableString t=new android.text.SpannableString(s);
@@ -2704,6 +2760,10 @@ public class Tide extends Activity {
     if(running!=null&&current!=running.dest){openThread(a,n,running.dest.key);return;}
     if(running!=null&&running.steering)return;
     String k=thread.key;Attachment file=attachments.get(k);
+    if(running!=null&&selection(a).getBoolean("prefer-steer",false)){
+     if(file==null&&canSupplement(running)){supplement(a);return;}
+     Toast.makeText(a,"本轮暂不支持引导，使用排队模式",Toast.LENGTH_SHORT).show();
+    }
     String typed=input.getText().toString().trim();
     if(typed.isEmpty()&&file==null){input.setError("请输入消息或选择附件");return;}
     String text=typed+(file==null?"":(typed.isEmpty()?"":"\n\n")+(file.image.isEmpty()?"附件：":"图片：")+file.name+(file.image.isEmpty()?"\n"+FENCE+"\n"+file.body+"\n"+FENCE:""));
@@ -2924,7 +2984,7 @@ public class Tide extends Activity {
    t.setBackground(right?shape:null);t.setTextSize(16);t.setTextColor(label(a));
    t.setTextIsSelectable(true);t.setLineSpacing(0,1.12f);t.setFallbackLineSpacing(true);
    t.setPadding(dp(a,right?14:3),dp(a,10),dp(a,right?14:3),dp(a,10));
-   t.setText(text);t.setVisibility(text.length()==0?View.GONE:View.VISIBLE);
+   compactMessage(a,t,text);t.setVisibility(text.length()==0?View.GONE:View.VISIBLE);
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
    p.gravity=right?Gravity.RIGHT:Gravity.LEFT;p.bottomMargin=dp(a,right?8:13);
    parent.addView(t,at,p);return t;

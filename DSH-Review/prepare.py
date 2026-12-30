@@ -10,7 +10,7 @@ cache=P(os.environ.get('TIDE_APK_CACHE','.')).resolve()
 cache.mkdir(parents=True,exist_ok=True)
 def run(*args):subprocess.run([str(cache/x) if x in ('unsigned.apk','aligned.apk') else str(x) for x in args],check=True)
 assert hashlib.sha256(P('base.apk').read_bytes()).hexdigest()=='3b0e0b085ecba828899734c3562da7435e4966c98603fc5cf26e633991d376e5'
-version,build='0.16.1',57
+version,build='0.16.2',58
 def shell_current():
  if not P('shell.apk').is_file():return False
  info=subprocess.check_output([str(b/'aapt.exe'),'dump','badging','shell.apk']).splitlines()[0].decode('utf8','replace')

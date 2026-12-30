@@ -213,6 +213,7 @@ internal static class AgentBuddyDesktop {
     }
     internal sealed record Result(string Status,string Answer,string Model="",string Effort="",string Detail="");
     static Result Failure(string state)=>new("failed",state switch{
+        "editor" or "send" or "picker"=>"未能唯一识别 WorkBuddy 的输入框、模型或发送按钮。请收起弹窗并检查原任务，未发送。",
         "draft"=>"电脑原任务有草稿或仍在执行。请处理后重试，未发送。",
         "thread" or "anchor" or "layout"=>"未核对到同一个任务。请在对应版本的 WorkBuddy 中打开这条原任务再试，未发送。",
         "not-ready" or "inactive-send" or "no-input"=>"WorkBuddy 编辑器未确认文字，未点击发送。请检查电脑草稿。",

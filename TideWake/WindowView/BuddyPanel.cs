@@ -113,11 +113,30 @@ internal sealed partial class BuddyPanel {
         Require(a[0].Is(Text)&&a[0].name==request.title&&a[1].Is(Button)&&
             (a[1].name=="对话内搜索"||a[1].name.StartsWith("Search",StringComparison.OrdinalIgnoreCase)),"thread");
         Require(!String.IsNullOrWhiteSpace(request.previous)&&
-            a.TakeWhile(n=>!n.Is(Edit)).Any(n=>n.Is(Text)&&n.name==request.previous),"anchor");
+            a.TakeWhile(n=>!Composer(n)).Any(n=>n.Is(Text)&&n.name==request.previous),"anchor");
     }
-    Node Editor(List<Node> a){return Unique(TaskArea(a),x=>x.Is(Edit)&&!x.off&&x.enabled&&(x.state&0x40)==0,"editor");}
+    // WorkBuddy exposes code previews as non-focusable MSAA edit nodes.
+    // Only a unique editable, focusable field before the model/send controls can be the composer.
+    static bool Composer(Node x){return x.Is(Edit)&&!x.off&&x.enabled&&(x.state&0x100040)==0x100000;}
+    Node Editor(List<Node> a){
+        var area=TaskArea(a);
+        var field=Unique(area,Composer,"editor");
+        Require(area.IndexOf(field)<area.IndexOf(Unique(area,Picker,"picker"))&&
+                area.IndexOf(field)<area.IndexOf(Unique(area,Send,"send")),"editor");
+        return field;
+    }
     void Idle(List<Node> nodes){
-        Require(Empty(Editor(nodes).Val())&&!Unique(TaskArea(nodes),Send,"send").enabled,"draft");
+        // The button can stay enabled briefly while Electron finishes painting the previous answer.
+        // Never wait out a real draft or change task/focus while checking a transient button state.
+        Require(Empty(Editor(nodes).Val()),"draft");
+        if(!Unique(TaskArea(nodes),Send,"send").enabled)return;
+        var front=GetForegroundWindow();
+        Thread.Sleep(320);
+        var refreshed=Read();
+        Bound(refreshed,false);
+        Require(front==GetForegroundWindow(),"focus-changed");
+        Require(Empty(Editor(refreshed).Val())&&!Unique(TaskArea(refreshed),Send,"send").enabled,"draft");
+        nodes.Clear();nodes.AddRange(refreshed);
     }
     static bool Selected(List<Node> all,string name){
         if(String.IsNullOrWhiteSpace(name))return false;
@@ -290,8 +309,10 @@ internal sealed partial class BuddyPanel {
     [DllImport("user32.dll")]static extern uint SendInput(uint count,Stroke[] entries,int size);
     void EnterText(Node field){
         Require(field.enabled&&!field.off&&Empty(field.Val())&&Owned()&&GetForegroundWindow()==window,"focus");
-        try{Point(field,true);}finally{RestorePointer();}
-        Thread.Sleep(180);
+        if((Convert.ToInt32(field.el.get_accState(field.child))&4)==0){
+            try{Point(field,true);}finally{RestorePointer();}
+            Thread.Sleep(180);
+        }
         var a=Read();Bound(a);
         var current=Editor(a);
         Require((current.state&4)!=0&&Empty(current.Val())&&!Unique(TaskArea(a),Send,"send").enabled,"focus-editor");

@@ -217,7 +217,10 @@ internal sealed class AgentLedger(string dir){
             history=history.Select(x=>AgentBuddyDesktop.Reconcile(home,task,x)).ToArray();
         }
         if(agent=="agy"&&external==null&&srcId!="")return new{error="offline"};
-        witness=AgentQueueReceipt.For(agent,srcId,history);
+        PhoneJob ForWitness(PhoneJob row)=>row.DesktopQueue&&row.Status=="unknown"&&row.Thread!=srcId&&
+            routes.Key(row.Native)==srcId&&AgentRoutes.BoundCodex(row,row.Native,history)
+            ?row with{Thread=srcId}:row;
+        witness=AgentQueueReceipt.For(agent,srcId,history.Select(ForWitness).ToArray());
         var revision=ConversationFeed.Hash(string.Join(":",witness==null?"source-time-v4":"queue-reconcile-v2",srcId,recovered,history[^1].Request,history[^1].Status,history[^1].Stamp,
             history[^1].DurationMs,external?.Stamp,native&&srcId!=""?NativeRevision(srcId):""));
         if(known==revision&&!history[^1].Busy&&external?.Stamp!=0)return new{unchanged=true};
@@ -250,7 +253,7 @@ internal sealed class AgentLedger(string dir){
         }
         for(int h=0;h<history.Length;h++){
             var j=history[h];
-            if(witness?.Resolve(j,all.Take(nativeCount)) is string received)
+            if(witness?.Resolve(ForWitness(j),all.Take(nativeCount)) is string received)
                 j=j with{Status="done",Answer=received,Detail="已从电脑原会话核对回复"};
             // Hide only a superseded, explicitly *unsent* attempt from the old
             // client. Keep all receipts on disk and preserve real repeated turns.
