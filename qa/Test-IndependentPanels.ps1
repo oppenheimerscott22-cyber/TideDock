@@ -44,6 +44,7 @@ try {
             $p.LiquidGlass=$liquid
             $field=$t.GetField('fieldFill',$binding).GetValue($p)
             if($field.Color.A -gt 32){throw 'Opaque field fill'}
+            if($t.GetField('clear',$binding).GetValue($p) -and $field.Color.A -gt 1){throw 'Visible fill on glass search/address bar'}
             if(!$p.TryFindResource('GlassEdit')){throw 'Missing transparent editor'}
             if($layers.Count){
                 $night0=$t.GetField('dark',$binding).GetValue($p)

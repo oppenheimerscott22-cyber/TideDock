@@ -16,6 +16,7 @@ internal sealed class TideDesktop:IDisposable {
     [DllImport("kernel32.dll")]static extern bool QueryUnbiasedInterruptTime(out ulong stamp);
     static long AwakeMs()=>QueryUnbiasedInterruptTime(out ulong stamp)?(long)(stamp/10000):Environment.TickCount64;
     readonly DockCatalog catalog=new();
+    internal readonly WindowFit WindowFit=new();
     readonly DockSignals signals=new();
     internal bool TaskBubbles,AlertBubbles;
     internal Action<string>? BubbleEvent;
@@ -44,6 +45,7 @@ internal sealed class TideDesktop:IDisposable {
     internal readonly AppFrost Frost=new();
     public bool LiquidGlass {set{adapter.LiquidGlass=settingsMaterial.LiquidGlass=explorerMaterial.LiquidGlass=value;Frost.LiquidGlass=value;}}
     readonly DesktopGesture gesture=new();
+    internal void SpaceGesture(Action? onPair){gesture.Collect=onPair;Invalidate();}
     internal LayoutMemory Layouts{get;}
     public bool FileRepair,DesktopDoubleClick,Motion;
     public int Surfaces;
@@ -118,7 +120,7 @@ internal sealed class TideDesktop:IDisposable {
         _=Connect();
     }
     nint Key(nint hwnd,int msg,nint w,nint l,ref bool handled){
-        if(msg==0x7e && !disposed){Layouts.DisplayChanging();nextScan=0;}
+        if(msg==0x7e && !disposed){WindowFit.Changing();Layouts.DisplayChanging();nextScan=0;}
         if(msg==0xff && !disposed && ready && peekUntil==0)gesture.Input(l);
         if(msg==0x312 && w==1806){handled=true;keyWindow.Dispatcher.BeginInvoke(stop);}
         if(msg==0x312 && w==1807&&!disposed){handled=true;keyWindow.Dispatcher.BeginInvoke(new Action(App.SuperSearch));}
@@ -166,7 +168,7 @@ internal sealed class TideDesktop:IDisposable {
         return null;
     }
     public void Invalidate(){
-        gesture.Configure(keyWindow.Handle,DesktopDoubleClick,Layouts.Enabled?Layouts.DesktopEdited:null,IconSpace);
+        gesture.Configure(keyWindow.Handle,DesktopDoubleClick||gesture.Collect!=null,Layouts.Enabled?Layouts.DesktopEdited:null,IconSpace);
         WatchMotion(Motion);
         WatchForeground(FileRepair || Frost.Active || Surfaces!=0);
         ShellAdapter.SettingsReady-=OnSettingsReady;
@@ -386,6 +388,7 @@ internal sealed class TideDesktop:IDisposable {
             if(disposed||failed)return;
             if(!displays.SequenceEqual(Desk.List())){nextScan=Environment.TickCount64+270;return;}
             PublishProgress(rows);
+            WindowFit.Observe(displays,rows.Values.SelectMany(group=>group));
             Layouts.Observe(displays);
             if(!bars.Select(b=>b.Display).SequenceEqual(displays)){
                 if(ready){ready=false;SendGuard('S');}

@@ -13,6 +13,11 @@ namespace AI_Island.Views;
 public partial class IslandWindow {
     const string ShelfApp="文件暂存",LatestApp="下载接力";
     readonly FileShelf _shelf=new();
+    internal void SpaceShelf(string[] files){
+        if(_shelf.Add(files)){
+            ShelfChanged();ShelfNote("已从收纳剪贴板接收文件，可从顶部岛拖出。");
+        }else ShelfNote("文件已暂存、已失效或超出容量");
+    }
     readonly DispatcherTimer _shelfExpiry=new(){Interval=TimeSpan.FromSeconds(1)};
     readonly DispatcherTimer _dragExit=new(){Interval=TimeSpan.FromMilliseconds(175)};
     readonly DispatcherTimer _fileHover=new(){Interval=TimeSpan.FromMilliseconds(180)};

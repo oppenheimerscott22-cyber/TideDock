@@ -22,6 +22,8 @@ public static class SystemUiTracker
 		if (!_started)
 		{
 			_started = true;
+            settle=new();
+            settle.Tick+=(_,_)=>RefreshNow();
 			_delegate = (_,_,h,_,_,_,_)=>
 			{
 				RefreshNow();
@@ -33,13 +35,28 @@ public static class SystemUiTracker
 		}
 	}
 
-	public static void RefreshNow()
-	{
-		bool flag = Win32.ForegroundIsFullscreen();
-		if (flag != _fullscreen)
-		{
-			_fullscreen = flag;
-			FullscreenChanged?.Invoke(flag);
-		}
-	}
+    static System.Windows.Threading.DispatcherTimer settle=null!;
+    static long due;
+    public static void RefreshNow(){
+        if(!_started)return;
+        bool next=Win32.ForegroundIsFullscreen();
+        // Alt-Tab, shell overlays and display mode changes produce transient
+        // foreground windows. Re-sample rather than replaying a queued state.
+        if(next==_fullscreen){
+            if(due!=0){settle.Stop();due=0;}
+            return;
+        }
+        long now=Environment.TickCount64;
+        if(due==0)due=now+(next?90:350);
+        if(now<due){
+            if(!settle.IsEnabled){
+                settle.Interval=TimeSpan.FromMilliseconds(due-now);
+                settle.Start();
+            }
+            return;
+        }
+        settle.Stop();due=0;
+        _fullscreen=next;
+        FullscreenChanged?.Invoke(next);
+    }
 }

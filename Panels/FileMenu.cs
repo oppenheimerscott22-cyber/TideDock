@@ -154,9 +154,13 @@ public sealed partial class DesktopPanel {
             Add("\uE8C6","剪切","Ctrl+X",()=>Copy(true),n>0&&CanChange());
             Add("\uE77F","粘贴","Ctrl+V",Paste,!Virtual(side.Path)&&!copying);
             Add("\uE8AC","重命名","F2",()=>Prompt(true),n==1&&CanChange()&&!copying);
+            if(CollectInSpace!=null)Add("\uE8B7","便捷收纳","",()=>{
+                var paths=Selected();Hide();
+                if(paths.Length>0)CollectInSpace?.Invoke(paths);
+            },n>0&&!copying);
             Put(menu,new Border{Height=1,Background=Line});
             Add("\uE74D","移到回收站","Del",()=>Prompt(false),n>0&&CanChange()&&!copying);
-            Fly(menu,244,272);menu.Children[1].Focus();
+            Fly(menu,244,CollectInSpace!=null?308:272);menu.Children[1].Focus();
         }
         list.PreviewMouseRightButtonDown+=(_,e)=>{
             e.Handled=true;list.Focus();anchor=e.GetPosition(shell);

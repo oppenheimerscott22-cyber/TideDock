@@ -93,7 +93,9 @@ public sealed partial class DesktopPanel:Window {
         string fill=book.Get("Explorer","TabViewItem > Grid#LayoutRoot > Canvas > Microsoft.UI.Xaml.Shapes.Path#SelectedBackgroundPath")["Fill"];
         static Color Solid(string value)=>((SolidColorBrush)B(value)).Color;
         selectedTab.Color=Solid(classic||dark?fill:"#B5FFFFFF");
-        fieldFill.Color=Solid(field);card.Color=Solid(panel);
+        // The shared search/address editor already sits on a full glass
+        // surface. Keep a hit target, not a second white or tinted rectangle.
+        fieldFill.Color=clear?hit.Color:Solid(field);card.Color=Solid(panel);
         if(albumBase!=null)albumBase.Background=classic?Clear:albumGradient;
     }
     Grid? albumBase;
@@ -186,13 +188,15 @@ public sealed partial class DesktopPanel:Window {
     TextBox Field(Panel parent,string hint,int col=0,int row=0,string initial="",double radius=7){
         var g=Box("36 * 32");Put(g,Glyph("\uE721",15,Soft));
         var f=new TextBox{Template=(ControlTemplate)FindResource("GlassEdit"),Text=initial,BorderThickness=new(0),Foreground=Ink,Background=Clear,FontFamily=Body,FontSize=14,FontWeight=FontWeights.Medium,SelectionBrush=selection,SelectionOpacity=.92,
-            VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,Padding=new(0),FocusVisualStyle=null};
+            VerticalContentAlignment=VerticalAlignment.Center,CaretBrush=Ink,SelectionTextBrush=Ink,Padding=new(0),FocusVisualStyle=null};
         g.Background=hit;
         AutomationProperties.SetName(f,hint);
         var ph=Put(g,Txt(hint,14,Soft),1);ph.IsHitTestVisible=false;f.Tag=ph;
         Put(g,f,1);
         var clear=Put(g,Tool("\uE711","清空",()=>{f.Clear();f.Focus();},30),2);
         var frame=Put(parent,Tile(g,fieldFill,radius,0,Clear),col,row);
+        g.Loaded+=(_,_)=>{searchRows.Add(g);nextInkCheck=0;};
+        g.Unloaded+=(_,_)=>searchRows.Remove(g);
         var underline=Put(g,new Border{Height=1,Background=Line,Margin=new(6,0,6,0),
             CornerRadius=new(1),VerticalAlignment=VerticalAlignment.Bottom,IsHitTestVisible=false});
         Grid.SetColumnSpan(underline,3);
@@ -280,7 +284,8 @@ public sealed partial class DesktopPanel:Window {
             Mouse.RightButton==MouseButtonState.Pressed||Mouse.MiddleButton==MouseButtonState.Pressed;
         long now=Environment.TickCount64;
         if(LeaveDue(inside,busy,now))Dismiss();
-        else if(page==1 && !PowerOpen && clear && now>=nextInkCheck && !entering)RefreshStartInk(r,now);
+        else if(clear && now>=nextInkCheck && !entering && !PowerOpen &&
+                (page==1||searchRows.Count!=0))RefreshStartInk(r,now);
     }
     void BuildPanel(){
         int i=page;

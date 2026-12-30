@@ -8,6 +8,7 @@ namespace TideDock.Services;
 // commands in, ready and activity flags out. No chat text or file paths.
 internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,AgentSample[]> activity):IDisposable {
     Process? child;
+    internal Func<(string Sky,string Detail,string Song,string Artist,bool Playing,System.Windows.Media.ImageSource? Art,Func<int,Task<bool>>? Control)>? SpaceNow;
     Action<string>? local;
     bool legacy;
     int epoch;
@@ -22,6 +23,8 @@ internal sealed class IslandHost(Dispatcher ui,Action changed,Action<bool,bool,A
         context.Resolving+=Resolve;
         try{
             var type=context.LoadFromAssemblyPath(Path.Combine(folder,"AI-Island.dll")).GetType("AI_Island.App",true)!;
+            if(type.GetMethod("SpaceNow") is {} snapshot)
+                SpaceNow=snapshot.CreateDelegate<Func<(string,string,string,string,bool,System.Windows.Media.ImageSource?,Func<int,Task<bool>>?)>>();
             var connect=type.GetMethod("Connect")!.CreateDelegate<Func<Action<string>,bool,bool,bool,Action<string>>>();
             State="正在启动";
             local=connect(message=>{

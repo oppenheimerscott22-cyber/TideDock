@@ -16,7 +16,7 @@ public partial class Program : Application {
     Window? window;
     [STAThread]
     static void Main(string[] args){
-        if(!args.Contains("--dock")){
+        if(!args.Contains("--dock")&&!args.Contains("--space-glass")){
             string exe=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","TideDock.exe"));
             if(File.Exists(exe))Process.Start(exe,"--settings");
             return;
@@ -36,6 +36,7 @@ public partial class Program : Application {
         try{var dir=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","data"));Directory.CreateDirectory(dir);File.AppendAllText(Path.Combine(dir,"settings-error.log"),ex+"\n");}catch{}
     }
     protected override void OnLaunched(LaunchActivatedEventArgs args){
+        if(Environment.GetCommandLineArgs().Contains("--space-glass")){AcrylicServer.Run();return;}
         try{window=new Panel();window.Activate();}
         catch(Exception ex){Log(ex);Environment.Exit(1);}
     }
@@ -1139,6 +1140,7 @@ sealed partial class Panel : Window {
         case 2:
             Option("\uE7F4","副屏自适应","启用时按屏幕分配运行窗口，关闭时各屏展示相同的窗口列表。");
             Option("\uE81E","多屏布局记忆","为每种屏幕组合分别记住桌面图标位置、每块屏幕的应用坞顺序。首次连接不移动图标。");
+            Option("\uE7F4","多屏窗口自适应","插拔屏幕后，按缩放比例调整普通窗口。接回原屏时恢复本次运行中记住的位置和大小。");
             LayoutControls();
             Option("\uE71B","应用状态联动","在图标上显示播放、消息和任务活动提示。");
             Option("\uE945","本地智能体状态读取","读取本机 Codex、Claude Code、WorkBuddy 会话日志及可用的 Antigravity 标签，判断任务是否活跃。");
@@ -1153,6 +1155,7 @@ sealed partial class Panel : Window {
             break;
         case 4:
             Card("\uE8B7","文件","坞中左键打开文件面板，Shift + 单击切换原生窗口。",ActionButton("打开","files"));
+            Card("\uECA5","潮汐栖境","桌面收纳、组件分组与工作场景。先预览，原桌面布局保持不变。",ActionButton("管理组件","tideSpace"));
             Card("\uE80F","开始","搜索应用、打开最近使用的程序。",ActionButton("打开","start"));
             Card("\uE7E7","通知与日历面板","媒体、日历和快捷设置，Win + N 查看原生通知。",ActionButton("打开","notifications"));
             Card("\uE713","Windows 原生设置","点击坞中的网络、音量或电池打开快速设置，再点卡片中的齿轮进入系统设置。",ActionButton("打开","system"));

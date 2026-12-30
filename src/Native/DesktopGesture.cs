@@ -157,7 +157,8 @@ internal sealed class DesktopGesture : IDisposable {
         if(!await Task.Run(()=>Blank(x,y) && (before.X==x && before.Y==y || Blank(before.X,before.Y))))return;
         if(epoch!=generation || !registered || Environment.TickCount64-now>600 || !Desktop(new POINT{X=x,Y=y}) ||
            ShellAdapter.IconsVisible()!=visible)return;
-        ShellAdapter.ToggleIcons();
+        if(Collect!=null)Collect();else ShellAdapter.ToggleIcons();
     }
+    internal Action? Collect;
     public void Dispose(){Configure(0,false);}
 }

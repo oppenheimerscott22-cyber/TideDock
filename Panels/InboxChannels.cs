@@ -6,11 +6,13 @@ public sealed partial class DesktopPanel {
         public readonly HashSet<string> Deep=new(PathOrder);
     }
     const string ChannelPrefix="收件 · ";
+    public static string SpaceInbox=>Path.Combine(Folder(Environment.SpecialFolder.UserProfile),"TideSpace","收件箱");
     static bool IsChannel(string p)=>p!=null&&p.StartsWith(ChannelPrefix,StringComparison.Ordinal)&&p.Length>ChannelPrefix.Length;
     (DateTime Stamp,string[] Bases)? inboxSnapshot;
     readonly object inboxLock=new();
     Dictionary<string,string> PanelInbox(string[] manual,CancellationToken stop){
         var home=workHome;
+        if(Directory.Exists(SpaceInbox))manual=[..manual,"潮汐栖境|"+SpaceInbox];
         if(home==null||!File.Exists(IndexName(home)))return ReceiveFolders(manual);
         string[] bases;
         lock(inboxLock){
@@ -50,7 +52,8 @@ public sealed partial class DesktopPanel {
         ("WeCom Files","企业微信"),("TIM Files Download","TIM")];
     IEnumerable<string> InboxNames()=>new[]{"微信","QQ","企业微信","钉钉","飞书","下载","夸克","Edge","Chrome",
         "Firefox","QQ浏览器","Brave","Opera","Vivaldi","Chromium"}
-        .Concat(KnownInboxFolders.Select(x=>x.Tag)).Concat(InboxSources.Select(x=>ReadInboxSource(x).Name)).Distinct(PathOrder);
+        .Concat(KnownInboxFolders.Select(x=>x.Tag)).Concat(InboxSources.Select(x=>ReadInboxSource(x).Name))
+        .Concat(Directory.Exists(SpaceInbox)?new[]{"潮汐栖境"}:Array.Empty<string>()).Distinct(PathOrder);
     static IEnumerable<string> InboxBases(string home,string docs){
         var bases=new HashSet<string>(PathOrder){home,docs,Path.Combine(home,"Documents"),DownloadsFolder(),Path.Combine(home,"Downloads")};
         try{

@@ -47,10 +47,16 @@ internal sealed record ScreenProfile(string Key,Desk[] Desks,Dictionary<nint,str
     internal static string Slot(string hardware,int x,int y,int w,int h,int dpi,bool primary)=>
         Token(FormattableString.Invariant($"{hardware}|{x},{y}|{w}x{h}|{dpi}|{(primary?1:0)}"));
     internal static string Signature(string[] slots)=>Token("v1:"+string.Join(";",slots.Order(StringComparer.Ordinal)));
+    // Independent of desktop coordinates, rotation, primary role and DPI. Do not
+    // change Slots: the Explorer icon snapshots need exact topology matches.
+    internal Dictionary<nint,string> Hardware {get;init;}=new();
     internal static ScreenProfile Identify(Desk[] desks){
         if(desks.Length==0)throw new IOException("No active output");
-        var ids=desks.ToDictionary(d=>d.Monitor,d=>Slot(Identity(d),d.X,d.Top,d.Width,d.Bottom-d.Top,d.Px(96),d.Primary));
-        return new(Signature(ids.Values.ToArray()),desks,ids);
+        var paths=desks.ToDictionary(d=>d.Monitor,Identity);
+        var ids=desks.ToDictionary(d=>d.Monitor,d=>Slot(paths[d.Monitor],d.X,d.Top,d.Width,d.Bottom-d.Top,d.Px(96),d.Primary));
+        var hardware=paths.ToDictionary(p=>p.Key,p=>p.Value=="virtual"||paths.Values.Count(v=>v==p.Value)>1
+            ?ids[p.Key]:Token(p.Value));
+        return new(Signature(ids.Values.ToArray()),desks,ids){Hardware=hardware};
     }
     internal bool Matches(Desk[] observed)=>Desks.Length==observed.Length && observed.All(d=>Desks.Contains(d));
     internal bool Inside(IconPoint p,int dx,int dy){

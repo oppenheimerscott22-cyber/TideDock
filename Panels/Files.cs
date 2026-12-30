@@ -20,6 +20,10 @@ public sealed partial class DesktopPanel {
     Func<KeyEventArgs,bool>? filePreviewKey;
     ListBox? dragOrigin;
     public Action<bool>? FileDragChanged {get;set;}
+    public Action? ShowTideSpace {get;set;}
+    public Action<string[]>? CollectInSpace {get;set;}
+    Action<string>? spaceEntry;
+    public void SpaceFolder(string? path)=>spaceEntry?.Invoke(path??Inbox);
     static string SizeText(long bytes){
         double val=bytes;int i=0;while(val>=1024&&i<4){i++;val/=1024;}
         return val.ToString(i==0?"0":"0.#")+" "+new[]{"B","KB","MB","GB","TB"}[i];
@@ -291,6 +295,7 @@ public sealed partial class DesktopPanel {
         Layout(1);
         reload=()=>leftSide.Refresh();
         setQuery=q=>{active.Search.Text=q;active.Search.Focus();active.Search.SelectAll();};
+        spaceEntry=path=>active.Go(path);
         void SaveDesk(){
             if(workHome!=null&&fixedStart==null)SaveWorkspace(workHome,new(tabs.Select(t=>t.Path).ToArray(),current,
                 sides.Skip(1).Select(side=>side.Path).ToArray(),mode,fractionX,fractionY,Array.IndexOf(sides,active)));
@@ -350,6 +355,7 @@ public sealed partial class DesktopPanel {
         Place("\uE770",Computer,Computer);
         Place("\uE80F","主页",Folder(Environment.SpecialFolder.UserProfile));
         Place("\uE7F4","桌面",Folder(Environment.SpecialFolder.DesktopDirectory));
+        Put(shortcuts,Btn(Label("\uECA5","潮汐栖境"),"潮汐栖境 · 桌面组件",()=>ShowTideSpace?.Invoke(),0,36));
         Put(shortcuts,Btn(Label("\uE8B7","桌面收纳"),"桌面收纳",()=>ShowOrganizers(shell,root,p=>active.Go(p)),0,36));
         Place("\uE896","下载",DownloadsFolder());Place("\uE8A5","文档",Folder(Environment.SpecialFolder.MyDocuments));
         Place("\uEB9F",Pictures,Pictures);Place("\uE8D6","音乐",Folder(Environment.SpecialFolder.MyMusic));Place("\uE714",Videos,Videos);

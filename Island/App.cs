@@ -110,6 +110,15 @@ public partial class App : Application
     }
 
     static Mutex? embeddedMutex;
+    // Same-process, demand-only projection. The card is captured on the UI thread,
+    // so transport controls stay bound to what was rendered, not a later session.
+    public static (string,string,string,string,bool,System.Windows.Media.ImageSource?,Func<int,Task<bool>>?) SpaceNow(){
+        var track=Services.IslandMedia.LyricTrack;
+        var sky=Services.WeatherService.Current;
+        return (Services.WeatherService.Display,sky==null?"":sky.Details+"\n"+sky.Explanation,
+            track?.Title??"",track?.Artist??"",track?.Playing==true,track?.Cover,
+            track==null?null:step=>Services.IslandMedia.Control(track,step));
+    }
     public static Action<long,string> ConnectNotices(Action<(long Id,string App,string Title,string Body,string Clock,bool Unread,bool Important,bool Masked)[]> publish,Action open,Func<string,bool> activate)=>
         Views.MsgPopupWindow.ConnectNotices(publish,open,activate);
 
@@ -169,6 +178,7 @@ public partial class App : Application
 		{
 			((DispatcherObject)island).Dispatcher.BeginInvoke((Delegate)(Action)delegate
 			{
+				if(fs!=SystemUiTracker.IsFullscreen)return;
 				island.ApplyFullscreen(fs);
 				NoticeRelay.Surface();
 			}, Array.Empty<object>());

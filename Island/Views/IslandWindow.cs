@@ -389,7 +389,7 @@ public partial class IslandWindow : Window
 		{
 			try
 			{
-				if (!SuiteLink.Parked && (!_visible || !IsVisible) && !SystemUiTracker.IsFullscreen)
+				if (!_fsHidden && !SuiteLink.Parked && (!_visible || !IsVisible) && !SystemUiTracker.IsFullscreen)
 				{
 					App.Log("guard: island restored after freeze");
 					ShowIslandAnimated();
@@ -471,7 +471,8 @@ public partial class IslandWindow : Window
 					{
 						return;
 					}
-					_fsHidden = false;
+					if(SuiteLink.Parked)return;
+					if(_fsHidden){ApplyFullscreen(false);return;}
 					_blurTimer?.Start();
 					if (!_visible || !IsVisible)
 					{
@@ -732,7 +733,7 @@ public partial class IslandWindow : Window
 		{
 			_visible = false;
 			int version = ++_visibilityVersion;
-			DoubleAnimation doubleAnimation = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(180L));
+			DoubleAnimation doubleAnimation = new DoubleAnimation(Card.Opacity, 0.0, TimeSpan.FromMilliseconds(180L));
 			doubleAnimation.Completed += delegate
 			{
 				if (version == _visibilityVersion && !_visible && _fsHidden)
@@ -750,7 +751,7 @@ public partial class IslandWindow : Window
 		//IL_0059: Unknown result type (might be due to invalid IL or missing references)
 		if (!_visible || !IsVisible)
 		{
-			++_visibilityVersion;
+			int version=++_visibilityVersion;
 			_visible = true;
 			Card.BeginAnimation(UIElement.OpacityProperty, null);
 			Show();
@@ -759,7 +760,7 @@ public partial class IslandWindow : Window
 			DoubleAnimation doubleAnimation = new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(260L));
 			doubleAnimation.Completed += delegate
 			{
-				Card.RenderTransform = null;
+				if(version==_visibilityVersion)Card.RenderTransform = null;
 			};
 			Card.RenderTransform.BeginAnimation(ScaleTransform.ScaleXProperty, doubleAnimation);
 			Card.RenderTransform.BeginAnimation(ScaleTransform.ScaleYProperty, doubleAnimation);

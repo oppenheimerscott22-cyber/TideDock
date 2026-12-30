@@ -1,6 +1,16 @@
-# 潮汐桌面 1.1.2 · 潮汐互联 0.16.2
+# 潮汐桌面 1.1.3 · 潮汐互联 0.16.2
 
-[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.2)
+[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.3)
+
+## 1.1.3 · 潮汐栖境与多屏窗口适配
+
+- 右键底栏文件资源管理器 → 潮汐栖境 · 桌面组件，选择卡片或圆环。无需安装 DeskBox；已有 DeskBox 时只读取布局和收纳规则，不修改原配置。
+- 卡片支持拖动、合组、拆分和按屏幕记忆位置。原生亚克力默认不透明度 20%、模糊强度 60%，修复白边并对齐顶部标签。
+- 便捷收纳先预览，再选择引用、复制或移动。自动整理默认关闭，桌面和下载可分别启用。开启后收起卡片不暂停整理。
+- 新配置默认恢复上次显示的组件。新增多屏窗口自适应选项，优化窗口跨屏和插拔显示器后的布局。
+- Android 沿用 0.16.2，无需重复更新。Windows 请下载 TideDesktop-Setup-1.1.3-win-x64.exe。
+
+[收纳使用说明](docs/TideSpace.md)
 
 ## 1.1.2 · 文件、网络和音乐
 - 文件管理器增加打开偏好：恢复上次工作区，或固定到此电脑、本地磁盘、当前文件夹。固定位置不覆盖原工作区。

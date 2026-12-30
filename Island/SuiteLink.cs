@@ -170,6 +170,13 @@ internal static class SuiteLink {
             }
             return;
         }
+        if(command.StartsWith("spaceShelf:",StringComparison.Ordinal)&&command.Length<=24000){
+            try{
+                var files=System.Text.Json.JsonSerializer.Deserialize<string[]>(Convert.FromBase64String(command[11..]));
+                if(files is {Length:>0 and <=32})island.SpaceShelf(files);
+            }catch{}
+            return;
+        }
         if(command is "files:drag" or "files:end"){
             island.PanelFileDrag(command=="files:drag");return;
         }

@@ -4,6 +4,9 @@ namespace TideDock.Panels;
 
 public sealed partial class DesktopPanel {
     long nextInkCheck;
+    readonly HashSet<Grid> searchRows=new();
+    static readonly Brush graphite=B("#080B10");
+    static readonly Brush lightMark=B("#A0DDF5"),darkMark=B("#17689D");
     // Measure only a coarse grid inside the visible Start rectangle. The DC
     // is discarded on each pass. Never put a screenshot behind the controls.
     const int Columns=62,Rows=58;
@@ -38,7 +41,10 @@ public sealed partial class DesktopPanel {
             old=SelectObject(dc,bitmap);
             if(old==0 || SetStretchBltMode(dc,4)==0 ||
                !StretchBlt(dc,0,0,Columns,Rows,screen,r.L,r.T,width,height,0x00CC0020))return;
-            Paint(stage);
+            // Other panels can contain thousands of rows. Reuse the same
+            // sample but only visit their realized search/address controls.
+            if(page==1)Paint(stage);
+            else foreach(var field in searchRows)Paint(field);
         }finally{
             if(old!=0)SelectObject(dc,old);
             if(bitmap!=0)DeleteObject(bitmap);
@@ -63,9 +69,13 @@ public sealed partial class DesktopPanel {
                 // Read above and below the glyphs, never the glyph fill.
                 int tone=(Tone(col-1,row-1)+Tone(col+1,row-1)+Tone(col-1,row+1)+Tone(col+1,row+1))/4;
                 var current=item is TextBlock label?label.Foreground:((TextBox)item).Foreground;
-                Brush brush=DarkInk(tone,current is SolidColorBrush{Color.R:<128})?B("#080B10"):Brushes.White;
+                bool black=DarkInk(tone,current is SolidColorBrush{Color.R:<128});
+                Brush brush=black?graphite:Brushes.White;
                 if(item is TextBlock text)text.Foreground=brush;
-                else if(item is TextBox edit)edit.Foreground=edit.CaretBrush=brush;
+                else if(item is TextBox edit){
+                    edit.Foreground=edit.CaretBrush=edit.SelectionTextBrush=brush;
+                    edit.SelectionBrush=black?lightMark:darkMark;
+                }
                 return;
             }
             for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)Paint(VisualTreeHelper.GetChild(node,i));

@@ -6,6 +6,15 @@
 #include <dwmapi.h>
 #include <initguid.h>
 #include <d2d1effects.h>
+#include <d2d1.h>
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <winrt/Windows.Graphics.DirectX.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <cmath>
+#pragma comment(lib,"d3d11.lib")
+#include <windows.graphics.interop.h>
+#include <winrt/Windows.Graphics.h>
 #include <windows.graphics.effects.interop.h>
 #include <windows.ui.composition.interop.h>
 #include <DispatcherQueue.h>
@@ -63,6 +72,15 @@ struct Glass {
     ContainerVisual base{nullptr};
     SpriteVisual main{nullptr},edge{nullptr},wash{nullptr};
     CompositionRoundedRectangleGeometry whole{nullptr},inside{nullptr};
+    com_ptr<ID2D1Factory> paths;
+    CompositionGraphicsDevice atlasDevice{nullptr};
+    ContainerVisual movingLabels{nullptr};
+    ContainerVisual orbitFrame{nullptr};
+    InsetClip orbitBounds{nullptr};
+    ID2D1Factory* pathFactory(){
+        if(!paths)check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED,paths.put()));
+        return paths.get();
+    }
     SpriteVisual pane(float blur,float saturation,CompositionRoundedRectangleGeometry& shape){
         auto c=compositor;
         auto input=c.CreateHostBackdropBrush();
@@ -171,3 +189,58 @@ extern "C" __declspec(dllexport) HRESULT GlassFrame(Glass* p,int w,int h,float s
     if(!p || w<8 || h<8 || scale<=0)return E_INVALIDARG;
     try{p->resize(w,h,scale,radius);return S_OK;}catch(...){return to_hresult();}
 }
+
+// Arbitrary popup outline with the dock's live backdrop. A second, inset
+// path can follow the inner edge of a curved sector instead of its bounds.
+struct FanSource : implements<FanSource,winrt::Windows::Graphics::IGeometrySource2D,
+                                    ABI::Windows::Graphics::IGeometrySource2DInterop> {
+    com_ptr<ID2D1PathGeometry> path;
+    FanSource(ID2D1Factory* factory,const D2D1_POINT_2F* points,UINT count){
+        check_hresult(factory->CreatePathGeometry(path.put()));
+        com_ptr<ID2D1GeometrySink> sink;
+        check_hresult(path->Open(sink.put()));
+        sink->BeginFigure(points[0],D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLines(points+1,count-1);
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        check_hresult(sink->Close());
+    }
+    HRESULT __stdcall GetGeometry(ID2D1Geometry** value) noexcept override {
+        if(!value)return E_POINTER;
+        path->AddRef();*value=path.get();return S_OK;
+    }
+    HRESULT __stdcall TryGetGeometryUsingFactory(ID2D1Factory* factory,ID2D1Geometry** value) noexcept override {
+        if(!value)return E_POINTER;
+        *value=nullptr;
+        com_ptr<ID2D1Factory> original;path->GetFactory(original.put());
+        return factory==original.get()?GetGeometry(value):S_OK;
+    }
+};
+extern "C" __declspec(dllexport) HRESULT GlassFanRim(Glass* p,D2D1_POINT_2F const* points,UINT count) noexcept {
+    if(!p||!points||count<3||count>2048)return E_INVALIDARG;
+    if(!p->main)return S_FALSE;
+    try{
+        auto c=p->compositor;
+        auto shape=c.CreatePathGeometry(CompositionPath(make<FanSource>(p->pathFactory(),points,count)));
+        p->main.Clip(c.CreateGeometricClip(shape));
+        return S_OK;
+    }catch(...){return to_hresult();}
+}
+extern "C" __declspec(dllexport) HRESULT GlassFan(Glass* p,D2D1_POINT_2F const* points,UINT count,bool animate) noexcept {
+    if(!p||!points||count<3||count>2048)return E_INVALIDARG;
+    try{
+        auto c=p->compositor;
+        auto source=make<FanSource>(p->pathFactory(),points,count);
+        auto shape=c.CreatePathGeometry(CompositionPath(source));
+        p->base.Clip(c.CreateGeometricClip(shape));
+        p->base.StopAnimation(L"Opacity");
+        p->base.Opacity(1.0f);
+        if(animate){
+            auto fade=c.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(0.0f,0.05f);fade.InsertKeyFrame(1.0f,1.0f);
+            fade.Duration(std::chrono::milliseconds(165));
+            p->base.StartAnimation(L"Opacity",fade);
+        }
+        return S_OK;
+    }catch(...){return to_hresult();}
+}
+#include "OrbitMotion.h"

@@ -70,7 +70,7 @@ internal sealed class DockCatalog : IDisposable
         [PreserveSig] int GetImage(System.Drawing.Size size,uint flags,out nint bitmap);
     }
 
-    static BitmapSource? ShellIcon(string? path,byte[]? pidl=null)
+    internal static BitmapSource? ShellIcon(string? path,byte[]? pidl=null)
     {
         IImageFactory? image=null;
         nint bitmap=0;

@@ -628,6 +628,8 @@ internal sealed partial class TideBar:IDisposable
         context?.Dispose();var menu=context=new Forms.ContextMenuStrip{ShowImageMargin=false};
         if(item.Key=="explorer"){
             menu.Items.Add("潮汐坞文件",null,(_,_)=>App.Present(0));
+            menu.Items.Add("潮汐栖境 · 桌面组件",null,(_,_)=>App.OpenSpace());
+            menu.Items.Add("环形收纳",null,(_,_)=>App.OpenOrbit());
             menu.Items.Add("Windows 原版",null,(_,_)=>LaunchExplorer());
             menu.Items.Add(App.PreferExplorer?"左键改用潮汐坞":"左键改用 Windows 原版",null,(_,_)=>App.FlipExplorer());
         }else menu.Items.Add(item.Label,null,(_,_)=>catalog.Launch(item));

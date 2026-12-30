@@ -42,6 +42,7 @@ internal sealed partial class App : Application {
         public bool Links {get;set;}=true;
         public bool Adaptive {get;set;}=true;
         public bool RememberScreenLayouts {get;set;}=true;
+        public bool FitWindows {get;set;}=true;
         public bool FileRepair {get;set;}=false;
         public bool ShellGlass {get;set;}
         public bool DesktopDoubleClick {get;set;}
@@ -106,6 +107,19 @@ internal sealed partial class App : Application {
         if(island?.Ready!=true || !island.Send(command))Notice("请先开启顶部智能岛并等待连接。",true);
     }
     Forms.NotifyIcon? tray;
+    Space.SpaceHost? habitat;
+    internal static TideDesktop? SpaceDock=>(Current as App)?.dock;
+    Space.SpaceHost Habitat=>habitat??=new Space.SpaceHost(Home,()=>island?.Ready==true?island.SpaceNow?.Invoke()??default:default,
+        IslandCommand,active=>island?.Send(active?"files:drag":"files:end"),
+        path=>{if(Present(0))surfaces[0]?.SpaceFolder(path);});
+    internal static void OpenSpace(){
+        if(Current is not App a)return;
+        DismissPanels();GlassMenu.Dismiss();
+        a.Habitat.Open();
+    }
+    internal static void OpenOrbit(){
+        if(Current is App a){GlassMenu.Dismiss();a.Habitat.ShowRing();}
+    }
     Forms.ContextMenuStrip menu=new();
     Action? prepareMenu;
     Gdi.Icon? icon;
@@ -134,7 +148,8 @@ internal sealed partial class App : Application {
             WaitForShell();
         }
         if(!first || cmd is "--quit" or "--pause" or "--resume" or "--tray" or "--replay-intro"){
-            if(EventWaitHandle.TryOpenExisting(Single+(Array.IndexOf(PageArgs,cmd)>=0?cmd:(cmd switch{"--quit"=>".exit","--pause"=>".pause","--resume"=>".resume","--tray"=>".tray","--strip"=>".strip","--replay-intro"=>".intro",_=>".menu"})),out var ev)){
+            if(cmd=="--space-file"&&args.Length==2){Space.SpaceShell.Send(args[1]);return;}
+            if(EventWaitHandle.TryOpenExisting(Single+(Array.IndexOf(PageArgs,cmd)>=0?cmd:(cmd switch{"--cards"=>".cards","--orbit"=>".orbit","--space"=>".space","--quit"=>".exit","--pause"=>".pause","--resume"=>".resume","--tray"=>".tray","--strip"=>".strip","--replay-intro"=>".intro",_=>".menu"})),out var ev)){
                 using(ev)ev.Set();
             }
             return;
@@ -174,6 +189,7 @@ internal sealed partial class App : Application {
         foreach(var panel in surfaces)if(panel!=null){panel.LiquidGlass=prefs.LiquidGlass;panel.MotionEnabled=prefs.Motion;}
         GlassMenu.Motion=prefs.Motion;
         GlassMenu.Liquid=TrayGlass.Liquid=prefs.LiquidGlass;
+        habitat?.ThemeChanged();
         TideQuick.Enabled=prefs.TideQuickSettings;
         if(!TideQuick.Available)TideQuick.Release();
         if(dock==null)return;
@@ -184,6 +200,7 @@ internal sealed partial class App : Application {
         dock.AlertBubbles=prefs.IslandEnabled&&prefs.IslandFlashes;
         dock.Lens=prefs.Lens;dock.Adaptive=prefs.Adaptive;
         dock.Layouts.Enabled=prefs.RememberScreenLayouts;
+        dock.WindowFit.Enabled=prefs.FitWindows;
         dock.Frost.SetPolicy(prefs.GlobalFrost,prefs.FrostApps??[],prefs.FrostExcluded??[]);
         dock.FileRepair=prefs.FileRepair;dock.Motion=prefs.Motion;
         dock.DesktopDoubleClick=prefs.DesktopDoubleClick;
@@ -307,6 +324,11 @@ internal sealed partial class App : Application {
         };
         menu.Items.Add(info);menu.Items.Add("打开设置中心",null,(_,_)=>ShowSettings());menu.Items.Add(new Forms.ToolStripSeparator());
         string[] pages=["文件","开始与搜索","通知与日历","Windows 设置"];
+        menu.Items.Add("潮汐栖境 · 桌面组件",null,(_,_)=>OpenSpace());
+        Command(".space",OpenSpace);
+        Space.SpaceShell.Listen(p=>Dispatcher.InvokeAsync(()=>Habitat.Quick([p])),Dispatcher);
+        Command(".orbit",OpenOrbit);
+        Command(".cards",()=>Habitat.RestoreCardsNow());
         for(int i=0;i<pages.Length;i++){
             int index=i;
             menu.Items.Add(pages[i],null,(_,_)=>Present(index));
@@ -344,6 +366,7 @@ internal sealed partial class App : Application {
         Toggle("应用状态联动",()=>prefs.Links,v=>prefs.Links=v);
         Toggle("副屏自适应",()=>prefs.Adaptive,v=>prefs.Adaptive=v);
         Toggle("多屏布局记忆",()=>prefs.RememberScreenLayouts,v=>prefs.RememberScreenLayouts=v);
+        Toggle("多屏窗口自适应",()=>prefs.FitWindows,v=>prefs.FitWindows=v);
         Toggle("全局应用毛玻璃",()=>prefs.GlobalFrost,v=>prefs.GlobalFrost=v);
         Toggle("底栏液态玻璃",()=>prefs.LiquidGlass,v=>prefs.LiquidGlass=v);
         Toggle("托盘玻璃",()=>prefs.TrayMaterial,v=>prefs.TrayMaterial=v);
@@ -402,6 +425,11 @@ internal sealed partial class App : Application {
         LogStartup("host ready");
         StartUpdateCheck();
         if(e.Args.Contains("--settings"))ShowSettings();
+        if(e.Args is ["--space-file",var pickup]&&Space.SpaceShell.Valid(pickup))Habitat.Quick([pickup]);
+        else if(e.Args.Contains("--orbit"))OpenOrbit();
+        else if(e.Args.Contains("--cards"))Habitat.RestoreCardsNow();
+        else if(e.Args.Contains("--space"))OpenSpace();
+        else if(File.Exists(Path.Combine(Home,"TideSpace","workspace.json")))Habitat.Restore();
         // TideWake owns the tunnel. A single login launch must not race a manual
         // connection, reopen a revoked device, or depend on the network being ready.
         _=System.Threading.Tasks.Task.Run(async ()=>{
@@ -484,6 +512,8 @@ internal sealed partial class App : Application {
                 panel=new Panels.DesktopPanel(index,()=>DockSystemZone.NativeNotification(),destination=>Present(destination)){LiquidGlass=a.prefs.LiquidGlass};
                 if(index==0){
                     panel.FileDragChanged=active=>a.island?.Send(active?"files:drag":"files:end");
+                    panel.ShowTideSpace=OpenSpace;
+                    panel.CollectInSpace=paths=>{DismissPanels();a.Habitat.Quick(paths);};
                     panel.MediaSources=a.prefs.MediaSources??[];
                     panel.SourcesChanged=paths=>{a.prefs.MediaSources=paths;a.Save();};
                     panel.InboxSources=a.prefs.InboxSources??[];
@@ -587,6 +617,7 @@ internal sealed partial class App : Application {
                 break;
             case "course":IslandCommand("course");break;
             case "files":Present(0);break;
+            case "tideSpace":OpenSpace();break;
             case "start":Present(1);break;
             case "notifications":Present(2);break;
             case "system":Present(3);break;
@@ -636,7 +667,8 @@ internal sealed partial class App : Application {
         catch(Exception ex){GlassMenu.Dismiss();Log("menu fallback "+ex.Message);menu.Show(Forms.Cursor.Position);}
     }
     void Display(object? s,EventArgs e){if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{
-        dock?.Layouts.DisplayChanging();dock?.Invalidate();
+        dock?.WindowFit.Changing();dock?.Layouts.DisplayChanging();dock?.Invalidate();
+        habitat?.DisplayChanged();
     }));}
     void Report(){
         if((panel!=null || RequestedSurfaces!=0) && Environment.TickCount64>=nextBridge){
@@ -679,6 +711,7 @@ internal sealed partial class App : Application {
     void StartDock(bool startup){
         if(dock!=null)return;
         dock=new TideDesktop(OpenMenu,PauseDock,startup){ArrivalCue=CueIsland};
+        if(habitat?.Model?.DoubleSpace==true)habitat.Gesture();
         dock.BubbleEvent=signal=>{if(island?.Ready==true)island.Send(signal);};
         Apply();
         PrimeAfterArrival(dock);
@@ -729,6 +762,7 @@ internal sealed partial class App : Application {
         dock?.Dispose();dock=null;codex=agy=false;others=[];Report();
     }
     protected override void OnExit(ExitEventArgs e){
+        habitat?.Dispose();
         updateLifetime.Cancel();
         if(deferred.IsEnabled)Save();
         try{

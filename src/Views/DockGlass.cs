@@ -25,7 +25,22 @@ internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,u
     [DllImport("TideGlass.dll")]static extern int GlassFrame(nint glass,int w,int h,float scale,float radius);
     [DllImport("TideGlass.dll")]static extern void GlassClose(nint glass);
     nint back,glass;
-    internal nint Handle=>back;
+    internal Space.AcrylicProfile? Acrylic {get;init;}
+    internal bool CropNativeFrame {get;set;}
+    Space.NativeAcrylic? native;
+    internal bool NativeActive=>native?.Ready==true;
+    internal Action? MaterialChanged;
+    internal string? NativeError {get;private set;}
+    internal nint Handle=>NativeActive?native!.Handle:back;
+    internal nint Surface=>glass;
+    [DllImport("TideGlass.dll")]static extern int GlassFan(nint glass,float[] coordinates,uint count,[MarshalAs(UnmanagedType.I1)]bool animate);
+    [DllImport("TideGlass.dll")]static extern int GlassFanRim(nint glass,float[] coordinates,uint count);
+    internal bool ClipFan(float[] coords,bool animate,float[]? inset=null){
+        if(glass==0||coords.Length%2!=0)return false;
+        try{return GlassFan(glass,coords,(uint)(coords.Length/2),animate)>=0&&
+            (inset==null||GlassFanRim(glass,inset,(uint)(inset.Length/2))>=0);}
+        catch(EntryPointNotFoundException){return false;}
+    }
     int oldWidth,oldHeight;
     double oldScale,oldRadius;
     bool failed;
@@ -36,6 +51,16 @@ internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,u
                 back=CreateWindowExW(topmost?0x082000A8u:0x082000A0u,"STATIC","TideDock · Card glass",0x80000000,x,y,w,h,0,0,0,0);
                 if(back==0)throw new IOException("popup backdrop host");
                 CapsuleGlass.ClearSystemBackdrop(back);
+                if(Acrylic is {} profile){
+                    try{
+                        native=new();
+                        native.Attach(profile,()=>MaterialChanged?.Invoke());
+                    }catch(Exception ex){
+                        NativeError=ex.ToString();
+                        App.Log("acrylic fallback "+ex.GetType().Name+" "+ex.HResult);
+                        native?.Dispose();native=null;
+                    }
+                }
                 Marshal.ThrowExceptionForHR(liquid?GlassCreate(back,w,h,(float)scale,out glass):
                     shell?GlassShell(back,w,h,(float)scale,Math.Min(60f,blur),out glass):GlassCard(back,w,h,(float)scale,blur,rim??blur,out glass));
                 if(tint!=0)Marshal.ThrowExceptionForHR(GlassTint(glass,tint));
@@ -51,11 +76,18 @@ internal sealed class GlassPane(float blur=5,float? rim=null,bool topmost=true,u
     }
     public bool Place(nint foreground,int x,int y,int w,int h,double scale,double radius){
         if(foreground==0 || !Prepare(x,y,w,h,scale,radius))return false;
+        if(native?.Place(foreground,x,y,w,h,radius,CropNativeFrame?(int)Math.Ceiling(3*scale):0)==true){
+            if(IsWindowVisible(back))ShowWindow(back,SW_HIDE);
+            return true;
+        }
+        native?.Hide();
         if(SetWindowPos(back,foreground,x,y,w,h,SWP_NOACTIVATE|0x40))return true;
         failed=true;Dispose();return false;
     }
-    public void Hide(){if(back!=0)ShowWindow(back,SW_HIDE);}
+    public void Hide(){native?.Hide();if(back!=0)ShowWindow(back,SW_HIDE);}
     public void Dispose(){
+        oldWidth=oldHeight=0;
+        MaterialChanged=null;native?.Dispose();native=null;
         if(glass!=0){GlassClose(glass);glass=0;}
         if(back!=0){DestroyWindow(back);back=0;}
     }

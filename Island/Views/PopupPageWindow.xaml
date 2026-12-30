@@ -82,7 +82,7 @@
                                     Style="{StaticResource MacButtonStyle}" Padding="11,4" Margin="6,0,0,0"
                                     FontSize="13" Click="Search_Click"/>
                             <TextBox x:Name="InpCity" MaxLength="80" FontSize="13" Padding="7,5"
-                                     Background="{DynamicResource FieldFill}" Foreground="{DynamicResource InkText}"
+                                     Style="{StaticResource LinkField}" Background="#01000000" Margin="0" MinHeight="30" Foreground="{DynamicResource InkText}"
                                      BorderBrush="#75A4D9FF" CaretBrush="{DynamicResource InkText}"
                                      AutomationProperties.Name="城市、区县或纬度和经度"
                                      TextChanged="InpCity_TextChanged" KeyDown="InpCity_KeyDown"/>
