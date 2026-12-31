@@ -104,6 +104,8 @@
         <Button x:Name="Play" FontSize="16" AutomationProperties.Name="播放或暂停" Click="Control_Click"/>
        </Grid>
        <Button x:Name="Next" Content="&#xE893;" AutomationProperties.Name="下一首" Click="Control_Click"/>
+       <Button x:Name="ProviderLike" Content="♡" FontFamily="Segoe UI Symbol" FontSize="19" Click="PopupHeart" ToolTipService.ShowOnDisabled="True"/>
+       <Button x:Name="DeviceLike" Content="♡ 本地" Width="54" FontFamily="Microsoft YaHei UI" FontSize="12" Click="PopupHeart" ToolTip="只管理潮汐本地喜欢"/>
       </StackPanel>
      </Grid>
     </Grid>

@@ -302,6 +302,14 @@ public partial class MsgPopupWindow : Window {
         Rail.Visibility=notice.Progress>=0?Visibility.Visible:Visibility.Collapsed;
         ProgressScale.ScaleX=Math.Clamp(notice.Progress,0,1);
         bool music=notice.Song!=null;
+        if(heartCard?.Source!=notice.Song?.Source||heartCard?.Title!=notice.Song?.Title||heartCard?.Artist!=notice.Song?.Artist){
+            heartCard=notice.Song;
+            ++heartTicket;
+            if(heartCard is {} playing){
+                RefreshPopupHeart(playing,heartTicket,true,false);
+                RefreshPopupHeart(playing,heartTicket,false,false);
+            }
+        }
         NowPlaying.Visibility=music?Visibility.Visible:Visibility.Collapsed;
         TxtBody.Visibility=music?Visibility.Collapsed:Visibility.Visible;
         Cover.ImageSource=notice.Song?.Cover;
@@ -323,6 +331,52 @@ public partial class MsgPopupWindow : Window {
         if(this==current && lower is {landed:true,closing:false} b)
             remaining=Math.Max(remaining,700-(now-b.landedAt));
         timer.Interval=TimeSpan.FromMilliseconds(Math.Max(60,remaining));timer.Start();
+    }
+    MediaCard? heartCard;
+    int heartTicket;
+    PlayerHeart.State remoteHeart;
+    bool savedHeart;
+    void PopupHeart(object sender,RoutedEventArgs e){
+        e.Handled=true;
+        if(closing||heartCard is not {} song||!IslandMedia.HeartCurrent(song))return;
+        RefreshPopupHeart(song,heartTicket,sender==DeviceLike,true);
+    }
+    async void RefreshPopupHeart(MediaCard song,int ticket,bool local,bool write){
+        var button=local?DeviceLike:ProviderLike;
+        button.IsEnabled=false;
+        button.Content=local?"… 本地":"…";
+        button.ClearValue(Control.ForegroundProperty);
+        string player=IslandMedia.Label(song.Source);
+        button.ToolTip=local?"只管理潮汐本地喜欢":player+" · 播放器红心";
+        if(!IslandMedia.HeartCurrent(song)||PlayerHeart.Identify(song) is not {} key){
+            button.Content=local?"♡ 本地":"♡";return;
+        }
+        try{
+            bool liked;
+            if(local){
+                var desired=!savedHeart;
+                liked=await Task.Run(()=>{
+                    var db=TideMusic.LocalHearts.Library;
+                    if(write)db.Save(key,desired);
+                    return db.Read().Contains(key);
+                });
+                if(closing||ticket!=heartTicket)return;
+                savedHeart=liked;button.IsEnabled=true;
+            }else{
+                var state=await PlayerHeart.Resolve(song,write&&remoteHeart.Where is PlayerHeart.Kind.Player or PlayerHeart.Kind.Background?remoteHeart:null);
+                if(closing||ticket!=heartTicket)return;
+                remoteHeart=state;
+                liked=state.Where==PlayerHeart.Kind.Player&&state.Liked;
+                button.IsEnabled=state.Where is not (PlayerHeart.Kind.Local or PlayerHeart.Kind.NoTrack);
+                if(!button.IsEnabled)button.ToolTip=player+" · 未提供可核实的红心，不会转存本地";
+                if(state.Where is PlayerHeart.Kind.Unconfirmed or PlayerHeart.Kind.Failed){
+                    button.Content="?";button.ToolTip=player+" · 状态未确认，点击刷新";return;
+                }
+            }
+            button.Content=(liked?"♥":"♡")+(local?" 本地":"");
+            if(liked)button.Foreground=local?Brushes.HotPink:Brushes.Crimson;
+            System.Windows.Automation.AutomationProperties.SetName(button,(local?"潮汐本地":player)+(liked?"取消喜欢":"喜欢"));
+        }catch{if(ticket==heartTicket&&!closing){button.Content="!";button.ToolTip="读取失败，请重新打开";}}
     }
     async void Control_Click(object sender,RoutedEventArgs e){
         e.Handled=true;

@@ -84,8 +84,8 @@ internal static class OrbitPlan {
     // Keep icons upright. Bounding the tile diagonal rather than just the
     // width protects all orientations, including oblique fans near a corner.
     internal readonly record struct FanGrid(SpaceLook Look,int Visible,bool Paged){
-        int First=>Math.Min(Visible,Look.ItemsPerFan/2-1);
-        int Outer=>Paged?Look.ItemsPerFan/2+1:Visible-First;
+        int First=>Math.Min(Visible,Look.Capacity/2-1);
+        int Outer=>Paged?Look.Capacity/2+1:Visible-First;
         static double Step(int n)=>96d/Math.Max(4,n-1);
         internal double Height=>Look.IconSize+Math.Ceiling(Look.Scale(11.5)*1.45)+3;
         internal double Width=>Math.Min(Look.ColumnWidth,Math.Floor(Math.Sqrt(78*78-Height*Height)));

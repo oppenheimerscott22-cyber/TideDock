@@ -26,24 +26,21 @@ internal sealed partial class SpaceWindow {
             In(row,Pick(label,items,selected,apply,220),0,1);
         }
         if(page=="intake"){
-            SectionTitle(list,"这次要整理什么？","选好文件后先预览，再选择放到哪里。点「确认收纳」前不会动原件。");
-            var sources=In(list,SettingsActions());
-            In(sources,Btn("选择文件…",()=>host.Pick(this)));
-            In(sources,Btn("粘贴已复制的文件",host.Paste));
-            In(sources,Btn("预览桌面文件",host.QuickDesktop));
+            SectionTitle(list,"从哪里开始？","工作台顶部的「便捷收纳」支持拖入、选文件和粘贴，确认之前只预览。");
             SectionTitle(list,"收纳后，原文件还在吗？","看预览中每个文件旁边的操作。文件夹只添加引用。");
             Note("引用　只在卡片和圆环里增加入口，原件留在原处。取消引用不会删除文件。");
             Note("复制　在潮汐自建分区保存一份副本，原件保留。遇到同名文件会自动编号。");
             Note("移动　桌面预览里另选「移动原件…」并确认，文件才会离开桌面。可在「整理历史」中还原。");
             SectionTitle(list,"从右键菜单收纳","开启后，在资源管理器右键单个本地文件即可预览。Windows 11 请在「显示更多选项」里找。");
             Switch("资源管理器右键 · 便捷收纳",SpaceShell.Installed,SpaceShell.Register);
-            SectionTitle(list,"以后也想这样整理？","新建分区指定文件放在哪里，再到「自动整理」选择监听的目录。");
-            var more=In(list,SettingsActions());
-            In(more,Btn("新建分区",()=>CreatePartition([])));
-            In(more,Btn("设置自动整理",()=>Page("organize")));
             return;
         }
-        if(page=="tools"){
+        if(page=="linked"){
+            Switch("跟随关联目录与默认材质（保留手动外观）",Model.Follow,v=>Model.Follow=v);
+            LinkedSettings(list);return;
+        }
+        if(page=="prefs"){
+            Preferences(list);
             SectionTitle(list,"显示或收起","只影响潮汐卡片与圆环，不隐藏 Windows 图标。双击收纳优先于双击隐藏图标。");
             Switch("双击桌面空白处显示或收起收纳",Model.DoubleSpace,v=>{Model.DoubleSpace=v;host.Gesture();});
             Switch("显示桌面后恢复卡片（Win + D）",Model.KeepDesktop,v=>Model.KeepDesktop=v);
@@ -100,10 +97,7 @@ internal sealed partial class SpaceWindow {
                 Field("接收规则 · "+t.Title,t.Accept,s=>t.Accept=s);
                 Field("排除扩展名 · "+t.Title,t.Exclude,s=>t.Exclude=s);
             }
-            var buttons=In(list,SettingsActions());
-            In(buttons,Btn("新建分区",()=>CreatePartition([])));
-            In(buttons,Btn("预览现有桌面",host.QuickDesktop));
-            In(buttons,Btn("查看整理历史",()=>Page("journal")));
+            Note("新建分区和桌面预览在工作台的「便捷收纳」里。要撤销移动，在上方选择「整理历史」。");
             return;
         }
         var life=lifetime.Token;

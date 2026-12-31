@@ -132,7 +132,7 @@ internal sealed partial class SpaceWindow : Window {
     Action<bool?>? showSearch;
     internal void RefreshHub(){
         // Background layout and folder events must not replace an open settings dropdown.
-        if(!Configuring)Render();
+        if(!Configuring||settingsRing!=Model.PreferRing){pendingLook=null;Render();}
     }
     internal void Render(){
         if(!Alive)return;

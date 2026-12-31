@@ -23,6 +23,10 @@ internal sealed record SpaceLook {
     public string Typeface {get;init;}="默认";
     public int TextScale {get;init;}=100;
     public int IconSize {get;init;}=26;
+    public int RingCapacity {get;init;}
+    public int RingScale {get;init;}=100;
+    public bool SplitWheel {get;init;}=true;
+    internal int Capacity=>RingCapacity==0?ItemsPerFan:RingCapacity;
     public int ItemsPerFan {get;init;}=10;
     internal static readonly string[] Densities=["宽松 · 8 项","适中 · 10 项","紧凑 · 12 项","密集 · 14 项"];
     internal int Density=>(ItemsPerFan-8)/2;
@@ -50,6 +54,7 @@ internal sealed record SpaceLook {
         Typeface=Faces.Contains(Typeface)?Typeface:"默认",Transition=Animations.Contains(Transition)?Transition:"滑入",
         Direction=Directions.Contains(Direction)?Direction:"下",Easing=Curves.Contains(Easing)?Easing:"自然",
         Opacity=Math.Clamp(Opacity,20,100),Strength=Math.Clamp(Strength,0,100),
+        RingScale=Math.Clamp(RingScale,70,100),RingCapacity=RingCapacity is 8 or 10 or 12 or 14?RingCapacity:0,
         IconSize=Math.Clamp(IconSize,18,36),ItemsPerFan=ItemsPerFan is 8 or 10 or 12 or 14?ItemsPerFan:10,
         TextScale=Math.Clamp(TextScale,90,120),Duration=Math.Clamp(Duration,100,500),
         Hover=Math.Clamp(Hover,25,500),Leave=Math.Clamp(Leave,100,800)
@@ -119,6 +124,7 @@ internal sealed partial class SpaceWindow {
     }
     void Looks(Grid area){
         var local=page=="individual"?Model.Focus:null;
+        bool ring=Model.PreferRing, motionPage=page=="motion";
         var draft=pendingLook??local?.Individual??Model.Look;
         var list=new StackPanel();
         var scroll=In(area,SettingsScroll(list),1);
@@ -133,11 +139,11 @@ internal sealed partial class SpaceWindow {
         sample.Margin=new(10,0,0,0);samples.Children.Add(sample);example.Child=samples;
         void PreviewStyle(bool play){
             pendingLook=draft;
-            var mat=new SpaceMaterial(Model.Finish,draft);
+            var mat=new SpaceMaterial(Model.Finish,ring?draft with{Surface=draft.OrbitSurface}:draft);
             bool light=draft.Tone=="浅色"||draft.Tone=="自动"&&ink.Color.R<128;
             example.Background=mat.Fill(light);example.BorderBrush=mat.Rim(light);
-            example.BorderThickness=new(draft.CardOutline?1:0);
-            example.CornerRadius=new(Math.Min(28,draft.Corner));
+            example.BorderThickness=new(!ring&&draft.CardOutline?1:0);
+            example.CornerRadius=new(ring?28:Math.Min(28,draft.Corner));
             sample.Foreground=light?Brushes.Black:Brushes.White;
             draft.Ink(sample,15,true);
             foreach(var glyph in symbols){
@@ -175,58 +181,106 @@ internal sealed partial class SpaceWindow {
             bar.ValueChanged+=(_,_)=>{var n=(int)Math.Round(bar.Value);v.Text=n+suffix;change(n);PreviewStyle(false);};
             return bar;
         }
-        Slider? opacity=null,strength=null;
-        void Enabled(){
-            bool tune=draft.Surface is "亚克力" or "磨砂" or "原生亚克力";
-            opacity!.IsEnabled=strength!.IsEnabled=tune;
-        }
-        void Section(string label){
-            var t=In(list,Text(label,12.5,accent,true));t.Margin=new(8,15,0,4);
-        }
-        Section("01    应用与文件图标");
-        Range("图标大小",18,36,1,draft.IconSize,"",x=>draft=draft with{IconSize=x});
-        Options("排列密度",SpaceLook.Densities,SpaceLook.Densities[draft.Density],
-            x=>draft=draft with{ItemsPerFan=8+2*Array.IndexOf(SpaceLook.Densities,x)});
-        In(list,Hint("数量是圆环扇面每页的上限。卡片随密度调整间距，文件名字号独立设置。"));
-        Section("02    玻璃与边缘");
-        Options(local==null?"卡片材质":"当前卡片材质",SpaceLook.Surfaces,draft.Surface,x=>{
-            if(x=="跟随"&&Model.Finish is {} source){
-                opacity!.Value=Math.Round(100*source.Opacity);strength!.Value=Math.Round(100*source.Intensity);
+        void Section(string label)=>In(list,Text(label,13,accent,true)).Margin=new(8,13,0,4);
+        if(!motionPage){
+            Section(ring?"圆环与扇面":"卡片与图标");
+            Range("图标大小",18,36,1,draft.IconSize,"",x=>draft=draft with{IconSize=x});
+            if(ring){
+                Range("圆环直径",70,100,5,draft.RingScale,"%",x=>draft=draft with{RingScale=x});
+                Options("扇面容量",SpaceLook.Densities,SpaceLook.Densities[(draft.Capacity-8)/2],
+                    x=>draft=draft with{RingCapacity=8+2*Array.IndexOf(SpaceLook.Densities,x)});
+                Options("圆环材质",SpaceLook.RingSurfaces,draft.OrbitSurface,x=>draft=draft with{OrbitSurface=x});
+            }else{
+                string[] density=["宽松","适中","紧凑","密集"];
+                Options("排列密度",density,density[draft.Density],x=>draft=draft with{
+                    RingCapacity=draft.Capacity,ItemsPerFan=8+2*Array.IndexOf(density,x)});
+                string[] presets=["DeskBox 经典","潮汐液态","极简透明","自定义"];
+                var preset=draft switch{
+                    {Surface:"原生亚克力",Opacity:20,Strength:60}=>presets[0],
+                    {Surface:"液态玻璃"}=>presets[1],
+                    {Surface:"原生亚克力",Opacity:20,Strength:0}=>presets[2],_=>presets[3]};
+                var custom=new StackPanel();
+                var main=list;
+                ComboBox? surface=null;Slider? opacity=null,strength=null;
+                void Tune(){
+                    bool tune=draft.Surface is "亚克力" or "磨砂" or "原生亚克力";
+                    ((FrameworkElement)opacity!.Parent).Visibility=((FrameworkElement)strength!.Parent).Visibility=tune?Visibility.Visible:Visibility.Collapsed;
+                }
+                Options("材质预设",presets,preset,x=>{
+                    custom.Visibility=x==presets[3]?Visibility.Visible:Visibility.Collapsed;
+                    if(x==presets[3])return;
+                    var chosen=x==presets[1]?draft with{Surface="液态玻璃"}:
+                        draft with{Surface="原生亚克力",Opacity=20,Strength=x==presets[0]?60:0};
+                    surface!.SelectedItem=chosen.Surface;opacity!.Value=chosen.Opacity;strength!.Value=chosen.Strength;
+                    draft=chosen;Tune();
+                });
+                In(main,custom);list=custom;
+                var title=local==null?"卡片材质":"当前卡片材质";
+                var row=In(list,Sheet("46","* a"));In(row,SettingLabel(title));
+                surface=In(row,Pick(title,SpaceLook.Surfaces,draft.Surface,x=>{
+                    draft=draft with{Surface=x};Tune();PreviewStyle(true);
+                }),0,1);
+                opacity=Range("不透明度",20,100,1,draft.Opacity,"%",x=>draft=draft with{Opacity=x});
+                strength=Range("模糊强度",0,100,1,draft.Strength,"%",x=>draft=draft with{Strength=x});
+                Tune();custom.Visibility=preset==presets[3]?Visibility.Visible:Visibility.Collapsed;
+                list=main;
+                Range("卡片倒角",0,48,1,draft.Corner," DIP",x=>draft=draft with{Corner=x});
+                Options("卡片描边",["无边","细边"],draft.CardOutline?"细边":"无边",x=>draft=draft with{CardOutline=x=="细边"});
             }
-            draft=draft with{Surface=x};Enabled();
-        });
-        opacity=Range("不透明度",20,100,1,draft.Opacity,"%",x=>draft=draft with{Opacity=x});
-        strength=Range("模糊强度",0,100,1,draft.Strength,"%",x=>draft=draft with{Strength=x});
-        Enabled();
-        if(local==null){
-            Options("圆环材质",SpaceLook.RingSurfaces,draft.OrbitSurface,x=>draft=draft with{OrbitSurface=x});
-            Options("设置材质",SpaceLook.Surfaces,draft.HubSurface,x=>draft=draft with{HubSurface=x});
+            if(local==null)Options("设置材质",SpaceLook.Surfaces,draft.HubSurface,x=>draft=draft with{HubSurface=x});
+            Options("明暗",SpaceLook.Tones,draft.Tone,x=>draft=draft with{Tone=x});
+            Section("文字");
+            Options("字体",SpaceLook.Faces,draft.Typeface,x=>draft=draft with{Typeface=x});
+            if(!ring)Options("卡片文字颜色",SpaceLook.Inks,draft.InkColor,x=>draft=draft with{InkColor=x});
+            Options("文字阴影",["关闭","开启"],draft.Shadow?"开启":"关闭",x=>draft=draft with{Shadow=x=="开启"});
+            Range("字号比例",90,120,5,draft.TextScale,"%",x=>draft=draft with{TextScale=x});
+            Options("字重",["常规","加粗"],draft.Bold?"加粗":"常规",x=>draft=draft with{Bold=x=="加粗"});
         }
-        In(list,Hint("跟随使用原生亚克力和关联参数。原生合成暂不可用时使用潮汐亚克力。倒角设为 0 即直角。"));
-        Range("卡片倒角",0,48,1,draft.Corner," DIP",x=>draft=draft with{Corner=x});
-        Options("明暗",SpaceLook.Tones,draft.Tone,x=>draft=draft with{Tone=x});
-        Options("卡片描边",["无边","细边"],draft.CardOutline?"细边":"无边",x=>draft=draft with{CardOutline=x=="细边"});
-        Section("03    文字");
-        Options("字体",SpaceLook.Faces,draft.Typeface,x=>draft=draft with{Typeface=x});
-        Options("卡片文字颜色",SpaceLook.Inks,draft.InkColor,x=>draft=draft with{InkColor=x});
-        Options("文字阴影",["关闭","开启"],draft.Shadow?"开启":"关闭",x=>draft=draft with{Shadow=x=="开启"});
-        Range("字号比例",90,120,5,draft.TextScale,"%",x=>draft=draft with{TextScale=x});
-        Options("字重",["常规","加粗"],draft.Bold?"加粗":"常规",x=>draft=draft with{Bold=x=="加粗"});
-        Section("04    动画与悬停");
-        Options("过渡",SpaceLook.Animations,draft.Transition,x=>draft=draft with{Transition=x});
-        Options("滑入方向",SpaceLook.Directions,draft.Direction,x=>draft=draft with{Direction=x});
-        Options("缓动",SpaceLook.Curves,draft.Easing,x=>draft=draft with{Easing=x});
-        Range("动画时长",100,500,10,draft.Duration," ms",x=>draft=draft with{Duration=x});
-        Range("靠近展开",25,500,25,draft.Hover," ms",x=>draft=draft with{Hover=x});
-        Range("移开收起",100,800,10,draft.Leave," ms",x=>draft=draft with{Leave=x});
+        if(motionPage||local!=null){
+            if(motionPage){
+                Section(ring?"贴边与翻页":"标签与分组");
+                if(ring){
+                    Options("贴边显示",["半圆","整环"],Model.FullAtEdge?"整环":"半圆",x=>{
+                        Model.FullAtEdge=x=="整环";host.Ring?.AlignEdge();host.Save();});
+                    Options("双层滚动",["开启","关闭"],draft.SplitWheel?"开启":"关闭",x=>draft=draft with{SplitWheel=x=="开启"});
+                    In(list,Hint("开启时内圈切换分区、外圈翻文件；关闭后滚轮只切换分区，文件用翻页按钮。"));
+                }else{
+                    Options("滚轮切换分组",["开启","关闭"],Model.Wheel?"开启":"关闭",x=>{Model.Wheel=x=="开启";host.Save();});
+                    Options("悬停切换标签",["开启","关闭"],Model.HoverSwitch?"开启":"关闭",x=>{Model.HoverSwitch=x=="开启";host.Save();});
+                    In(list,Hint("拖标题到另一张卡片中央合并，拖出标签拆分。按住 Alt 拖动时只移动，不合并。"));
+                }
+            }
+            Section("动画与悬停");
+            Options("过渡",SpaceLook.Animations,draft.Transition,x=>draft=draft with{Transition=x});
+            if(!ring)Options("滑入方向",SpaceLook.Directions,draft.Direction,x=>draft=draft with{Direction=x});
+            Options("缓动",SpaceLook.Curves,draft.Easing,x=>draft=draft with{Easing=x});
+            Range("动画时长",100,500,10,draft.Duration," ms",x=>draft=draft with{Duration=x});
+            Range("靠近展开",25,500,25,draft.Hover," ms",x=>draft=draft with{Hover=x});
+            Range("移开收起",100,800,10,draft.Leave," ms",x=>draft=draft with{Leave=x});
+        }
         var foot=In(area,SettingsActions(),2);
         void Apply(SpaceLook? value){
-            if(local==null){host.ApplyLook(value??new());return;}
+            if(local==null){
+                if(value==null){
+                    var d=new SpaceLook();var old=Model.Look;
+                    value=motionPage?old with{Duration=d.Duration,Hover=d.Hover,Leave=d.Leave,Transition=d.Transition,
+                        Direction=d.Direction,Easing=d.Easing,SplitWheel=ring||old.SplitWheel}:
+                        old with{IconSize=d.IconSize,Typeface=d.Typeface,TextScale=d.TextScale,Shadow=d.Shadow,Bold=d.Bold,
+                            HubSurface=d.HubSurface,Tone=d.Tone};
+                    if(!motionPage)value=ring?value with{OrbitSurface=d.OrbitSurface,RingScale=100,RingCapacity=10}:
+                        value with{Surface=d.Surface,Opacity=d.Opacity,Strength=d.Strength,Corner=d.Corner,
+                            CardOutline=false,InkColor=d.InkColor,RingCapacity=old.Capacity,ItemsPerFan=d.ItemsPerFan};
+                }
+                var resize=Model.Look.RingScale!=value.RingScale;
+                host.ApplyLook(value);
+                if(resize)host.Ring?.AlignEdge();
+                return;
+            }
             local.Individual=value?.Checked();host.Save();
             if(host.Cards.TryGetValue(local,out var card))card.ApplyLook();
             pendingLook=null;Render();Notify(value==null?"已恢复默认外观":"已更新 "+local.Active.Title);
         }
-        In(foot,Btn(local==null?"应用到圆环和卡片":"仅应用到 "+local.Active.Title,()=>Apply(pendingLook??draft),true));
+        In(foot,Btn(local==null?"应用更改":"仅应用到 "+local.Active.Title,()=>Apply(pendingLook??draft),true));
         example.Cursor=System.Windows.Input.Cursors.Hand;example.ToolTip="点击预览动效";
         example.MouseLeftButtonUp+=(_,_)=>PreviewStyle(true);
         In(foot,Btn("恢复默认",()=>Apply(null)));

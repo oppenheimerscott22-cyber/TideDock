@@ -103,11 +103,12 @@ internal sealed partial class SpaceWindow {
     string beforeSettings="home";
     void Page(string value){
         if(!Configuring)beforeSettings=page is "ring" or "quick" or "add"?page:"home";
+        if(value=="individual"||page=="individual")pendingLook=null;
         page=value;Render();
     }
     internal void RingSettings()=>Page("ring");
     FrameworkElement Dashboard(){
-        if(page!="look")pendingLook=null;
+        if(page is not ("look" or "motion" or "individual"))pendingLook=null;
         if(Model.PreferRing&&page=="individual")page="prefs";
         if(Configuring)return SettingsPage();
         if(page is "home" or "ring" || (Model.PreferRing && page is ("add" or "edit")))
@@ -252,13 +253,7 @@ internal sealed partial class SpaceWindow {
         g.Navigation=g.Navigation switch{"Tabs"=>"EqualTabs","EqualTabs"=>"Stack","Stack"=>"DotStack",_=>"Tabs"};
         host.Update(g);
     }
-    void Preferences(Grid area){
-        In(area,Hint("只整理这一次，选「便捷收纳」；以后有新文件就整理，选「自动整理」。"));
-        var list=new StackPanel();In(area,SettingsScroll(list),1);
-        var nav=In(list,SettingsActions());
-        In(nav,Btn("便捷收纳",()=>Page("intake")));
-        In(nav,Btn(Model.AutoDesktop||Model.AutoDownloads?"自动整理 · 已开启":"自动整理 · 已关闭",()=>Page("organize")));
-        In(nav,Btn("整理历史",()=>Page("journal")));
+    void Preferences(StackPanel list){
         SectionTitle(list,"启动与显示","每块屏幕单独记住位置和大小。第一次使用新屏幕时，自动调整布局。");
         void Toggle(string label,bool value,Action change){
             var check=In(list,new CheckBox{Style=(Style)Controls["TideSwitch"],Height=46,Content=Text(label,14),IsChecked=value});
@@ -269,13 +264,8 @@ internal sealed partial class SpaceWindow {
         Toggle("下次启动恢复已放置的组件",Model.Restore,()=>Model.Restore=!Model.Restore);
         In(list,Hint("登录时启动潮汐后恢复上次显示的卡片或圆环。收起只隐藏组件，不暂停自动整理。"));
         Toggle("全屏隐藏，完全遮挡时暂停刷新",Model.Suspend,()=>Model.Suspend=!Model.Suspend);
-        Toggle("贴边时保留整环（关闭时只露等大半环）",Model.FullAtEdge,()=>{
-            Model.FullAtEdge=!Model.FullAtEdge;host.Ring?.AlignEdge();
-        });
-        Toggle("跟随关联目录与默认材质（保留手动外观）",Model.Follow,()=>Model.Follow=!Model.Follow);
-        SectionTitle(list,"切换与分组","拖动卡片标题到另一张卡片中央合并；把标签拖回桌面可拆出。");
-        Toggle("滚轮切换分组",Model.Wheel,()=>Model.Wheel=!Model.Wheel);
-        Toggle("悬停切换标签",Model.HoverSwitch,()=>Model.HoverSwitch=!Model.HoverSwitch);
+    }
+    void LinkedSettings(StackPanel list){
         SectionTitle(list,"关联 DeskBox","只读取目录和布局，不会修改原来的桌面。");
         var actions=In(list,SettingsActions());
         In(actions,Btn("检查关联目录",()=>host.Follow(true)));

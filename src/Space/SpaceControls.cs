@@ -78,25 +78,36 @@ internal sealed partial class SpaceWindow {
         var text=Text(title,14,ink);
         text.Margin=new(8,0,8,0);return text;
     }
+    bool settingsRing;
     FrameworkElement SettingsPage(){
+        settingsRing=Model.PreferRing;
         var root=Sheet("54 44 * 32");root.Margin=new(16,10,16,9);
         HubHeader(root);
-        var head=In(root,Sheet("*","* a"),1);
+        var head=In(root,Sheet("*","* a a"),1);
         head.MaxWidth=860;
-        var grip=In(head,new Border{Background=Brushes.Transparent,Padding=new(8,0,0,0),Child=Text("收纳设置",15,ink,true)});
+        var grip=In(head,new Border{Background=Brushes.Transparent,Padding=new(8,0,0,0),Child=Text(page=="individual"?"单卡 · "+Model.Focus.Active.Title:Model.PreferRing?"圆环收纳":"卡片收纳",15,ink,true)});
         DragHandle(grip);
-        string[] names=["桌面偏好","便捷收纳","自动整理","整理历史","外观与动效","当前卡片","桌面与快捷键","剪贴板与接力","快捷方式修复"];
-        string[] pages=["prefs","intake","organize","journal","look","individual","tools","clipboard","repairs"];
-        if(Model.PreferRing){
-            names=names.Where(n=>n!="当前卡片").ToArray();
-            pages=pages.Where(p=>p!="individual").ToArray();
+        string[] names=["常规","收纳","外观","交互","高级"];
+        string[] pages=["prefs","organize","look","motion","clipboard"];
+        string[] sub=page switch{
+            "organize" or "journal" or "intake"=>["organize","intake","journal"],
+            "clipboard" or "repairs" or "linked"=>["clipboard","repairs","linked"],
+            _=>[]
+        };
+        string category=page=="individual"?"look":sub.Length>0?sub[0]:page;
+        if(sub.Length>0){
+            string[] labels=category=="organize"?["自动整理","便捷收纳","整理历史"]:["剪贴板与接力","快捷方式修复","DeskBox 适配"];
+            In(head,Pick("功能选项",labels,labels[Array.IndexOf(sub,page)],n=>Page(sub[Array.IndexOf(labels,n)])),0,1);
         }
-        In(head,Pick("设置分类",names,names[Array.IndexOf(pages,page)],
-            n=>{pendingLook=null;Page(pages[Array.IndexOf(names,n)]);}),0,1);
+        In(head,Pick("设置分类",names,names[Array.IndexOf(pages,category)],n=>{
+            var next=pages[Array.IndexOf(names,n)];
+            if(page is not ("look" or "motion")||next is not ("look" or "motion"))pendingLook=null;
+            Page(next);
+        }),0,2);
         var area=In(root,Sheet("a * a"),2);
         area.MaxWidth=860;
         changingContent=area;
-        if(page is "look" or "individual")Looks(area);else if(page=="prefs")Preferences(area);else Extras(area);
+        if(page is "look" or "individual" or "motion")Looks(area);else Extras(area);
         var bottom=In(root,Sheet("*"),3);bottom.MaxWidth=860;
         status=In(bottom,Text(host.Status,12.5,secondary));status.Margin=new(8,0,8,0);
         return root;

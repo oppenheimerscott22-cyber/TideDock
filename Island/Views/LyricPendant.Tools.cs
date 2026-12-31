@@ -27,6 +27,8 @@ internal partial class LyricPendant {
         Toggle.Click+=(_,_)=>Transport(0);
         Next.Click+=(_,_)=>Transport(1);
         Like.Click+=(_,_)=>ChangeHeart();
+        LocalLike.Click+=(_,_)=>{if(active is {} track&&LocalLike.IsEnabled)RefreshLocal(track,identity,true);};
+        Plate.MouseEnter+=(_,_)=>{if(active is {} track&&LocalLike.IsEnabled)RefreshLocal(track,identity,false);};
         Closed+=(_,_)=>{identity++;transition++;active=null;};
     }
     void LayoutTools(bool expand){
@@ -66,6 +68,33 @@ internal partial class LyricPendant {
         if(!changing)EnableTransport();
         if(old?.Source==track.Source && old.Title==track.Title && old.Artist==track.Artist)return;
         _=UpdateHeart(track,++identity,null);
+        RefreshLocal(track,identity,false);
+    }
+    bool localLiked;
+    async void RefreshLocal(MediaCard card,int ticket,bool write){
+        LocalLike.IsEnabled=false;
+        if(!write)LocalHeart.Fill=Brushes.Transparent;
+        var song=PlayerHeart.Identify(card);
+        if(song==null&&card.Artist=="本机音乐"&&!string.IsNullOrWhiteSpace(card.Title))
+            song=new TideMusic.LocalHearts.Song("本机音乐",card.Title.Trim(),"");
+        if(song==null){LocalText.Text="本地";return;}
+        bool desired=!localLiked;
+        try{
+            if(write&&!IslandMedia.HeartCurrent(card))return;
+            var liked=await Task.Run(()=>{
+                var db=TideMusic.LocalHearts.Library;
+                if(write)db.Save(song,desired);
+                return db.Read().Contains(song);
+            });
+            if(done||ticket!=identity)return;
+            localLiked=liked;
+            LocalText.Text="本地";
+            LocalHeart.Fill=liked?Brushes.HotPink:Brushes.Transparent;
+            AutomationProperties.SetName(LocalLike,liked?"取消本地喜欢":"本地喜欢");
+            LocalLike.ToolTip=(liked?"取消本地喜欢":"添加到本地喜欢")+" · "+song.Player+"，不影响播放器账号";
+        }catch{
+            if(ticket==identity&&!done){LocalText.Text="失败";LocalLike.ToolTip="本地列表读写失败，请重试";}
+        }finally{if(ticket==identity&&!done)LocalLike.IsEnabled=true;}
     }
     void EnableTransport(){
         Previous.IsEnabled=!changing && active?.Previous==true;
@@ -87,7 +116,7 @@ internal partial class LyricPendant {
         }finally{changing=false;if(!done)EnableTransport();}
     }
     void ChangeHeart(){
-        if(Like.IsEnabled && active is {} card && IslandMedia.CurrentTrack(card))
+        if(Like.IsEnabled && active is {} card && IslandMedia.HeartCurrent(card))
             _=UpdateHeart(card,identity,heartState.Where is PlayerHeart.Kind.Unconfirmed or PlayerHeart.Kind.Failed?null:heartState);
     }
     async Task UpdateHeart(MediaCard card,int ticket,PlayerHeart.State? request){
@@ -106,20 +135,26 @@ internal partial class LyricPendant {
             "foobar2000" or "MusicBee"=>"播放器",_=>player
         };
         string label=result.Where switch{
-            PlayerHeart.Kind.Local=>result.Liked?"本地已喜欢":"本地喜欢",
-            PlayerHeart.Kind.Player=>shortName+(result.Liked?"已喜欢":"喜欢"),
+            PlayerHeart.Kind.Local=>shortName+"未开放",
+            PlayerHeart.Kind.Player=>shortName,
             PlayerHeart.Kind.Background=>shortName+"红心",
             PlayerHeart.Kind.NoTrack=>"未提供曲名",
             PlayerHeart.Kind.Unconfirmed=>"未确认 · 刷新",
             _=>"读取失败 · 重试"
         };
         LikeText.Text=label;
-        Like.IsEnabled=result.Where!=PlayerHeart.Kind.NoTrack;
+        Like.IsEnabled=result.Where is not (PlayerHeart.Kind.NoTrack or PlayerHeart.Kind.Local);
+        Like.ToolTip=player+" · "+(result.Where switch{
+            PlayerHeart.Kind.Player=>result.Liked?"取消播放器喜欢":"添加到播放器喜欢",
+            PlayerHeart.Kind.Background=>"在后台核对当前曲目并操作红心",
+            PlayerHeart.Kind.Local=>"未找到可核实的红心，不会写入本地",
+            _=>"尚未确认状态，不会写入本地"
+        });
         AutomationProperties.SetName(Like,result.Liked?"取消喜欢 · "+label:label);
         AutomationProperties.SetHelpText(Like,result.Where switch{
             PlayerHeart.Kind.Player=>"操作"+player+"当前曲目的喜欢状态，不另存本地。",
-            PlayerHeart.Kind.Background=>"点击后后台核对"+player+"，已喜欢时再次点击才取消。未开放红心则仅存本地。",
-            PlayerHeart.Kind.Local=>"仅保存在潮汐的本地喜欢列表，不同步播放器账号。",
+            PlayerHeart.Kind.Background=>"点击后后台核对"+player+"，已喜欢时再次点击才取消。",
+            PlayerHeart.Kind.Local=>"播放器未提供可确认的红心。",
             PlayerHeart.Kind.Unconfirmed=>"点击只重新读取状态，不会重复提交。",
             _=>""
         });

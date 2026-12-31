@@ -995,23 +995,53 @@ sealed partial class Panel : Window {
         }else if(name=="音乐与视频联动"){
             var library=new StackPanel{Spacing=5,Margin=new Thickness(36,1,0,0)};
             var show=new Button{Content="本地喜欢",MinWidth=103,HorizontalAlignment=HorizontalAlignment.Left};
-            var songs=new ListView{MaxHeight=216,SelectionMode=ListViewSelectionMode.None,Visibility=Visibility.Collapsed};
+            var songs=new ListView{MaxHeight=216,SelectionMode=ListViewSelectionMode.Multiple,Visibility=Visibility.Collapsed};
+            var origin=new ComboBox{Width=139};
+            var search=new TextBox{PlaceholderText="搜索歌曲、歌手"};
+            var remove=new Button{Content="移除选中",IsEnabled=false};
+            var tools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Visibility=Visibility.Collapsed};
+            tools.Children.Add(origin);tools.Children.Add(remove);
+            search.Visibility=Visibility.Collapsed;
+            var hint=Text("",12);
+            TideMusic.LocalHearts.Song[] all=[],visible=[];
+            void Filter(){
+                visible=all.Where(x=>(origin.SelectedIndex<=0||x.Player==origin.SelectedItem as string)&&
+                    (x.Title+" "+x.Artist).Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();
+                songs.SelectedItems.Clear();
+                songs.ItemsSource=visible.Select(x=>x.Title+"  —  "+x.Artist+"   ·   "+x.Player).ToArray();
+                hint.Text=$"共 {visible.Length} 首 · 只管理本地喜欢，不影响播放器账号";
+            }
+            origin.SelectionChanged+=(_,_)=>Filter();
+            search.TextChanged+=(_,_)=>Filter();
+            songs.SelectionChanged+=(_,_)=>remove.IsEnabled=songs.SelectedItems.Count>0;
+            remove.Click+=async (_,_)=>{
+                var picked=songs.SelectedRanges.SelectMany(r=>Enumerable.Range(r.FirstIndex,(int)r.Length)).Select(i=>visible[i]).ToArray();
+                if(picked.Length==0)return;
+                var ask=new ContentDialog{XamlRoot=library.XamlRoot,Title=$"移除 {picked.Length} 首本地喜欢？",Content="不会取消音乐软件里的红心。",PrimaryButtonText="移除",CloseButtonText="取消"};
+                if(await ask.ShowAsync()!=ContentDialogResult.Primary)return;
+                show.IsEnabled=songs.IsEnabled=origin.IsEnabled=search.IsEnabled=remove.IsEnabled=false;
+                try{
+                    var db=TideMusic.LocalHearts.Library;
+                    all=await Task.Run(()=>{db.Remove(picked);return db.Read().ToArray();});
+                    if(!closed)Filter();
+                }catch{if(!closed)hint.Text="移除失败，请重新打开列表";}
+                finally{if(!closed){show.IsEnabled=songs.IsEnabled=origin.IsEnabled=search.IsEnabled=true;remove.IsEnabled=songs.SelectedItems.Count>0;}}
+            };
             int generation=0;
             show.Click+=async (_,_)=>{
                 int ticket=++generation;
                 if(songs.Visibility==Visibility.Visible){
-                    show.Content="本地喜欢";songs.Visibility=Visibility.Collapsed;songs.ItemsSource=null;return;
+                    show.Content="本地喜欢";songs.Visibility=tools.Visibility=search.Visibility=Visibility.Collapsed;songs.ItemsSource=null;hint.Text="";return;
                 }
                 show.Content="收起本地喜欢";songs.Visibility=Visibility.Visible;
-                string[] entries;
                 try{
-                    entries=await Task.Run(()=>TideMusic.LocalHearts.Library.Read()
-                        .Select(x=>x.Title+"  —  "+x.Artist+"      ·      "+x.Player).ToArray());
-                    if(entries.Length==0)entries=["还没有本地喜欢的歌曲。此列表不包含播放器账号内的收藏。"];
-                }catch{entries=["暂时无法读取本地喜欢列表。原文件已保留。"];}
-                if(!closed && generation==ticket)songs.ItemsSource=entries;
+                    var items=await Task.Run(()=>TideMusic.LocalHearts.Library.Read().ToArray());
+                    if(closed||generation!=ticket)return;
+                    all=items;origin.ItemsSource=new[]{"全部来源"}.Concat(all.Select(x=>x.Player).Distinct().Order()).ToArray();
+                    origin.SelectedIndex=0;search.Text="";tools.Visibility=search.Visibility=Visibility.Visible;Filter();
+                }catch{if(!closed&&generation==ticket)hint.Text="读取失败，已保留原文件。";}
             };
-            library.Children.Add(show);library.Children.Add(songs);
+            library.Children.Add(show);library.Children.Add(tools);library.Children.Add(search);library.Children.Add(hint);library.Children.Add(songs);
             Card(icon,name,desc,t,library);
         }else if(name=="桌面歌词"){
             var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new Thickness(36,1,0,0)};
@@ -1188,7 +1218,7 @@ sealed partial class Panel : Window {
                 var b=ActionButton(pair.Item1,pair.Item2);demos.Children.Add(b);islandButtons.Add(b);
             }
             Card("\uE7E7","动态气泡","消息越密集，轮播越快。悬停暂停，右键收起。",toastInfo,demos);
-            Option("\uE8D6","音乐与视频联动","悬停音乐胶囊或歌词，展开切歌、播放和喜欢。播放器未提供喜欢时，仅保存在本机。中键点击主岛可再次呼出。");
+            Option("\uE8D6","音乐与视频联动","悬停音乐胶囊或歌词，展开切歌、播放和喜欢。播放器红心与本地喜欢独立操作，未开放时不会自动转存。中键点击主岛可再次呼出。");
             Option("\uE8D2","桌面歌词","接管网易云或 QQ 音乐的桌面歌词，仅在本机识别。关掉此处开关即恢复原歌词。");
             Option("\uE93C","顶边黑胶唱片","沿顶边露出下半圆。播放时合拢旋转，暂停时碎裂，结束会话后消散。单击播放或暂停，右键展开歌词控制。");
             Option("\uE715","Windows 通知气泡","本机临时显示新通知，点击可打开通知中心。默认保留右下角横幅。");

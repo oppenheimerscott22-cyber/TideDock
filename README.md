@@ -1,6 +1,14 @@
-# 潮汐桌面 1.1.3 · 潮汐互联 0.16.3
+# 潮汐桌面 1.1.4 · 潮汐互联 0.16.3
 
-[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.3)
+[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.4)
+
+## 潮汐桌面 1.1.4 · 双红心与收纳设置
+
+- 歌词卡新增两个独立的喜欢按钮。播放器红心确认后才更新；本地红心只写入潮汐，支持在设置中心管理。无法确认来源时不自动转存。
+- 桌面收纳设置归为常规、收纳、外观、交互、高级五类，优化圆环和卡片外观调整。
+- 随附 Android 0.16.3，修复两版 WorkBuddy 与反重力的远程启动。
+
+Windows 11 x64 安装程序未签名，请核对 SHA256SUMS.txt。
 
 ## 1.1.3 · 潮汐栖境与多屏窗口适配
 

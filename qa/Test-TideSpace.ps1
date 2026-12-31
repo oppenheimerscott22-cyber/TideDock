@@ -284,7 +284,7 @@ try{
             }finally{$under.Close()}
             return
         }
-        Click '收纳设置';Click '滚轮切换分组';Assert (!$real.Wheel) 'wheel setting'
+        Click '收纳设置';Choose '设置分类' '交互';Choose '滚轮切换分组' '关闭';Assert (!$real.Wheel) 'wheel setting'
         Click '返回工作台'
         Click '＋ 新建组件';Click '自定义卡片';Click '保存'
         foreach($group in $real.Groups){
@@ -473,26 +473,25 @@ try{
         $restored=$store.Read()
         Assert ($restored.Groups[0].Poses.Count -ge 1 -and $restored.Groups[0].Positions.ContainsValue($storedBox)) 'durable display state'
         'PASS: storage modes, DPI projection, disk layout round trip'
-        Click '收纳设置';Choose '设置分类' '外观与动效'
-        foreach($tab in '便捷收纳','自动整理','整理历史','桌面与快捷键','剪贴板与接力','快捷方式修复','当前卡片','外观与动效'){
-            Choose '设置分类' $tab
-            if($tab -eq '便捷收纳'){Assert ((Control $hub '选择文件…') -and (Control $hub '预览桌面文件') -and (Control $hub '设置自动整理')) 'intake actions'}
-        }
+        Click '收纳设置';Assert ((Control $hub '设置分类').Items.Count -eq 5) '5 categories'
+        Choose '设置分类' '收纳';Choose '功能选项' '便捷收纳';Assert (Control $hub '资源管理器右键 · 便捷收纳') 'intake'
+        Choose '功能选项' '整理历史';Choose '设置分类' '高级';Choose '功能选项' '快捷方式修复';Choose '功能选项' 'DeskBox 适配'
+        Choose '设置分类' '外观';Choose '材质预设' '自定义'
         $plate=$card.GetType().GetField('shell',$instance).GetValue($card)
         Assert ($plate.BorderThickness.Left -eq 0) 'new card has outline'
         (Control $hub '卡片倒角').Value=35
-        Choose '圆环材质' '柔光玻璃'
-        Choose '卡片材质' '磨砂';Choose '字体' '微软雅黑';Choose '字重' '加粗';Choose '过渡' '缩放';Choose '缓动' '利落'
-        Choose '排列密度' '密集 · 14 项'
+        Assert (!(Control $hub '圆环材质')) 'ring in cards'
+        Choose '卡片材质' '磨砂';Choose '字体' '微软雅黑';Choose '字重' '加粗'
+        Choose '排列密度' '密集'
         (Control $hub '图标大小').Value=20
         (Control $hub '模糊强度').Value=42
         (Control $hub '字号比例').Value=110
-        Click '应用到圆环和卡片'
+        Choose '设置分类' '交互';Choose '过渡' '缩放';Choose '缓动' '利落';Choose '设置分类' '外观';Click '应用更改'
         ActionOnHost 'Flush' $null
         $look=$store.Read().Look
         Assert ($look.Surface -eq '磨砂' -and $look.Typeface -eq '微软雅黑' -and $look.Bold -and $look.Easing -eq '利落' -and $look.Transition -eq '缩放') ("personal settings did not persist - "+$look.ToString())
         Assert ($look.Strength -eq 42 -and $look.TextScale -eq 110) 'sliders'
-        Assert ($plate.CornerRadius.TopLeft -eq 35 -and $look.Corner -eq 35 -and $look.OrbitSurface -eq '柔光玻璃' -and $look.HubSurface -eq '液态玻璃') 'corner and surfaces'
+        Assert ($plate.CornerRadius.TopLeft -eq 35 -and $look.Corner -eq 35 -and $look.OrbitSurface -eq '液态玻璃' -and $look.HubSurface -eq '液态玻璃') 'corner and surfaces'
         'PASS: no outline, adjustable corner, independent materials, settings categories'
         Assert ($look.IconSize -eq 20 -and $look.ItemsPerFan -eq 14) 'icon size and density not persisted'
         $settingsShell=$hub.GetType().GetField('shell',$instance).GetValue($hub)
@@ -500,9 +499,9 @@ try{
         $caps=[Reflection.Assembly]::LoadFrom("$AppPath\TideDock.Panels.dll").GetType('TideDock.Panels.CapsuleGlass')
         Assert ([object]::ReferenceEquals($settingsShell.Background,$caps.GetField('Wash',$static).GetValue($null))) 'settings not using capsule wash'
         Assert ([object]::ReferenceEquals($settingsShell.BorderBrush,$caps.GetField('Rim',$static).GetValue($null))) 'settings not using capsule rim'
-        Choose '卡片材质' '液态玻璃';Choose '过渡' '关闭';Click '应用到圆环和卡片'
+        Choose '材质预设' '潮汐液态';Choose '设置分类' '交互';Choose '过渡' '关闭';Click '应用更改'
         Assert (!$card.GetType().GetProperty('Motion',$instance).GetValue($card)) 'disabled animations'
-        Click '恢复默认';Click '返回工作台'
+        Click '恢复默认';Choose '设置分类' '外观';Click '恢复默认';Click '返回工作台'
         Assert ($real.Look.Surface -eq '原生亚克力' -and $real.Look.OrbitSurface -eq '液态玻璃' -and $real.Look.HubSurface -eq '液态玻璃' -and !$real.Look.Bold -and $real.Look.Duration -eq 210) 'reset'
         Assert ($real.Look.Opacity -eq 20 -and $real.Look.Strength -eq 60 -and !$real.Look.CardOutline) 'reset to 20/60 and no border'
         Assert ($real.Look.IconSize -eq 26 -and $real.Look.ItemsPerFan -eq 10) 'icon defaults'
@@ -547,7 +546,7 @@ try{
         Click '显示圆环'
         $ring=$type.GetField("Ring",$instance).GetValue($hostView)
         Assert ($ring -and $ring.IsVisible) 'ring missing'
-        Click '收纳设置';Choose '设置分类' '外观与动效';Choose '卡片材质' '亚克力';Choose '字重' '加粗';Click '应用到圆环和卡片'
+        Click '收纳设置';Choose '设置分类' '外观';Assert (!(Control $hub '卡片倒角')) 'card in ring';Choose '圆环材质' '亚克力';Choose '字重' '加粗';Click '应用更改'
         Assert ($ring.GetType().GetField('name',$instance).GetValue($ring).FontWeight -eq [Windows.FontWeights]::Bold) 'ring font'
         Click '恢复默认';Click '返回工作台'
         Assert ((Control $hub '＋ 新建分区') -and (Control $hub '桌面模式')) 'settings did not return to partition manager'

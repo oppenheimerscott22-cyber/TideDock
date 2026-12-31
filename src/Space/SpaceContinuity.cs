@@ -21,7 +21,7 @@ internal sealed partial class SpaceWindow {
     [DllImport("user32.dll")]static extern nint WindowFromPoint(POINT point);
     bool Exposed(int x,int y)=>WindowFromPoint(new POINT{X=x,Y=y})==hwnd;
     FrameworkElement? changingContent;
-    bool Configuring=>page is "intake" or "prefs" or "look" or "individual" or "organize" or "journal" or "tools" or "clipboard" or "repairs";
+    bool Configuring=>page is "intake" or "prefs" or "look" or "individual" or "organize" or "journal" or "motion" or "linked" or "clipboard" or "repairs";
     void SyncHubGlass(){
         using var dpi=new SpaceHost.PhysicalPixels();
         var name=Model.Look.HubSurface;

@@ -79,6 +79,7 @@ internal sealed partial class FolderOrbit {
         int pad=screen.Px(10),top=screen.Top+screen.Px(56),bottom=screen.Bottom-screen.Px(82);
         int side=Math.Max(1,(int)Math.Floor(Math.Min(screen.Width/2d-pad,(bottom-top)/2d)));
         side=Math.Min(side,(int)Math.Ceiling(C*Math.Min(screen.Width,screen.Bottom-screen.Top)*.23/Radius(5)));
+        side=Math.Max(1,(int)Math.Round(side*host.Model.Look.RingScale/100d));
         if((int)Math.Round(size*C)!=side)clipKey=null;
         size=side/C;
         var distances=new[]{x-screen.X,y-screen.Top,screen.Right-1-x,screen.Bottom-1-y};
@@ -162,6 +163,7 @@ internal sealed partial class FolderOrbit {
         slideDirection=0;
     }
     void Scroll(bool files,int delta){
+        files&=host.Model.Look.SplitWheel;
         if(delta==0||drag||landing)return;
         ref int ticks=ref (files?ref fileTicks:ref folderTicks);
         ref long stamp=ref (files?ref fileTime:ref folderTime);

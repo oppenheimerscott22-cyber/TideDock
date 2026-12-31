@@ -20,7 +20,7 @@ internal sealed partial class FolderOrbit {
     readonly Shape shell=new(){Stroke=Edge,StrokeThickness=1,StrokeLineJoin=PenLineJoin.Round};
     string current="",empty="";
     int pageIndex;
-    internal int PerPage=>host.Model.Look.ItemsPerFan;
+    internal int PerPage=>host.Model.Look.Capacity;
     CancellationTokenSource? load,icons;
     FileSystemWatcher? watcher;
     long invalidated;

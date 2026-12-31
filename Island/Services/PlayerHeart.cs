@@ -6,7 +6,14 @@ using TideMusic;
 namespace AI_Island.Services;
 
 internal static partial class IslandMedia {
-    internal static PlayerActivity.Found? BoundPlayer(MediaCard card)=>CurrentTrack(card)?localPlayer:null;
+    static Entry? HeartSession(MediaCard card){
+        if(!enabled)return null;
+        var matches=transports.Concat(windows).Where(e=>e.Card.Source==card.Source&&
+            e.Card.Title==card.Title&&e.Card.Artist==card.Artist).Take(2).ToArray();
+        return matches.Length==1?matches[0]:null;
+    }
+    internal static bool HeartCurrent(MediaCard card)=>CurrentTrack(card)||HeartSession(card)!=null;
+    internal static PlayerActivity.Found? BoundPlayer(MediaCard card)=>CurrentTrack(card)?localPlayer:HeartSession(card)?.Local;
     internal static bool CurrentTrack(MediaCard card)=>Volatile.Read(ref last) is {} playing &&
         playing.Source==card.Source && playing.Title==card.Title && playing.Artist==card.Artist;
 }
@@ -116,7 +123,7 @@ internal static partial class PlayerHeart {
         bool Valid()=>!token.IsCancellationRequested && (background==null || background.Protected) &&
             Win32.IsIconic(h)==(minimizedRead || background?.InPlace==true) && WindowIdentity(h,id,card)==identity;
         if(!Valid())return null;
-        bool CanSend()=>!minimizedRead && Valid() && IslandMedia.CurrentTrack(card) && !App.ShuttingDown && !token.IsCancellationRequested;
+        bool CanSend()=>!minimizedRead && Valid() && IslandMedia.HeartCurrent(card) && !App.ShuttingDown && !token.IsCancellationRequested;
         if(app=="cloudmusic"){
             if(Win32.IsIconic(h))return null;
             if(NetEaseBar.Read(h,id) is {} bar)
@@ -168,11 +175,12 @@ internal static partial class PlayerHeart {
     internal static Task<State> Resolve(MediaCard card,State? set=null)=>ResolveWithLibrary(card,set,LocalHearts.Library);
     static async Task<State> ResolveWithLibrary(MediaCard card,State? set,LocalHearts library){
         if(Identify(card) is not {} key)return new(Kind.NoTrack,false);
-        State Store(bool? value)=>Local(library,key,value);
+        // Player actions cannot grant permission to edit the local collection.
+        State Store(bool? value)=>new(Kind.Local,false);
         var bound=IslandMedia.BoundPlayer(card);
         using var budget=new CancellationTokenSource(set.HasValue?4000:1550);
         var token=budget.Token;
-        bool Current(Transport? _)=>!App.ShuttingDown && IslandMedia.CurrentTrack(card);
+        bool Current(Transport? _)=>!App.ShuttingDown && IslandMedia.HeartCurrent(card);
         State Unknown()=>new(Kind.Unconfirmed,false);
         async Task<State> Dispatch(){
             if(set is {Where:Kind.Local,Liked:true})
@@ -203,8 +211,6 @@ internal static partial class PlayerHeart {
                     if(direct!=null)return direct.Snapshot;
                     if(recent is {} known && known.Song==key && known.Value.Window==h && known.Value.Pid==id)
                         return known.Value;
-                    var saved=Store(null);
-                    if(saved.Liked || saved.Where==Kind.Failed)return saved;
                     return new(Kind.Background,false,h,id);
                 }
                 inPlace=direct!=null;

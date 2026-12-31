@@ -86,20 +86,17 @@ foreach($case in $all){
                 Check ($added.Where -eq 'Unconfirmed' -and (Get-Content "$scratch.state" -Raw) -like '1:*') "retry or missing write: $added"
                 Check (!(Test-Path -LiteralPath "$scratch.local")) 'uncertain also wrote local'
                 $outcome='unconfirmed, no second write'
+            }elseif($local){
+                Check ($added.Where -eq 'Local' -and !$added.Liked) "unsupported player was marked liked: $added"
+                Check (!(Test-Path "$scratch.local") -and (Get-Content "$scratch.state" -Raw) -eq '0:False') 'unsupported wrote player or local'
+                $outcome='no fallback write'
             }else{
-                $via=if($local){'Local'}else{'Player'}
-                Check ($added.Where -eq $via -and $added.Liked) "add: $added [initial=$first, fixture=$(Get-Content "$scratch.state" -Raw), $($watch.Initial) masked=$($watch.Masked) restored=$($watch.RestoredSamples)]"
-                Check ((Test-Path -LiteralPath "$scratch.local") -eq $local) 'dual write'
-                if($local){Check ((Get-Content -Raw "$scratch.local"|ConvertFrom-Json).Title -eq $song.Title) 'wrong local track'}
-                else{Check ((Get-Content -Raw "$scratch.state") -eq '1:True') 'missing provider add'}
+                Check ($added.Where -eq 'Player' -and $added.Liked) "add: $added"
+                Check ((Get-Content -Raw "$scratch.state") -eq '1:True') 'missing provider add'
                 $removed=ResolveHeart $added
-                Check ($removed.Where -eq $via -and !$removed.Liked) "remove: $removed"
-                if($local){
-                    Check ((Get-Content "$scratch.state" -Raw) -eq '0:False' -and (Get-Content -Raw "$scratch.local") -eq '[]') 'local fallback changed provider'
-                }else{
-                    Check ((Get-Content "$scratch.state" -Raw) -eq '2:False' -and !(Test-Path -LiteralPath "$scratch.local")) 'not restored'
-                }
-                $outcome="$via add/remove"
+                Check ($removed.Where -eq 'Player' -and !$removed.Liked) "remove: $removed"
+                Check ((Get-Content "$scratch.state" -Raw) -eq '2:False' -and !(Test-Path "$scratch.local")) 'not restored'
+                $outcome="Player add/remove"
             }
         }
         Start-Sleep -Milliseconds 110

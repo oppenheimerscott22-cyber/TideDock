@@ -16,7 +16,7 @@
         </Style>
         <Style x:Key="Transport" TargetType="Button">
             <Setter Property="Height" Value="38"/>
-            <Setter Property="Width" Value="56"/>
+            <Setter Property="Width" Value="44"/>
             <Setter Property="Margin" Value="2,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
@@ -99,13 +99,19 @@
                             </Button>
                             <Border Width="1" Height="17" Margin="10,0" Opacity=".25"
                                     Background="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Window}}"/>
-                            <Button x:Name="Like" Width="138" Style="{StaticResource Transport}" AutomationProperties.Name="喜欢">
+                            <Button x:Name="Like" Width="119" Style="{StaticResource Transport}" AutomationProperties.Name="播放器喜欢" ToolTipService.ShowOnDisabled="True">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Path x:Name="Heart" VerticalAlignment="Center" StrokeThickness="1.7" StrokeLineJoin="Round"
                                           Stroke="{Binding Foreground,ElementName=Like}" Fill="Transparent"
                                           Data="M10,18 C7,15 1,11 1,6 A5,5 0 0 1 10,3.5 A5,5 0 0 1 19,6 C19,11 13,15 10,18 Z"/>
                                     <TextBlock x:Name="LikeText" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
-                                               Margin="8,0,0,0" MaxWidth="107" TextTrimming="CharacterEllipsis" Text="喜欢"/>
+                                               Margin="6,0,0,0" MaxWidth="89" TextTrimming="CharacterEllipsis" Text="播放器"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="LocalLike" Width="72" Style="{StaticResource Transport}" AutomationProperties.Name="本地喜欢" ToolTip="仅保存在潮汐，不影响播放器账号">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path x:Name="LocalHeart" VerticalAlignment="Center" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{Binding Foreground,ElementName=LocalLike}" Fill="Transparent" Data="{Binding Data,ElementName=Heart}"/>
+                                    <TextBlock x:Name="LocalText" Text="本地" Margin="6,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>
