@@ -35,6 +35,8 @@ export default {
       // Only check syntax here. TideWake checks expiry, revocation and per-device grants.
       if (!(pair ? /^Pair [A-F0-9]{64}$/ : /^Bearer [A-F0-9]{64}$/).test(auth)) return reject(401);
       outgoing.set('Authorization', auth);
+      if (path === '/link/state' && method === 'GET' && headers.get('X-Tide-Fast') === '1')
+        outgoing.set('X-Tide-Fast', '1');
     }
     const raw = headers.get('Content-Length');
     if (raw === null && request.body !== null) return reject(411);
@@ -64,7 +66,7 @@ export default {
         return reject(502);
       }
       const out = new Headers(safe);
-      for (const key of ['Content-Type', 'Content-Length', 'Content-Security-Policy', 'X-Tide-Pair', 'X-Tide-Route']) {
+      for (const key of ['Content-Type', 'Content-Length', 'Content-Security-Policy', 'X-Tide-Pair', 'X-Tide-Route', 'X-Tide-Reserve']) {
         const value = res.headers.get(key);
         if (value !== null) out.set(key, value);
       }

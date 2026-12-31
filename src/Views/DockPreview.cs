@@ -64,6 +64,8 @@ internal sealed class DockPreview : IDisposable
     int _first,_current,_wheel,_pressedIndex;
     double _start;
     int _riseOffset;
+    bool _closePress;
+    int _hotClose=-1;
     bool _glass,_animating,_disposed,_pressed,_drag;
     readonly List<GlassPane> _panes=new();
     POINT _press,_last;
@@ -204,7 +206,7 @@ internal sealed class DockPreview : IDisposable
                     int innerW=_strip.Width-2*_strip.Px(14),innerH=_strip.Height-_strip.Px(48);
                     double fit=Math.Min((double)innerW/size.X,(double)innerH/size.Y);
                     int width=Math.Max(1,(int)(size.X*fit)),height=Math.Max(1,(int)(size.Y*fit));
-                    int x=i*_strip.Step+(_strip.Width-width)/2,y=_strip.Px(13)+(innerH-height)/2;
+                    int x=i*_strip.Step+(_strip.Width-width)/2,y=_strip.Px(35)+(innerH-height)/2;
                     Thumbnail props=new(){
                         Flags=1|4|8,Opacity=255,Visible=1,
                         Destination=new RECT{Left=x,Top=y,Right=x+width,Bottom=y+height}
@@ -237,8 +239,14 @@ internal sealed class DockPreview : IDisposable
             g.DrawRoundedRectangle(fill,edge,new Rect(x+s/2,s/2,w-s,h-s),34*s,34*s);
             if(active)g.DrawRoundedRectangle(CardSkin.Glow,null,new Rect(x+s,s,w-2*s,h-2*s),33*s,33*s);
             if(t.Thumbnail==0)Text("预览暂不可用",x+15*s,h*.4,13,w-30*s,Brushes.Gainsboro);
-            Text(t.Label,x+15*s,h-28*s,12,w-72*s,active?Brushes.White:Brushes.Gainsboro);
-            Text($"{t.Index+1}/{_windows.Length}",x+w-48*s,h-27*s,10.5,43*s,Brushes.Gainsboro);
+            Text(t.Label,x+17*s,10*s,12,w-92*s,active?Brushes.White:Brushes.Gainsboro);
+            if(_windows.Length>1)Text($"{t.Index+1}/{_windows.Length}",x+w-73*s,11*s,10.5,36*s,Brushes.Gainsboro);
+            var box=CloseBox(t.Index);
+            double cx=box.X+box.Width/2,cy=box.Y+box.Height/2,r=4*s;
+            g.DrawEllipse(t.Index==_hotClose?Brushes.Firebrick:CardSkin.Glow,null,new Point(cx,cy),11*s,11*s);
+            var pen=new Pen(Brushes.White,1.5*s);
+            g.DrawLine(pen,new Point(cx-r,cy-r),new Point(cx+r,cy+r));
+            g.DrawLine(pen,new Point(cx-r,cy+r),new Point(cx+r,cy-r));
             if(active)g.DrawRoundedRectangle(CardSkin.Ice,null,
                 new Rect(x+w*.5-11*s,h-6*s,22*s,2*s),s,s);
         }
@@ -255,6 +263,8 @@ internal sealed class DockPreview : IDisposable
         if(p.Y<_strip.Y || p.Y>_strip.Bottom || x<0 || x>=_strip.Total || x%_strip.Step>=_strip.Width)return -1;
         return Index(x/_strip.Step);
     }
+    Rect CloseBox(int index)=>new(Slot(index)*_strip.Step+_strip.Width-36*_strip.Scale,5*_strip.Scale,26*_strip.Scale,26*_strip.Scale);
+    bool OnClose(POINT p,int index)=>index>=0 && CloseBox(index).Contains(p.X-_strip.X,p.Y-_strip.Y-_riseOffset);
     void Select(int index) {
         if(index<0 || index>=_windows.Length || index==_current)return;
         _current=index;
@@ -297,13 +307,20 @@ internal sealed class DockPreview : IDisposable
             case 0x20A: // WM_MOUSEWHEEL
                 Wheel(unchecked((short)((long)w>>16)));handled=true;break;
             case 0x200 when !_pressed:
-                if(GetCursorPos(out var pointer))Select(Hit(pointer));
+                if(GetCursorPos(out var pointer)){
+                    int hit=Hit(pointer),hot=OnClose(pointer,hit)?hit:-1;
+                    bool repaint=hot!=_hotClose;
+                    _hotClose=hot;
+                    if(hit>=0 && hit!=_current)Select(hit);
+                    else if(repaint)Draw();
+                }
                 break;
             case 0x201 when !_pressed: // WM_LBUTTONDOWN
                 if(!GetCursorPos(out _press))break;
                 int n=Hit(_press);if(n<0)break;
                 _settle.Stop();
                 _pressedIndex=n;
+                _closePress=OnClose(_press,n);
                 Select(n);
                 _pressOwner=GetForegroundWindow();
                 _button=GetSystemMetrics(23)!=0?2:1; // SM_SWAPBUTTON: async state is physical.
@@ -329,6 +346,7 @@ internal sealed class DockPreview : IDisposable
         if(Cancelled() || !GetCursorPos(out var p)){Hide();return;}
         _lastTick=Environment.TickCount64;
         if(GetAsyncKeyState(_button)>=0){Release(p);return;}
+        if(_closePress)return;
         if(!_drag && Moved(p)){
             _drag=true;EndRise();ClipCards();
             foreach(var t in _tiles.Where(t=>t.Index!=_current && t.Thumbnail!=0)){
@@ -389,6 +407,14 @@ internal sealed class DockPreview : IDisposable
 
     void Release(POINT p){
         if(Cancelled()){Hide();return;}
+        if(_closePress){
+            var closing=_windows[_pressedIndex];
+            bool confirm=Hit(p)==_pressedIndex && OnClose(p,_pressedIndex);
+            Hide();
+            if(confirm && closing.Alive && DockCatalog.TaskSurface(closing.Handle))
+                TideBar.RequestClose(closing.Handle,closing.Pid);
+            return;
+        }
         bool move=_drag || Moved(p);
         if(!move && Hit(p)!=_pressedIndex){Hide();return;}
         Target target=_windows[_pressedIndex];
@@ -422,6 +448,7 @@ internal sealed class DockPreview : IDisposable
         _files?.Cancel();
         _gesture.Stop();EndRise();
         _drag=_pressed=false;
+        _closePress=false;_hotClose=-1;
         foreach(var pane in _panes)pane.Hide();
         if(!IsOpen)return;
         IsOpen=false;

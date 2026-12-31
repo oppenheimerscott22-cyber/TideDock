@@ -89,7 +89,7 @@ internal static class FixedLink {
         return await VerifyQuickAsync(origin,ct,local,remote).ConfigureAwait(false);
     }
     internal static Task<string> VerifyQuickAsync(string origin,CancellationToken ct,HttpClient local,HttpClient remote){
-        if(!System.Text.RegularExpressions.Regex.IsMatch(origin,@"\Ahttps://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com\z"))
+        if(!System.Text.RegularExpressions.Regex.IsMatch(origin,@"\Ahttps://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.z1)?\.trycloudflare\.com\z"))
             return Task.FromResult("临时地址无效。");
         return CompareOrigin(origin,ct,local,remote);
     }

@@ -1,6 +1,13 @@
-# 潮汐桌面 1.1.5 · 潮汐互联 0.16.3
+# 潮汐桌面 1.1.6 · Android 0.16.3
 
-[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.5)
+[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.6) · [Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/mobile-v0.16.3)
+
+## 潮汐桌面 1.1.6 · 一键回桌面与窗口预览
+
+- 点击任务栏时间右侧竖线显示桌面，再点一次恢复窗口。
+- 每张预览卡片右上角新增 ×，直接关闭对应窗口，保留应用的保存提示。
+- 更新 Windows 端潮汐互联的设备身份管理、连接恢复和路径设置，调整顶部岛的会话同步。
+- 本次仅更新 Windows，Android 仍为 0.16.3。Windows 安装程序未签名，请核对 SHA256SUMS.txt。
 
 ## 潮汐桌面 1.1.5 · 国内镜像更新修复
 

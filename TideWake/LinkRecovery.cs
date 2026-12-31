@@ -45,11 +45,16 @@ internal sealed partial class LinkRecovery(string home) : IDisposable {
         var f=new FileInfo(path);
         return f.Exists&&f.Length<=max&&!f.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
-    internal static string? Session(string home,string instance){
+    internal static string? Session(string home,string instance,bool reserve=false){
         string FileAt(string file)=>Path.Combine(home,file);
         if(!Directory.Exists(home)||File.GetAttributes(home).HasFlag(FileAttributes.ReparsePoint)||
            !Regular(FileAt("restore.enabled"),32)||!Regular(FileAt("remember.enabled"),32)||
-           File.Exists(FileAt("origin.txt"))||Directory.Exists(FileAt("origin.txt"))||!Regular(FileAt("phone.session"),128))return null;
+           TidePanel.DeviceVault.Blocked(home)||Directory.Exists(FileAt("origin.txt"))||!Regular(FileAt("phone.session"),128))return null;
+        if(File.Exists(FileAt("origin.txt"))){
+            if(!reserve)return null;
+            try{if(TidePanel.FixedLink.Read(home)=="")return null;}
+            catch(Exception ex)when(ex is InvalidDataException or IOException or UnauthorizedAccessException){return null;}
+        }
         string pause=FileAt("connection.paused");
         if(Directory.Exists(pause)||File.Exists(pause)&&(!Regular(pause,100)||File.ReadAllText(pause).Trim()==instance))return null;
         var fields=File.ReadAllText(FileAt("phone.session")).Trim().Split(':');
@@ -61,7 +66,7 @@ internal sealed partial class LinkRecovery(string home) : IDisposable {
     // than process restarts, without cycling a newly allocated address.
     internal static int VerifyDelay(int failures)=>failures switch{<=1=>2,2=>4,3=>6,4=>8,_=>12};
     internal static string LatestUrl(string log){
-        var matches=Regex.Matches(log,@"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com(?=[""'\s|/]|$)",RegexOptions.CultureInvariant);
+        var matches=Regex.Matches(log,@"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.z1)?\.trycloudflare\.com(?=[""'\s|/]|$)",RegexOptions.CultureInvariant);
         return matches.Count==0?"":matches[^1].Value;
     }
     internal static bool ShouldRotate(long elapsed,int failures,bool network,bool hasUrl)=>
@@ -260,6 +265,7 @@ internal sealed partial class LinkRecovery(string home) : IDisposable {
     // Called only for an authenticated paired phone, never for a local admin,
     // route challenge, anonymous request, or an arbitrary request Host.
     internal void Received(string host,string fingerprint){
+        Heartbeat(host,fingerprint);
         string route=fingerprint+"https://"+host;
         if(route==lastRoute)handset=new(route,Environment.TickCount64);
         else if(ServingStandby(host,fingerprint))reserveHandset=new(route,Environment.TickCount64);
@@ -294,7 +300,8 @@ internal sealed partial class LinkRecovery(string home) : IDisposable {
     }
     async Task<int> RecoverAndPublish(HttpClient http,bool changed,bool network,CancellationToken stop){
         int delay=await Recover(http,changed,network,stop);
-        if(verified==""&&spare!=null&&!networkChanged.Task.IsCompleted&&network){
+        if(verified==""&&spare!=null&&!networkChanged.Task.IsCompleted&&network&&
+           CanAdvertiseBackup(fixedOrigin,namedFailures)){
             await PublishReserve(http,stop);
         }
         return delay;
@@ -383,7 +390,7 @@ internal sealed partial class LinkRecovery(string home) : IDisposable {
             watcher.Filters.Clear();
             // Include atomic replacements. Exclude our own health writes,
             // chat history and relay logs to avoid self-triggered reconnects.
-            foreach(var name in new[]{"origin.txt","phone.session","connection.paused","restore.enabled","remember.enabled"})
+            foreach(var name in new[]{"origin.txt","phone.session","phone.revoked","connection.paused","restore.enabled","remember.enabled",TidePanel.PathOptions.Direct,TidePanel.PathOptions.Alternate})
                 watcher.Filters.Add(name);
             watcher.Created+=wake.Invoke;
             watcher.Deleted+=wake.Invoke;

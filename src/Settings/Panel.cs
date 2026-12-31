@@ -317,12 +317,13 @@ sealed partial class Panel : Window {
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
         actions.Children.Add(open);actions.Children.Add(replacePhone);actions.Children.Add(unpair);
         var linkState=Text("尚未配对",13);
+        var networkLine=Text("",12.5);
         var qrImage=new Microsoft.UI.Xaml.Controls.Image{Width=256,Height=256,Visibility=Visibility.Collapsed};
         var qrHint=Text("",13);
         var progress=new ProgressBar{IsIndeterminate=true,Visibility=Visibility.Collapsed};
         var remember=new CheckBox{Content="记住这台手机，登录后随潮汐自动重连",IsChecked=System.IO.File.Exists(keepFile)&&System.IO.File.Exists(autoFile)};
         var qrStack=new StackPanel{Spacing=7};
-        foreach(var item in new UIElement[]{linkState,actions,remember,progress,qrImage,qrHint})qrStack.Children.Add(item);
+        foreach(var item in new UIElement[]{linkState,networkLine,actions,remember,progress,qrImage,qrHint})qrStack.Children.Add(item);
         Card("\uE8C8","我的手机","首次用手机潮汐扫码。重新连接不会换绑或重置权限。",pairButton,qrStack);
         var changeRoute=new Button{Content="更改",MinWidth=78};
         Name(changeRoute,"更改公网连接方式");
@@ -393,7 +394,8 @@ sealed partial class Panel : Window {
             if(qrEnd==0&&progress.Visibility!=Visibility.Visible)pairButton.Content="一键连接";
             replacePhone.IsEnabled=!relayBusy&&!editing&&qrEnd==0;
             qrHint.Visibility=qrEnd>0||qrHint.Text!=""?Visibility.Visible:Visibility.Collapsed;
-            linkState.Text=!paired?"尚未配对":LinkValid("accepted",id,480)?"已配对 · 正在共享文件":LinkValid("request",id,2)?"手机请求传输文件，请打开文件互传确认":LinkValid("invite",id,2)?"已邀请手机 · 等待接受":"已配对"+HealthNote();
+            linkState.Text=DeviceSummary(InstanceStamp(),paired)+(!paired?"":LinkValid("accepted",id,480)?" · 文件互传已授权":LinkValid("request",id,2)?" · 手机请求传输文件":LinkValid("invite",id,2)?" · 等待手机接受文件邀请":"");
+            networkLine.Text=(System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()?"网络适配器已连接":"未连接网络")+HealthNote();
             long until=TrustedUntil(id);
             bool shared=SyncAllowed(id);
             string stamp=FullStamp(id);
@@ -452,6 +454,9 @@ sealed partial class Panel : Window {
             try{return string.Equals(p.MainModule?.FileName,WakeExe,StringComparison.OrdinalIgnoreCase);}catch{return false;}
         });
         string WakeId(Process p)=>p.Id+":"+p.StartTime.ToUniversalTime().Ticks;
+        string InstanceStamp(){
+            try{using var p=FindWake();return p==null?"":WakeId(p);}catch{return "";}
+        }
         string HealthNote(){
             try{
                 if(route==null)return " · 请检查固定地址配置";
@@ -468,8 +473,10 @@ sealed partial class Panel : Window {
                    DateTimeOffset.UtcNow.ToUnixTimeSeconds()-at is < -60 or > 240)return " · 正在恢复连接";
                 if(named)return fields[1] switch{
                     "fixed-online"=>" · 固定入口已验证",
-                    "fixed-pending"=>" · 入口已验证，正在通知手机",
+                    "fixed-pending"=>" · 固定入口已验证，已发送地址通知",
+                    "fixed-idle" or "fixed-ready" or "fixed-unpaired"=>" · 固定入口已验证",
                     "fixed-offline"=>" · 等待固定入口恢复",
+                    "fixed-backup"=>" · 固定入口离线，临时备用就绪，恢复后自动回切",
                     "fixed-invalid"=>" · 请检查固定地址配置",
                     "network"=>" · 等待网络",
                     _=>" · 正在验证固定入口"
@@ -509,7 +516,7 @@ sealed partial class Panel : Window {
                 using var reader=new System.IO.StreamReader(stream);
                 var buffer=new char[(int)Math.Min(stream.Length,96*1024)];
                 var log=new string(buffer,0,reader.ReadBlock(buffer,0,buffer.Length));
-                var results=System.Text.RegularExpressions.Regex.Matches(log,@"https://[a-z0-9-]+\.trycloudflare\.com\b");
+                var results=System.Text.RegularExpressions.Regex.Matches(log,@"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.z1)?\.trycloudflare\.com(?=[""'\s|/]|$)");
                 if(results.Count>0){
                     currentLink=results[^1].Value;
                     connected=log.Contains("Registered tunnel connection");
@@ -638,7 +645,7 @@ sealed partial class Panel : Window {
         Card("\uE72C","随潮汐恢复服务","登录后自动连接已记住的手机，网络恢复后自动重试。",restore);
         var restoreHelp=glassCards[^1].Description;
         var fastMessage=Text("",13);
-        Card("\uE774","免注册公网热备","仅在临时公网、记住手机并开启自动恢复时生效。多运行一个连接进程，备用入口就绪后可快速切换。冷启动时两个入口都要等待域名生效。使用备用时关闭此项，手机可能暂时断开。",fast,fastMessage);
+        Card("\uE774","临时公网热备","记住手机并开启自动恢复后，额外运行一个备用连接。已设置固定地址时优先走固定公网，仅在故障时使用临时入口，验证恢复后自动回切，不删除绑定。",fast,fastMessage);
         bool changingFast=false;
         bool FastMarker(){
             var dir=new System.IO.DirectoryInfo(WakeHome);
@@ -653,7 +660,6 @@ sealed partial class Panel : Window {
         }
         string FastStatus(){
             if(route==null)return "固定地址配置无效，请先检查连接方式。";
-            if(route!="")return "正在使用固定公网，热备暂不运行。";
             if(SessionId()==""||!System.IO.File.Exists(keepFile))return "等待配对并记住手机。";
             if(!System.IO.File.Exists(autoFile))return "请开启「随潮汐恢复服务」。";
             using var wake=FindWake();
@@ -671,7 +677,7 @@ sealed partial class Panel : Window {
                DateTimeOffset.UtcNow.ToUnixTimeSeconds()-at is < -60 or > 240||
                stateFile.LastWriteTimeUtc<System.IO.File.GetLastWriteTimeUtc(fastPath))return pending;
             return parts[1] switch {
-                "ready"=>"备用入口已就绪。",
+                "ready"=>route==""?"备用入口已就绪。":"固定公网优先 · 临时备用已就绪。",
                 "checking"=>"正在验证备用入口，等待域名生效。",
                 "starting"=>"正在启动备用入口…",
                 "retry"=>"备用入口暂不可用，正在重试。",
@@ -727,7 +733,12 @@ sealed partial class Panel : Window {
         RenderRoute(route);
         void HideQr(string note){
             qrEnd=0;qrImage.Source=null;qrImage.Visibility=Visibility.Collapsed;qrHint.Text=note;
-            try{if(issued!=""&&System.IO.File.Exists(pairFile)&&System.IO.File.ReadAllText(pairFile)==issued)System.IO.File.Delete(pairFile);}catch{}
+            try{
+                if(issued!=""&&System.IO.File.Exists(pairFile)){
+                    using var guard=DeviceVault.Acquire(WakeHome);
+                    if(System.IO.File.ReadAllText(PathOptions.Safe(WakeHome,"phone.pair"))==issued)System.IO.File.Delete(pairFile);
+                }
+            }catch{}
             issued="";
         }
         void Flag(string path,bool enabled){
@@ -749,15 +760,17 @@ sealed partial class Panel : Window {
             if(displayed==""||displayed!=SessionId()){ShowRelay();return;}
             try{
                 HideQr("已解除配对");
-                System.IO.File.Delete(System.IO.Path.Combine(WakeHome,"phone.session"));
-                foreach(var leaf in new[]{"agent-native","agent-allow","history-device","history-allow","accepted","request","invite"})System.IO.File.Delete(LinkFile(leaf));
-                AI_Island.Services.LinkSession.ForgetWindows();
+                DeviceVault.Revoke(WakeHome,displayed,()=>{
+                    foreach(var leaf in new[]{"agent-native","agent-allow","history-device","history-allow","accepted","request","invite"})System.IO.File.Delete(LinkFile(leaf));
+                    AI_Island.Services.LinkSession.ForgetWindows();
+                });
                 if(route=="")StopTunnel();
             }catch{qrHint.Text="解除配对未完成，请重试。";}
             finally{ShowRelay();}
         };
         bool expanded=false;
         var lifetime=new CancellationTokenSource();
+        var refreshPaths=AddPathOptions(lifetime.Token,InstanceStamp);
         async Task EnsureReady(CancellationToken ct){
             await StartService();
             using var probe=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{
@@ -782,11 +795,20 @@ sealed partial class Panel : Window {
                 await EnsureReady(ct);
                 if(next!=""){
                     var issue=await FixedLink.VerifyAsync(next,ct);
-                    // Brief cold-start window for a new binding, never a background timer.
+                    // The first IPv6 edge can time out before cloudflared tries IPv4.
+                    // Keep this trial alive across edge registration, never change the
+                    // saved route until an independent nonce matches this PC.
                     if(preview!=null&&WorkerSetup.IsWorker(next)){
-                        for(int retry=1;issue!=""&&retry<=2;retry++){
-                            if(!preview.Running||issue.StartsWith("该地址没有")||issue.StartsWith("入口返回 403"))break;
-                            await Task.Delay(retry*1500,ct);
+                        long until=Environment.TickCount64+90000;
+                        for(int retry=1;issue!=""&&preview.Running;retry++){
+                            if(!(issue.StartsWith("入口返回 5",StringComparison.Ordinal)||
+                                 issue.StartsWith("公网验证超时",StringComparison.Ordinal)||
+                                 issue.StartsWith("公网连接失败",StringComparison.Ordinal)||
+                                 issue.StartsWith("连接中断",StringComparison.Ordinal)))break;
+                            int pause=Math.Min(retry*1500,6000);
+                            if(Environment.TickCount64+pause>until)break;
+                            await Task.Delay(pause,ct);
+                            if(!preview.Running||before!=ReadConnectionOrigin()||SessionId()!=device)break;
                             issue=await FixedLink.VerifyAsync(next,ct);
                         }
                     }
@@ -809,8 +831,10 @@ sealed partial class Panel : Window {
                     }catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
                     catch{return "临时连接未能启动，未切换连接方式。";}
                 }else FixedLink.Save(WakeHome,next);
-                string note=device==""?"已更新连接方式，请用手机扫码配对。":
-                    "已保留配对和权限。若短期配对已离线，可能需重新扫码。";
+                if(next!=""&&(ReadConnectionOrigin()!=next||preview!=null&&!ManagedOrigin(next)))
+                    return "固定地址写入后复核失败，请保留配对并重新验证。";
+                string note=(next==""?"":"固定入口已验证并保存。")+(device==""?"已更新连接方式，请用手机扫码配对。":
+                    "已保留配对和权限。若短期配对已离线，可能需重新扫码。");
                 if(next!=""&&!restore.IsOn)note+=" 未开启自动恢复，下次登录需在连接维护中手动启动服务。";
                 HideQr(note);
                 return "";
@@ -879,7 +903,10 @@ sealed partial class Panel : Window {
                 bool keep=device!=""?File.Exists(keepFile):remember.IsChecked==true;
                 if(!keep&&!System.IO.File.Exists(shortFile))issued+=":boot";
                 if(keep)issued+=":keep";
-                System.IO.File.WriteAllText(pairFile,issued);
+                using(var guard=DeviceVault.Acquire(WakeHome)){
+                    if(device!=SessionId()){HideQr("设备已变化，请重新生成二维码。");return;}
+                    DeviceVault.IssueLocked(WakeHome,issued);
+                }
                 qrImage.Source=bmp;qrImage.Visibility=Visibility.Visible;
                 qrHint.Text=replace?"扫码后会替换原手机 · 120 秒有效":"用手机潮汐扫码 · 120 秒有效";
                 qrImage.StartBringIntoView(new BringIntoViewOptions{VerticalAlignmentRatio=.5,AnimationDesired=true});
@@ -902,7 +929,7 @@ sealed partial class Panel : Window {
                 if(latest!=route)RenderRoute(latest);
             }
             ShowRelay();
-            if(expanded)ShowFast();
+            if(expanded){ShowFast();refreshPaths();}
             if(qrEnd>0||expanded)UpdateLink();
             if(qrEnd>0){
                 long left=qrEnd-DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -919,7 +946,7 @@ sealed partial class Panel : Window {
         foreach(var entry in extras)entry.Visibility=Visibility.Collapsed;
         more.Click+=(_,_)=>{
             expanded=!expanded;
-            if(expanded){ShowFast();_=RefreshWake();}
+            if(expanded){ShowFast();refreshPaths();_=RefreshWake();}
             foreach(var entry in extras)entry.Visibility=expanded?Visibility.Visible:Visibility.Collapsed;
             more.Content=expanded?"收起":"展开";
         };

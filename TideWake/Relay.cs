@@ -51,7 +51,7 @@ internal static class Relay {
         }
         if(r.Path=="/link/state"&&r.Method=="GET"){
             var job=Request();var d=On()?OpenDesk(dir,epoch):null;
-            await res.WriteAsJsonAsync(new{activity=c.Items["activity"],sync=c.Items["sync"] is true,locator=c.Items["locator"],peerId=c.Items["peerId"],mobile=job==null?null:new{id=job[1],prompt=job[2]},active=On(),trusted=c.Items["agentTrust"] is true,history=History(),desk=d==null?null:new{text=d.Text,media=d.Media,stats=d.Stats,file=d.Name,ticket=d.Ticket},invite=Valid(invite)&&File.GetLastWriteTimeUtc(invite)>DateTime.UtcNow.AddMinutes(-2)});return;
+            await res.WriteAsJsonAsync(new{remembered=c.Items["remembered"] is true,paths=c.Items["paths"],activity=c.Items["activity"],sync=c.Items["sync"] is true,locator=c.Items["locator"],peerId=c.Items["peerId"],mobile=job==null?null:new{id=job[1],prompt=job[2]},active=On(),trusted=c.Items["agentTrust"] is true,history=History(),desk=d==null?null:new{text=d.Text,media=d.Media,stats=d.Stats,file=d.Name,ticket=d.Ticket},invite=Valid(invite)&&File.GetLastWriteTimeUtc(invite)>DateTime.UtcNow.AddMinutes(-2)});return;
         }
         if(r.Path=="/link/request"&&r.Method=="POST"){
             string request=Path.Combine(dir,"request");

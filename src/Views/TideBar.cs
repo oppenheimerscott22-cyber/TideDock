@@ -657,11 +657,7 @@ internal sealed partial class TideBar:IDisposable
             nint target=item.Windows[i];GetWindowThreadProcessId(target,out uint pid);
             var chars=new char[65];int len=GetWindowTextW(target,chars,chars.Length);
             string label=item.Windows.Length==1?"关闭窗口":$"关闭 {i+1} · "+new string(chars,0,Math.Min(len,16));
-            menu.Items.Add(label,null,(_,_)=>{
-                if(pid==0 || GetWindowThreadProcessId(target,out uint id)==0 || id!=pid || !IsWindowVisible(target))return;
-                if(!IsWindowEnabled(target)){if(!ModalRecovery.Reveal(target))SetForegroundWindow(GetLastActivePopup(target));return;}
-                if(!PostMessageW(target,0x112,0xF060,0))App.Log("close request declined by window");
-            });
+            menu.Items.Add(label,null,(_,_)=>RequestClose(target,pid));
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("潮汐坞设置",null,(_,_)=>openMenu());
@@ -730,8 +726,7 @@ internal sealed partial class TideBar:IDisposable
             }
             if(slot==-2){
                 if(msg==0x208)return 0;
-                if(x>=sys+tw)openMenu();
-                else system.Click(x-sys,tw,msg==0x205,d,left+d.Px(sys),top,Motion);
+                system.Click(x-sys,tw,msg==0x205,d,left+d.Px(sys),top,Motion);
             }else if(msg==0x205){
                 if(item!=null)AppMenu(item);else openMenu();
             }else if(item!=null){
@@ -748,6 +743,11 @@ internal sealed partial class TideBar:IDisposable
             }
         }catch(Exception e){App.Log("click "+e.GetType().Name);}
         return 0;
+    }
+    internal static void RequestClose(nint target,uint pid){
+        if(pid==0 || GetWindowThreadProcessId(target,out uint id)==0 || id!=pid || !IsWindowVisible(target))return;
+        if(!IsWindowEnabled(target)){if(!ModalRecovery.Reveal(target))SetForegroundWindow(GetLastActivePopup(target));return;}
+        if(!PostMessageW(target,0x112,0xF060,0))App.Log("close request declined by window");
     }
     public void Dispose(){
         if(disposed)return;disposed=true;

@@ -14,7 +14,7 @@ internal sealed partial class DockSystemZone : IDisposable
 {
     readonly Action openMenu,openTray;
     bool disposed;
-    enum Part { Tray, Input, Network, Volume, Battery, Clock }
+    enum Part { Tray, Input, Network, Volume, Battery, Clock, Desktop }
     readonly record struct Cell(Part Kind,double Start,double End);
     readonly Cell[] cells=new Cell[6];
     int count;
@@ -161,7 +161,8 @@ internal sealed partial class DockSystemZone : IDisposable
         if(clock)Add(Part.Clock,clockWidth);
     }
     Part? Hit(double x,double w) {
-        if(disposed || x<0 || x>=w)return null;
+        if(disposed || x<0)return null;
+        if(x>=w)return x<w+16?Part.Desktop:null;
         Arrange(w);
         for(int i=0;i<count;i++) if(x<cells[i].End)return cells[i].Kind;
         return null;
@@ -181,6 +182,7 @@ internal sealed partial class DockSystemZone : IDisposable
         Part.Volume=>(state.Volume<0?"声音":state.Mute?"已静音":"音量 "+state.Volume+"%")+" · 快速设置",
         Part.Battery=>$"电量 {battery}% · "+(charging?"正在充电":plugged?"已接电源":"使用电池")+" · 快速设置",
         Part.Clock=>day+" · 通知中心",
+        Part.Desktop=>"显示桌面 / 恢复窗口 · Win + D",
         _=>""
     };
 
@@ -190,6 +192,8 @@ internal sealed partial class DockSystemZone : IDisposable
         if(inkScale!=pixelsPerDip){inkScale=pixelsPerDip;labels.Clear();}
         Arrange(width);
         double mid=y+height*.5;
+        bool desktop=Hit(localMouseX,width)==Part.Desktop;
+        dc.DrawLine(desktop?Outline:Separator,new Point(x+width+2,mid-10),new Point(x+width+2,mid+10));
         dc.PushClip(new RectangleGeometry(new Rect(x,y,width,height)));
         dc.DrawLine(Separator,new Point(x+.5,mid-10),new Point(x+.5,mid+10));
         var hovered=Hit(localMouseX,width);
@@ -320,6 +324,7 @@ internal sealed partial class DockSystemZone : IDisposable
                 ShellAdapter.ToggleQuickSettings(screen,anchor,barY,motion,()=>Shortcut(0x41));
                 break;
             case Part.Clock:Shortcut(0x4e);break; // Fallback if the dock panel failed.
+            case Part.Desktop:Shortcut(0x44);break;
         }
     }
 

@@ -43,9 +43,10 @@ sealed partial class Panel {
             var worker=new StackPanel{Spacing=7};
             Action? stopWorker=null;
             var quick=Text("不用域名或 Cloudflare 账号。点击「一键连接」，首次扫码后可自动重连。每台电脑单独建立公网入口。",13);
-            if(savedOrigin!="")quick.Text+=managed?
+            bool confirmRemoval=false;
+            if(savedOrigin!="")quick.Text="仅作备用请开启「临时公网热备」，无需切换连接方式。"+(managed?
                 "\n切换后会停用内置固定隧道并移除本机保存的令牌，不删除 Cloudflare 账号里的隧道。":
-                "\n请先确认手机已连到临时地址，再到 Cloudflare 控制台停用原路由。潮汐不会删除外部服务。";
+                "\n切换将移除本机固定地址，不删除外部服务。");
             var dashboardButton=new Button{Content="打开 Cloudflare 控制台"};
             var copyButton=new Button{Content="复制服务地址"};
             var secret=new PasswordBox{
@@ -122,11 +123,11 @@ sealed partial class Panel {
                 connect.IsEnabled=idle&&(preview!=null||typed);
                 quick.Visibility=fixedMode?Visibility.Collapsed:Visibility.Visible;
                 guide.Visibility=fixedMode?Visibility.Visible:Visibility.Collapsed;
-                apply.Content=fixedMode?"验证并应用":savedOrigin==""?"使用中":"切换至免账号公网";
+                apply.Content=fixedMode?"验证并保存":savedOrigin==""?"使用中":confirmRemoval?"确认移除固定绑定":"永久切换为临时公网";
                 apply.IsEnabled=idle&&(fixedMode?preview!=null||(!attempted&&!typed):savedOrigin!="");
                 Name(apply,fixedMode?"验证并应用固定地址":"使用免账号公网");
             }
-            choice.SelectionChanged+=(_,_)=>{ResetTrial();Note("");Update();};
+            choice.SelectionChanged+=(_,_)=>{confirmRemoval=false;ResetTrial();Note("");Update();};
             secret.PasswordChanged+=(_,_)=>Update();
             addressBox.TextChanged+=(_,_)=>Note("");
             dashboardButton.Click+=async (_,_)=>{
@@ -172,6 +173,13 @@ sealed partial class Panel {
                 if(disposed||pending!=null||lifetime.IsCancellationRequested)return;
                 if(!change.IsEnabled){Note("请等待当前操作结束。");return;}
                 bool useFixed=choice.SelectedIndex==1;
+                if(choice.SelectedIndex is not (0 or 1))return;
+                if(!useFixed&&savedOrigin!=""&&!confirmRemoval){
+                    confirmRemoval=true;
+                    Note("这是永久移除固定绑定，不是故障切换。只需要备用时请取消并开启热备。");
+                    Update();return;
+                }
+                confirmRemoval=false;
                 string next="";
                 if(useFixed&&!FixedLink.TryNormalize(addressBox.Text,out next)){
                     Note("仅输入公网域名，例如 tide.example.com。不要填写本机地址、端口、路径或令牌。");

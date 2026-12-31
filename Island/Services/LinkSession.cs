@@ -6,6 +6,7 @@ internal static class LinkSession {
     internal static string Link(string file)=>Path.Combine(Home,"Link",file);
     internal static string Device(){
         try{
+            if(File.Exists(Path.Combine(Home,"phone.revoked")))return "";
             var a=File.ReadAllText(Path.Combine(Home,"phone.session")).Split(':');
             if(a.Length is <2 or >3||a[1].Length!=64||long.Parse(a[0])<=DateTimeOffset.UtcNow.ToUnixTimeSeconds())return "";
             if(a.Length==3&&a[2]!=Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters","BootId",null)?.ToString())return "";

@@ -6,14 +6,13 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-// A second quick tunnel is opt-in, and only exists for a remembered temporary
-// connection. It is not another listener, account, credential or pairing.
+// A single opt-in reserve for a remembered primary, including a fixed origin.
 internal sealed partial class LinkRecovery {
     internal const string StandbyFlag="fast-reconnect.enabled";
     internal static string? StandbySession(string root,string instance){
         var flag=Path.Combine(root,StandbyFlag);
         if(!Regular(flag,1)||new FileInfo(flag).Length!=1)return null;
-        var id=Session(root,instance);
+        var id=Session(root,instance,true);
         return id!=null&&File.ReadAllBytes(flag) is [(byte)'1']?id:null;
     }
     sealed record Spare(Process Child,string Session,string Url,long Until,long Epoch);
@@ -118,7 +117,7 @@ internal sealed partial class LinkRecovery {
         try{
             w=new FileSystemWatcher(home){NotifyFilter=NotifyFilters.FileName|NotifyFilters.LastWrite};
             w.Filters.Clear();
-            foreach(var name in new[]{StandbyFlag,"origin.txt","phone.session","connection.paused","remember.enabled","restore.enabled"})
+            foreach(var name in new[]{StandbyFlag,"origin.txt","phone.session","phone.revoked","connection.paused","remember.enabled","restore.enabled"})
                 w.Filters.Add(name);
             w.Created+=Changed;w.Changed+=Changed;w.Deleted+=Changed;w.Renamed+=Changed;w.Error+=Changed;
             w.EnableRaisingEvents=true;

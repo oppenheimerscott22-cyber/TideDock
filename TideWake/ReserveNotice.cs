@@ -70,13 +70,24 @@ internal sealed partial class LinkRecovery {
             string source="https://"+host;
             if(onBackup)reserveHandset=new(id+source,Environment.TickCount64);
             var main=verified;
+            // Alternate transports carry the same authenticated state. Keep
+            // the spare bound to the canonical public route, not a private IP.
+            if(!onBackup&&main.StartsWith(id,StringComparison.Ordinal)&&main.Length>id.Length&&
+               (host=="lan"||source==TidePanel.PathOptions.Read(home)))source=main[id.Length..];
+            // Offer, never redirect: the phone may use this address only after
+            // a failed request and a fresh check against the paired computer.
+            if(!onBackup&&main==id+source&&main==lastRoute&&TidePanel.FixedLink.TryNormalize(source,out var canonical)
+               &&canonical==source&&TidePanel.FixedLink.Read(home)==source){
+                var backup=ReadyStandby(id);
+                return backup==""?"off":Locator.Seal(id,"warm-v1:"+source+"|"+backup);
+            }
             var proc=tunnel;
             if(proc is null||proc.HasExited||main!=lastRoute)return "off";
             if(!onBackup&&main!=id+source)return "off";
             string other=Alternate(source,id,main,ReadyStandby(id),onBackup);
             if(other==""||Session(home,instance)!=id)return "off";
             return Locator.Seal(id,"warm-v1:"+source+"|"+other);
-        }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception){
+        }catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception){
             return "off";
         }
     }

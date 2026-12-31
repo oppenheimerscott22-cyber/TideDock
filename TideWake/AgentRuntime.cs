@@ -263,6 +263,7 @@ internal static partial class AgentJobs {
                 string link=Path.Combine(Home,"Link");
                 bool Active(){
                     try{
+                        if(TidePanel.DeviceVault.Blocked(Home))return false;
                         var auth=File.ReadAllText(Path.Combine(Home,"phone.session")).Split(':');
                         return auth.Length is 2 or 3&&auth[1]==owner&&long.Parse(auth[0])>DateTimeOffset.UtcNow.ToUnixTimeSeconds()
                             &&(auth.Length==2||auth[2]==Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters","BootId",null)?.ToString())

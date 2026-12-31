@@ -1,12 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Net;
+using TidePanel;
 var keyPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TideWake","phone.key");
 Directory.CreateDirectory(Path.GetDirectoryName(keyPath)!);
 if(args.Length==1&&args[0]=="--window-bindings"){
     // Used only by the local settings form. Never send device identifiers or keys to the form.
     if(!OperatingSystem.IsWindows())return;
     try{
+        if(DeviceVault.Blocked(Path.GetDirectoryName(keyPath)!))return;
         var fields=File.ReadAllText(Path.ChangeExtension(keyPath,"session")).Trim().Split(':');
         if(fields.Length is not (2 or 3)||!long.TryParse(fields[0],out var until)||until<=DateTimeOffset.UtcNow.ToUnixTimeSeconds())return;
         if(fields.Length==3&&fields[2]!=Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters","BootId",null)?.ToString())return;
@@ -29,50 +31,19 @@ var b=WebApplication.CreateBuilder();
 b.Logging.ClearProviders();
 b.WebHost.ConfigureKestrel(o=>{o.Listen(IPAddress.Loopback,48176);o.Limits.MaxRequestBodySize=1024;});
 var app=b.Build();
-var recovery=new LinkRecovery(Path.GetDirectoryName(keyPath)!);
+var deviceHome=Path.GetDirectoryName(keyPath)!;
+var recovery=new LinkRecovery(deviceHome);
 AgentJobs.Ledger.Recover();
-var pairPath=Path.ChangeExtension(keyPath,"pair");
-var gate=new object();
 var exporting=new SemaphoreSlim(1,1);
 long historyReady=0;
-var sessionFile=Path.ChangeExtension(keyPath,"session");
-var bootId=OperatingSystem.IsWindows()?Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters","BootId",null)?.ToString():null;
-bootId??=Guid.NewGuid().ToString();
-string Fingerprint(string auth)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(auth)));
-bool Authorized(string auth){
-    if(CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(auth),Encoding.UTF8.GetBytes("Bearer "+key)))return true;
-    if(auth.Length!=71||!auth.StartsWith("Bearer "))return false;
-    lock(gate)try{
-        var record=File.ReadAllText(sessionFile).Split(':');
-        return (record.Length==2||record.Length==3&&record[2]==bootId)&&long.TryParse(record[0],out var end)&&end>DateTimeOffset.UtcNow.ToUnixTimeSeconds()&&CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(record[1]),Encoding.ASCII.GetBytes(Fingerprint(auth)));
-    }catch(IOException){return false;}
-}
-app.MapPost("/pair",(HttpContext c)=>{
-    var auth=c.Request.Headers.Authorization.ToString();
-    if(!auth.StartsWith("Pair ")||auth.Length!=69)return Results.Unauthorized();
-    lock(gate){
-        try{
-            var digest=Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(auth[5..])));
-            bool remember=false,bootOnly=false;
-            using(var f=new FileStream(pairPath,FileMode.Open,FileAccess.Read,FileShare.None)){
-                using var reader=new StreamReader(f);
-                var fields=reader.ReadToEnd().Split(':');
-                remember=fields.Length==3&&fields[2]=="keep";
-                bootOnly=fields.Length==3&&fields[2]=="boot";
-                if((!remember&&!bootOnly&&fields.Length!=2)||!long.TryParse(fields[0],out var expires)||expires<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()||fields[1]!=digest)return Results.Unauthorized();
-            }
-            File.Delete(pairPath);
-            var token=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            long end=remember||bootOnly?long.MaxValue:DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeSeconds();
-            File.WriteAllText(sessionFile+".new",end+":"+Fingerprint("Bearer "+token)+(bootOnly?":"+bootId:""));
-            File.Move(sessionFile+".new",sessionFile,true);
-            AgentWindow.ForgetAll(Path.Combine(Path.GetDirectoryName(sessionFile)!,"Link"));
-            c.Response.Headers["X-Tide-Pair"]=bootOnly?"boot":remember?"keep":"temporary";
-            return Results.Text(token);
-        }catch(IOException){return Results.Unauthorized();}
-    }
-});
-app.Use(async (ctx,next)=>{
+var devices=new DeviceAuthority(deviceHome,key);
+bool Authorized(string auth)=>devices.Authorized(auth);
+string Fingerprint(string auth)=>DeviceAuthority.Fingerprint(auth);
+app.MapPost("/pair",(HttpContext c)=>devices.Pair(c));
+void ConfigureApi(WebApplication api){
+api.Use(async (ctx,next)=>{
+    bool lan=ctx.Items["lan"] is true;
+    if(lan&&ctx.Request.Headers.Authorization.ToString()=="Bearer "+key){ctx.Response.StatusCode=403;return;}
     ctx.Response.Headers.CacheControl="no-store";
     ctx.Response.Headers["Referrer-Policy"]="no-referrer";
     ctx.Response.Headers["Content-Security-Policy"]="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -85,12 +56,8 @@ app.Use(async (ctx,next)=>{
             Encoding.ASCII.GetBytes("tide-origin-check-v1:"+check[14..]))));return;
     }
     if(ctx.Request.Method=="GET"&&ctx.Request.Path.Value is string path&&System.Text.RegularExpressions.Regex.IsMatch(path,@"^/locator/[A-F0-9]{32}$")){
-        try{
-            var fields=File.ReadAllText(sessionFile).Trim().Split(':');
-            if(fields.Length is 2 or 3&&long.TryParse(fields[0],out var expiry)&&expiry>DateTimeOffset.UtcNow.ToUnixTimeSeconds()&&(fields.Length==2||fields[2]==bootId)){
-                await ctx.Response.WriteAsync(Convert.ToHexString(Locator.Derive(fields[1],"proof:"+path[9..])));return;
-            }
-        }catch(IOException){}
+        var proof=devices.Proof(path[9..]);
+        if(proof!=""){await ctx.Response.WriteAsync(proof);return;}
         ctx.Response.StatusCode=404;return;
     }
     if(ctx.Request.Path!="/" && ctx.Request.Path!="/pair" && !Authorized(ctx.Request.Headers.Authorization.ToString())){
@@ -101,11 +68,13 @@ app.Use(async (ctx,next)=>{
         if(!Authorized(auth)||auth=="Bearer "+key){ctx.Response.StatusCode=403;return;}
         if(ctx.Request.Path=="/link/state"){
             var deviceId=Fingerprint(auth);
-            recovery.Received(ctx.Request.Host.Host,deviceId);
+            recovery.Received(lan?"lan":ctx.Request.Host.Host,deviceId);
+            ctx.Items["paths"]=recovery.PathOffer(deviceId);
+            ctx.Items["remembered"]=LinkRecovery.FixedDevice(deviceHome,out bool remembered)==deviceId&&remembered;
             var notice=recovery.RouteNotice(ctx.Request.Host.Host,deviceId);
             if(notice.Length!=0)ctx.Response.Headers["X-Tide-Route"]=notice;
             if(ctx.Request.Method=="GET"&&ctx.Request.Headers["X-Tide-Fast"]=="1"){
-                ctx.Response.Headers["X-Tide-Reserve"]=recovery.ReserveNotice(ctx.Request.Host.Host,deviceId);
+                ctx.Response.Headers["X-Tide-Reserve"]=recovery.ReserveNotice(lan?"lan":ctx.Request.Host.Host,deviceId);
                 ctx.Response.Headers.CacheControl="private, no-store";
             }
             ctx.Items["peerId"]=Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key),"TideWake-sync-id-v1"u8));
@@ -115,7 +84,7 @@ app.Use(async (ctx,next)=>{
             if(ctx.Request.Method=="POST"&&ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {} size)size.MaxRequestBodySize=12*1024*1024;
             var links=Path.Combine(Path.GetDirectoryName(keyPath)!,"Link");
             var id=Fingerprint(auth);
-            recovery.Received(ctx.Request.Host.Host,id);
+            recovery.Received(lan?"lan":ctx.Request.Host.Host,id);
             var lease=AgentAccess.Current(links,id);
             var epoch=lease.Epoch;
             bool Live()=>lease.Allowed&&Authorized(auth)&&lease==AgentAccess.Current(links,id);
@@ -182,6 +151,14 @@ app.Use(async (ctx,next)=>{
     }
     await next();
 });
+api.MapGet("/status",()=>Target.All.ToDictionary(x=>x.Key,x=>new{x.Value.Label,Status=x.Value.Status(),
+    CommandLine=x.Key switch{
+        "dsh"=>File.Exists(LocalApps.Find("node",@"nodejs\node.exe"))&&File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"npm\node_modules\@deepseek-ai\dsh\lib\bin.js")),
+        "opencode"=>File.Exists(LocalApps.Find("opencode",@"OpenCode\bin\opencode2.exe")),
+        _=>false}}));
+api.MapPost("/start/{id}",(string id)=>Target.All.TryGetValue(id,out var t)?Results.Text(t.Launch()):Results.NotFound());
+}
+ConfigureApi(app);
 app.MapGet("/",()=>Results.Content("""
 <!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>潮汐 · 远程唤起</title>
 <style>body{margin:9vh auto;width:88%;max-width:430px;background:#0b1019;color:#eef5ff;font:16px system-ui}small,p{color:#a6b8cf;line-height:1.7}section{display:flex;align-items:center;justify-content:space-between;padding:18px;background:#182231;border:1px solid #334055;margin:12px 0;border-radius:22px}button,input{padding:12px 16px;border:none;border-radius:24px;font:inherit;background:#aff4df;color:#08261e}input{width:55%;background:white}button:disabled{opacity:.5}h1{font-size:26px}</style>
@@ -215,14 +192,10 @@ async function pair(){
 if(location.hash.startsWith('#pair='))pair();else if(key)load()
 </script></html>
 ""","text/html; charset=utf-8"));
-app.MapGet("/status",()=>Target.All.ToDictionary(x=>x.Key,x=>new{x.Value.Label,Status=x.Value.Status(),
-    CommandLine=x.Key switch{
-        "dsh"=>File.Exists(LocalApps.Find("node",@"nodejs\node.exe"))&&File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"npm\node_modules\@deepseek-ai\dsh\lib\bin.js")),
-        "opencode"=>File.Exists(LocalApps.Find("opencode",@"OpenCode\bin\opencode2.exe")),
-        _=>false}}));
-app.MapPost("/start/{id}",(string id)=>Target.All.TryGetValue(id,out var t)?Results.Text(t.Launch()):Results.NotFound());
 // Never expose an unrelated listener when the local port is already occupied.
 app.Lifetime.ApplicationStarted.Register(()=>{
+    _=Task.Run(()=>recovery.WatchDevice(key,app.Lifetime.ApplicationStopping));
+    _=Task.Run(()=>recovery.RunDirect(ConfigureApi,app.Lifetime.ApplicationStopping));
     _=recovery.Run(app.Lifetime.ApplicationStopping);
     _=Task.Run(()=>recovery.RunStandby(app.Lifetime.ApplicationStopping));
 });

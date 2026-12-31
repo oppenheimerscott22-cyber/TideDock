@@ -47,7 +47,7 @@ async function check(req, status, forward, reply = () => new Response(null, { st
     assert.equal(seen.url, req.url.replace('https:', 'http:'));
     assert.equal(seen.redirect, 'manual');
     assert.equal(seen.method, req.method);
-    for (const h of seen.headers.keys()) assert.ok(['authorization', 'content-type', 'accept-encoding'].includes(h));
+    for (const h of seen.headers.keys()) assert.ok(['authorization', 'content-type', 'accept-encoding','x-tide-fast'].includes(h));
   }
   return { res, seen };
 }
@@ -84,6 +84,9 @@ for (const key of ['set-cookie','location','access-control-allow-origin']) asser
 assert.equal(await res.text(), 'ok');
 const state = await check(send('/link/state'), 200, true, () => new Response(data, { headers: { 'X-Tide-Route': 'test' } }));
 assert.equal(state.res.headers.get('x-tide-route'), 'test');
+const backup = await check(send('/link/state','GET',bearer,undefined,undefined,site,{'X-Tide-Fast':'1'}),200,true,()=>new Response(null,{headers:{'X-Tide-Reserve':'fixture'}}));
+assert.equal(backup.seen.headers.get('x-tide-fast'),'1');
+assert.equal(backup.res.headers.get('x-tide-reserve'),'fixture');
 assert.deepEqual(new Uint8Array(await state.res.arrayBuffer()), data);
 for (const host of ['http://tide.a.workers.dev', site + '.example', site + ':8443', 'https://test.workers.dev',
     'https://preview--tide.a.workers.dev','https://one.two.three.workers.dev', 'https://127.0.0.1'])
