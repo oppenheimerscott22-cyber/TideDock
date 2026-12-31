@@ -121,6 +121,11 @@ internal static class ReleaseFeed {
     internal static bool TrustedRedirect(Uri uri)=>uri.IsAbsoluteUri && uri.Scheme=="https" && uri.IsDefaultPort
         && uri.UserInfo=="" && uri.Fragment=="" && uri.IdnHost is "release-assets.githubusercontent.com" or "objects.githubusercontent.com";
 
+    internal static bool AllowedHop(Uri uri,bool domestic)=>domestic
+        ? uri.IsAbsoluteUri && uri.Scheme=="https" && uri.IsDefaultPort && uri.UserInfo=="" && uri.Fragment==""
+          && uri.IdnHost=="asset.cnb.cool" && uri.AbsolutePath.StartsWith("/assets/",StringComparison.Ordinal)
+        : TrustedRedirect(uri);
+
     static async Task<HttpResponseMessage> GetAsset(DesktopRelease release,CancellationToken token){
         var url=release.Url;
         for(int i=0;i<4;i++){
@@ -129,7 +134,7 @@ internal static class ReleaseFeed {
             if(response.StatusCode==HttpStatusCode.OK)return response;
             var location=response.Headers.Location;
             response.Dispose();
-            if((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || location==null || release.Domestic || !TrustedRedirect(location))
+            if((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || location==null || !AllowedHop(location,release.Domestic))
                 throw new HttpRequestException("Release download not available");
             url=location;
         }

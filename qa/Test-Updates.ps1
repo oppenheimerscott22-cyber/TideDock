@@ -1,6 +1,6 @@
 #requires -Version 7.6
 # Check update decisions locally. -Fixture only updates an isolated marker file.
-param([string]$AppPath=(Join-Path $PSScriptRoot '..\app'),[switch]$Fixture,[switch]$Online)
+param([string]$AppPath=(Join-Path $PSScriptRoot '..\app'),[switch]$Fixture,[switch]$Online,[switch]$DomesticAsset)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName WindowsBase,PresentationFramework,System.Windows.Forms
 $asm=[Reflection.Assembly]::LoadFrom((Get-Item "$AppPath\TideDock.dll").FullName)
@@ -52,6 +52,13 @@ $release.tag_name='v12.34.56-beta';ExpectInvalid {Read-Release};$release.tag_nam
 foreach($uri in 'https://evil.invalid/x','https://release-assets.githubusercontent.com.invalid/a','http://release-assets.githubusercontent.com/file','file:///test'){
     Check (!$t.GetMethod('TrustedRedirect',$n).Invoke($null,@([uri]$uri))) 'Unexpected redirect'
 }
+$hop=$t.GetMethod('AllowedHop',$n)
+$cdn=[uri]'https://asset.cnb.cool/assets/t/file?signature=test'
+Check ($hop.Invoke($null,@($cdn,$true))) 'CNB signed asset'
+Check (!$hop.Invoke($null,@($cdn,$false))) 'CNB on GitHub route'
+foreach($uri in 'http://asset.cnb.cool/assets/t/x','https://asset.cnb.cool.invalid/assets/t/x','https://asset.cnb.cool:444/assets/x','https://user@asset.cnb.cool/assets/x','https://asset.cnb.cool/assets/x#fragment','https://asset.cnb.cool/other','https://release-assets.githubusercontent.com/assets/x','/assets/x'){
+    Check (!$hop.Invoke($null,@([uri]$uri,$true))) 'Unexpected CNB redirect'
+}
 function ValidateBlob(){
     $stream=[IO.MemoryStream]::new($blob)
     try{$null=$verify.Invoke($null,@($stream,$valid,[Threading.CancellationToken]::None)).GetAwaiter().GetResult()}finally{$stream.Dispose()}
@@ -63,6 +70,30 @@ ExpectInvalid {ValidateBlob}
 if($Online){
     $live=$t.GetMethod('Check',$n).Invoke($null,@([Threading.CancellationToken]::None)).GetAwaiter().GetResult()
     if($live){"New stable: $($live.Number)"}else{'PASS: no newer stable release'}
+}
+if($DomesticAsset){
+    # Exercise the real redirect and verifier without GitHub fallback or installation.
+    $json=(Invoke-WebRequest 'https://cnb.cool/oppen-lab/TideDock/-/git/raw/tide-updates/latest.json' -TimeoutSec 25).Content
+    if($json -is [byte[]]){$json=[Text.Encoding]::UTF8.GetString($json)}
+    $cn=$t.GetMethod('Signed',$n).Invoke($null,@([string]$json,[version]'0.0.0'))
+    $cn.GetType().GetProperty('Domestic',[Reflection.BindingFlags]'NonPublic,Instance').SetValue($cn,$true)
+    $cts=[Threading.CancellationTokenSource]::new(420000)
+    $tmp=[io.FileStream]::new([io.path]::Combine([io.path]::GetTempPath(),[io.path]::GetRandomFileName()),'CreateNew','ReadWrite','None',131072,'DeleteOnClose')
+    $resp=$null
+    try{
+        $resp=$t.GetMethod('GetAsset',$n).Invoke($null,@($cn,$cts.Token)).GetAwaiter().GetResult()
+        $hostName=$resp.RequestMessage.RequestUri.IdnHost
+        Check ($hostName -in 'cnb.cool','asset.cnb.cool') 'Unexpected download origin'
+        $stream=$resp.Content.ReadAsStream($cts.Token)
+        $buf=[byte[]]::new(131072)
+        while(($count=$stream.ReadAsync($buf,0,$buf.Length,$cts.Token).GetAwaiter().GetResult()) -gt 0){
+            if($tmp.Length+$count -gt $cn.Size){throw 'Overlong response'}
+            $tmp.Write($buf,0,$count)
+        }
+        $tmp.Position=0
+        $null=$verify.Invoke($null,@($tmp,$cn,$cts.Token)).GetAwaiter().GetResult()
+        "PASS CNB $($cn.Number) $hostName $($tmp.Length) bytes SHA256 $($cn.Digest)"
+    }finally{if($resp){$resp.Dispose()};$tmp.Dispose();$cts.Dispose()}
 }
 if(!$Fixture){return}
 

@@ -1,6 +1,12 @@
-# 潮汐桌面 1.1.4 · 潮汐互联 0.16.3
+# 潮汐桌面 1.1.5 · 潮汐互联 0.16.3
 
-[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.4)
+[官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.5)
+
+## 潮汐桌面 1.1.5 · 国内镜像更新修复
+
+- 修复国内镜像能检查到新版、下载安装包却失败的问题。仅允许跳转至 CNB 的 HTTPS 资源地址，保留更新清单签名、文件大小和 SHA-256 校验。
+- 已安装 1.1.4 或更早版本的用户，如果软件内更新失败，请从国内镜像下载 1.1.5 安装包覆盖安装一次。之后可在「设置中心 → 关于」检查更新。
+- Android 保持 0.16.3，无需重复安装。Windows 安装程序未签名，请核对 SHA256SUMS.txt。
 
 ## 潮汐桌面 1.1.4 · 双红心与收纳设置
 
