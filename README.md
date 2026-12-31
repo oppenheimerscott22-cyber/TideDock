@@ -1,4 +1,4 @@
-# 潮汐桌面 1.1.3 · 潮汐互联 0.16.2
+# 潮汐桌面 1.1.3 · 潮汐互联 0.16.3
 
 [官网](https://oppenheimerscott22-cyber.github.io/TideDock/) · [Windows 与 Android 下载](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/v1.1.3)
 
@@ -8,7 +8,7 @@
 - 卡片支持拖动、合组、拆分和按屏幕记忆位置。原生亚克力默认不透明度 20%、模糊强度 60%，修复白边并对齐顶部标签。
 - 便捷收纳先预览，再选择引用、复制或移动。自动整理默认关闭，桌面和下载可分别启用。开启后收起卡片不暂停整理。
 - 新配置默认恢复上次显示的组件。新增多屏窗口自适应选项，优化窗口跨屏和插拔显示器后的布局。
-- Android 沿用 0.16.2，无需重复更新。Windows 请下载 TideDesktop-Setup-1.1.3-win-x64.exe。
+- [Android 0.16.3](https://github.com/oppenheimerscott22-cyber/TideDock/releases/tag/mobile-v0.16.3) 修复两版 WorkBuddy 和反重力远程启动。Windows 请下载 TideDesktop-Setup-1.1.3-win-x64.exe。
 
 [收纳使用说明](docs/TideSpace.md)
 
