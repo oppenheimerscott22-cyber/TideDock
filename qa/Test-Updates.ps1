@@ -78,7 +78,7 @@ if($DomesticAsset){
     $cn=$t.GetMethod('Signed',$n).Invoke($null,@([string]$json,[version]'0.0.0'))
     $cn.GetType().GetProperty('Domestic',[Reflection.BindingFlags]'NonPublic,Instance').SetValue($cn,$true)
     $cts=[Threading.CancellationTokenSource]::new(420000)
-    $tmp=[io.FileStream]::new([io.path]::Combine([io.path]::GetTempPath(),[io.path]::GetRandomFileName()),'CreateNew','ReadWrite','None',131072,'DeleteOnClose')
+    $tmp=[io.FileStream]::new([io.path]::Combine([io.path]::GetTempPath(),[io.path]::GetRandomFileName()),'CreateNew','ReadWrite','None',131072,[IO.FileOptions]::DeleteOnClose)
     $resp=$null
     try{
         $resp=$t.GetMethod('GetAsset',$n).Invoke($null,@($cn,$cts.Token)).GetAwaiter().GetResult()
