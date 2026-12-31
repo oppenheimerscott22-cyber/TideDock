@@ -202,8 +202,8 @@ public class Tide extends Activity {
    }
    runOnUiThread(()->{if(visible&&!isDestroyed()&&device.equals(token))new Sheet(this).setTitle("启动电脑应用").setItems(names.toArray(new String[0]),(d,i)->{
     String dst=launchIds.get(i);
-    if(dst.startsWith("chat:")||dst.equals("dsh")||dst.equals("agy")||dst.equals("buddycn")||dst.equals("buddyglobal")){
-     bridge.returnChannel=dst.equals("agy")?Bridge.AGY_CLI:dst.equals("buddycn")?9:dst.equals("buddyglobal")?10:dst.equals("chat:opencode")?6:2;
+    if(dst.startsWith("chat:")||dst.equals("dsh")){
+     bridge.returnChannel=dst.equals("chat:opencode")?6:2;
      returnToChat(false);return;
     }
     if(names.get(i).endsWith(" · 已运行")){note("应用已运行");return;}
